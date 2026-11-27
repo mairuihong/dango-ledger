@@ -1,0 +1,399 @@
+#!/usr/bin/env node
+/**
+ * 前端静态检查（跨平台，CI 用）。
+ *
+ * 覆盖 check.ps1 里原本用 PowerShell 做的 manifest / pages / 页面文件检查，
+ * 并补上 i18n 语言包对齐、.uvue <script setup> 语法、模板硬编码中文告警。
+ * 不产出编译结果：真正编译仍由 HBuilderX（发行）完成。
+ *
+ * 用法：
+ *   node scripts/check-frontend.mjs            # 全量检查
+ *   node scripts/check-frontend.mjs --quiet    # 只输出错误
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import { fileURLToPath } from 'node:url'
+import { stripTypeScriptTypes } from 'node:module'
+import { execFileSync } from 'node:child_process'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const root = path.resolve(here, '..')
+const frontend = path.join(root, 'dango-frontend')
+
+const errors = []
+const warnings = []
+const quiet = process.argv.includes('--quiet')
+
+function ok(label, detail = '') {
+  if (!quiet) console.log('  ok   ' + label + (detail ? '  ' + detail : ''))
+}
+function fail(label, detail) {
+  errors.push(label + (detail ? '  ' + detail : ''))
+  console.log('  FAIL ' + label + (detail ? '  ' + detail : ''))
+}
+function warn(label, detail) {
+  warnings.push(label + (detail ? '  ' + detail : ''))
+  if (!quiet) console.log('  WARN ' + label + (detail ? '  ' + detail : ''))
+}
+function read(rel) {
+  return fs.readFileSync(path.join(frontend, rel), 'utf8')
+}
+function section(name) {
+  if (!quiet) console.log('\n[' + name + ']')
+}
+
+// ---------- 1. manifest ----------
+section('manifest')
+let manifestText = ''
+try {
+  manifestText = read('manifest.json')
+} catch (e) {
+  fail('manifest.json 可读', e.message)
+}
+if (manifestText) {
+  if (!/"uni-app-x"\s*:\s*\{/.test(manifestText)) fail('manifest 缺少 uni-app-x 段')
+  else if (!/"vapor"\s*:\s*true/.test(manifestText)) fail('manifest 未开启 vapor 蒸汽模式')
+  else ok('uni-app x 蒸汽模式')
+
+  // HBuilderX 发行会把 mp-weixin.appid 写成 null，必须还原成空串再提交
+  if (/"mp-weixin"\s*:\s*\{[\s\S]*?"appid"\s*:\s*null/.test(manifestText)) {
+    fail('manifest.mp-weixin.appid 被发行改成了 null', '用 node scripts/patch-dist.mjs --fix-appid 还原')
+  } else ok('mp-weixin.appid 形态正常')
+}
+
+// ---------- 2. pages ----------
+section('pages')
+let pages = null
+try {
+  pages = JSON.parse(read('pages.json').replace(/^\uFEFF/, ''))
+  ok('pages.json 可解析')
+} catch (e) {
+  fail('pages.json 可解析', e.message)
+}
+let pageCount = 0
+if (pages && Array.isArray(pages.pages)) {
+  for (const page of pages.pages) {
+    pageCount++
+    const file = path.join(frontend, page.path + '.uvue')
+    if (!fs.existsSync(file)) fail('页面文件缺失', page.path + '.uvue')
+  }
+  ok('页面文件齐全', pageCount + ' 个页面')
+}
+
+// ---------- 3. i18n ----------
+section('i18n')
+const messagesDir = path.join(frontend, 'i18n', 'messages')
+const localeFiles = fs.existsSync(messagesDir)
+  ? fs.readdirSync(messagesDir).filter((n) => n.endsWith('.json')).sort()
+  : []
+let indexSource = ''
+try {
+  indexSource = read(path.join('i18n', 'index.ts'))
+} catch (e) {
+  fail('i18n/index.ts 可读', e.message)
+}
+let declared = []
+const declaredMatch = /SUPPORTED_LOCALES[^=]*=\s*\[([^\]]+)\]/.exec(indexSource)
+if (declaredMatch) {
+  declared = declaredMatch[1].split(',').map((s) => s.trim().replace(/['"]/g, '')).filter(Boolean)
+}
+if (!declared.length) fail('SUPPORTED_LOCALES 可解析')
+else {
+  const filesAsLocale = localeFiles.map((n) => n.replace(/\.json$/, ''))
+  const missingFile = declared.filter((l) => filesAsLocale.indexOf(l) < 0)
+  const extraFile = filesAsLocale.filter((l) => declared.indexOf(l) < 0)
+  if (missingFile.length) fail('语言包缺失', missingFile.join(','))
+  else if (extraFile.length) fail('语言包未被 SUPPORTED_LOCALES 引用', extraFile.join(','))
+  else ok('语言包与 SUPPORTED_LOCALES 一致', declared.join(' / '))
+}
+
+function flatten(obj, prefix = '', out = {}) {
+  for (const key of Object.keys(obj)) {
+    const value = obj[key]
+    const full = prefix ? prefix + '.' + key : key
+    if (value && typeof value === 'object' && !Array.isArray(value)) flatten(value, full, out)
+    else out[full] = value
+  }
+  return out
+}
+const tokens = (text) => {
+  const set = new Set()
+  const re = /\{([a-zA-Z0-9_]+)(?:\s*[|,][^}]*)?\}/g
+  let m
+  while ((m = re.exec(String(text)))) set.add(m[1])
+  return set
+}
+const flatByLocale = {}
+for (const locale of declared) {
+  const file = path.join(messagesDir, locale + '.json')
+  if (!fs.existsSync(file)) continue
+  try {
+    flatByLocale[locale] = flatten(JSON.parse(fs.readFileSync(file, 'utf8')))
+  } catch (e) {
+    fail('语言包 JSON 不合法', locale + '.json: ' + e.message)
+  }
+}
+const locales = Object.keys(flatByLocale)
+if (locales.length > 1) {
+  const base = locales[0]
+  const baseKeys = Object.keys(flatByLocale[base])
+  for (const locale of locales.slice(1)) {
+    const keys = Object.keys(flatByLocale[locale])
+    const missing = baseKeys.filter((k) => keys.indexOf(k) < 0)
+    const extra = keys.filter((k) => baseKeys.indexOf(k) < 0)
+    if (missing.length) fail(locale + ' 缺 key', missing.slice(0, 8).join(', ') + (missing.length > 8 ? ' ...' : ''))
+    if (extra.length) fail(locale + ' 多 key', extra.slice(0, 8).join(', ') + (extra.length > 8 ? ' ...' : ''))
+  }
+  // 占位符一致性：同一个 key 在每种语言里必须引用同一组 {name}
+  let tokenMismatch = 0
+  for (const key of baseKeys) {
+    const expected = tokens(flatByLocale[base][key])
+    for (const locale of locales.slice(1)) {
+      const value = flatByLocale[locale][key]
+      if (value === undefined) continue
+      const actual = tokens(value)
+      const diff = [...expected].filter((t) => !actual.has(t)).concat([...actual].filter((t) => !expected.has(t)))
+      if (diff.length) {
+        tokenMismatch++
+        if (tokenMismatch <= 5) fail('占位符不一致', locale + ' ' + key + ' → ' + diff.join(','))
+      }
+    }
+  }
+  if (!tokenMismatch) ok('占位符一致', baseKeys.length + ' key × ' + locales.length + ' 语言')
+}
+
+// ---------- 4. .uvue <script setup> 语法 ----------
+section('uvue script')
+function uvueFiles(dir, acc = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'unpackage') continue
+      uvueFiles(full, acc)
+    } else if (entry.name.endsWith('.uvue')) acc.push(full)
+  }
+  return acc
+}
+const uvues = fs.existsSync(frontend) ? uvueFiles(frontend) : []
+let scriptChecked = 0
+const tmpFiles = []
+for (const file of uvues) {
+  const source = fs.readFileSync(file, 'utf8')
+  const m = /<script[^>]*>([\s\S]*?)<\/script>/.exec(source)
+  if (!m) continue
+  const rel = path.relative(root, file).replace(/\\/g, '/')
+  const body = m[1]
+  let js = body
+  try {
+    js = stripTypeScriptTypes(body, { mode: 'strip' })
+  } catch (e) {
+    fail('类型剥离失败', rel + ': ' + e.message.split('\n')[0])
+    continue
+  }
+  const tmp = path.join(os.tmpdir(), 'dango-uvue-' + (tmpFiles.length + 1) + '.mjs')
+  fs.writeFileSync(tmp, js, 'utf8')
+  tmpFiles.push(tmp)
+  try {
+    execFileSync(process.execPath, ['--check', tmp], { stdio: 'pipe' })
+    scriptChecked++
+  } catch (e) {
+    const out = String(e.stderr || e.stdout || e.message)
+    fail('script 语法错误', rel + ' → ' + out.split('\n').filter(Boolean).slice(0, 3).join(' | '))
+  }
+}
+for (const tmp of tmpFiles) fs.rmSync(tmp, { force: true })
+if (!errors.length || scriptChecked) ok('script 语法可解析', scriptChecked + ' 个 .uvue')
+
+// ---------- 5. 模板硬编码中文（告警） ----------
+section('模板硬编码')
+const CJK = /[\u4e00-\u9fff]/
+let cjkHits = 0
+for (const file of uvues) {
+  const source = fs.readFileSync(file, 'utf8')
+  const m = /<template>([\s\S]*?)<\/template>/.exec(source)
+  if (!m) continue
+  const rel = path.relative(root, file).replace(/\\/g, '/')
+  const startLine = source.slice(0, m.index + m[0].indexOf('>') + 1).split('\n').length - 1
+  // 去掉多行 HTML 注释（换成等量的换行，行号不偏移）再扫
+  const body = m[1].replace(/<!--[\s\S]*?-->/g, (block) => block.replace(/[^\n]/g, ''))
+  const lines = body.split('\n')
+  lines.forEach((line, i) => {
+    if (line.indexOf('{{') >= 0 || line.trim().startsWith('<!--')) return
+    if (!CJK.test(line)) return
+    // 去掉 {{ }} 表达式后再判一次
+    const stripped = line.replace(/\{\{[\s\S]*?\}\}/g, '')
+    if (!CJK.test(stripped)) return
+    cjkHits++
+    if (cjkHits <= 10) warn('模板里出现中文字面量', rel + ':' + (startLine + i) + '  ' + line.trim().slice(0, 60))
+  })
+}
+if (cjkHits > 10) warn('仍有中文字面量', '共 ' + cjkHits + ' 处（前 10 处已列出）')
+else if (cjkHits === 0) ok('模板无中文字面量')
+
+// ---------- 6. 关键 CSS 契约（P1-4 / P1-5 / P1-6 的验收点） ----------
+section('关键 CSS 契约')
+const tabbar = path.join(frontend, 'components/DangoTabBar.uvue')
+const editPage = path.join(frontend, 'pages/edit/edit.uvue')
+const contract = (label, file, needle, hint) => {
+  const source = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
+  if (source.indexOf(needle) >= 0) ok(label, hint)
+  else fail(label, hint + '（缺 ' + needle + '）')
+}
+contract('底栏吃底部安全区', tabbar, 'env(safe-area-inset-bottom)', 'padding-bottom 用 max(env(...) - 11px, 10px)')
+contract('底栏吃左右安全区', tabbar, 'env(safe-area-inset-left)', '横屏刘海机型不压 tab')
+contract('底栏左侧间距兜底 24rpx', tabbar, 'max(24rpx,', '无安全区机型也不贴边')
+contract('底栏胶囊 min-height', tabbar, 'min-height: 116rpx', '字体放大时胶囊可撑高')
+contract('底栏 tab 项 min-height', tabbar, 'min-height: 96rpx', '触控热区 ≥ 96rpx')
+contract('横屏收窄胶囊', tabbar, 'max-width: 680rpx', '平板/横放手机不拉满')
+contract('RTL 镜像', tabbar, 'flex-direction: row-reverse', 'ar/fa/he/ur 从右往左')
+contract('玻璃态背景', tabbar, 'backdrop-filter: blur(28px)', '磨砂底板（App 端 backdrop-filter 只接受 none|blur()，不能用 saturate 组合值）')
+contract('加号不被裁剪', tabbar, 'overflow: visible', 'wrap 与 host 都放开裁剪')
+contract('键盘键命中 84rpx', editPage, 'height: 84rpx', '≈44px @393 宽')
+contract('键盘加百分号键', editPage, 'keypad-pct', '四则运算 + %')
+contract('键盘按键有按压反馈', editPage, 'hover-class="key-hover"', '触控可见反馈')
+const tabHover = (fs.readFileSync(tabbar, 'utf8').match(/hover-class="tab-item-hover"/g) || []).length
+if (tabHover >= 4) ok('四个 tab 都有按压态', tabHover + ' 处')
+else fail('tab 按压态不足', '只有 ' + tabHover + ' 处，应为 4')
+const zh = path.join(frontend, 'i18n/messages/zh-Hans.json')
+contract('键盘除零提示有文案', zh, '"divideByZero"', 'edit.divideByZero')
+
+// ---------- 6.2 toast 统一入口 ----------
+// H5 运行时（uni-app x 蒸汽模式）的 uni.showToast 不会在 duration 到期后收起弹层，
+// 所有 toast 必须走 utils/toast.ts（H5 分支自己收尾），页面里不许再直调 uni.showToast。
+section('toast 统一入口')
+const toastUtil = path.join(frontend, 'utils/toast.ts')
+contract('toast 工具存在', toastUtil, 'export function toast', '页面统一走 @/utils/toast')
+contract('H5 分支按 duration 收尾', toastUtil, 'setToastVisible(false)', 'showToast 弹层不会自动消失')
+const rawToast = []
+for (const file of uvues) {
+  if (fs.readFileSync(file, 'utf8').indexOf('uni.showToast(') >= 0) rawToast.push(path.basename(file))
+}
+if (rawToast.length === 0) ok('页面未直接调 uni.showToast', '统一入口 toast()')
+else fail('页面绕过 toast 工具', rawToast.join(', '))
+
+// ---------- 6.5 引用一致性：文案 key / 后端错误码 / api 方法 ----------
+section('引用一致性')
+const zhFlat = flatByLocale['zh-Hans'] || flatByLocale[locales[0]] || {}
+const sourceFiles = []
+for (const file of uvues) sourceFiles.push(file)
+const utilsDir = path.join(frontend, 'utils')
+if (fs.existsSync(utilsDir)) {
+  for (const entry of fs.readdirSync(utilsDir)) {
+    if (entry.endsWith('.uts') || entry.endsWith('.ts')) sourceFiles.push(path.join(utilsDir, entry))
+  }
+}
+let missingKeys = 0
+let keyRefs = 0
+for (const file of sourceFiles) {
+  const source = fs.readFileSync(file, 'utf8')
+  const re = /\bt\('([A-Za-z0-9_.-]+)'\s*([+,)])/g
+  let m
+  while ((m = re.exec(source))) {
+    if (m[2] === '+' || m[1].endsWith('.')) continue
+    keyRefs++
+    if (Object.prototype.hasOwnProperty.call(zhFlat, m[1])) continue
+    missingKeys++
+    if (missingKeys <= 8) fail('文案 key 未定义', path.relative(root, file).replace(/\\/g, '/') + ' → ' + m[1])
+  }
+}
+if (!missingKeys) ok('文案 key 都有定义', keyRefs + ' 处 t(...) 字面量')
+
+// 后端错误码必须在语言包里有一一对应的 error.<code>
+const errorsPy = fs.existsSync(path.join(root, 'dango-backend/app/errors.py'))
+  ? fs.readFileSync(path.join(root, 'dango-backend/app/errors.py'), 'utf8')
+  : ''
+const backendCodes = new Set()
+for (const m of errorsPy.matchAll(/AppError\(\s*"([a-zA-Z0-9_.-]+)"/g)) backendCodes.add(m[1])
+for (const file of fs.existsSync(path.join(root, 'dango-backend/app/routers'))
+  ? fs.readdirSync(path.join(root, 'dango-backend/app/routers'))
+  : []) {
+  if (!file.endsWith('.py')) continue
+  const src = fs.readFileSync(path.join(root, 'dango-backend/app/routers', file), 'utf8')
+  for (const m of src.matchAll(/AppError\(\s*"([a-zA-Z0-9_.-]+)"/g)) backendCodes.add(m[1])
+}
+const missingCodes = [...backendCodes].filter((code) => !Object.prototype.hasOwnProperty.call(zhFlat, 'error.' + code))
+if (!backendCodes.size) warn('未解析到后端错误码', '检查 errors.py 的 AppError 写法')
+else if (missingCodes.length) fail('后端错误码缺文案', missingCodes.join(', '))
+else ok('后端错误码都有 error.<code> 文案', backendCodes.size + ' 个')
+
+// api.uts 里声明的方法必须存在，页面调用的 api.group.method 不能写错名字
+const apiSource = read(path.join('services', 'api.uts'))
+const apiMethods = new Set()
+for (const m of apiSource.matchAll(/^\t\t(?:async\s+)?([A-Za-z][A-Za-z0-9_]*)[<(]/gm)) apiMethods.add(m[1])
+const apiGroups = new Set()
+for (const m of apiSource.matchAll(/^\t([A-Za-z][A-Za-z0-9_]*):\s*\{/gm)) apiGroups.add(m[1])
+let badCalls = 0
+for (const file of uvues) {
+  const source = fs.readFileSync(file, 'utf8')
+  for (const m of source.matchAll(/\bapi\.([A-Za-z][A-Za-z0-9_]*)\.([A-Za-z][A-Za-z0-9_]*)/g)) {
+    if (!apiGroups.has(m[1]) || !apiMethods.has(m[2])) {
+      badCalls++
+      if (badCalls <= 8) fail('调用了不存在的接口', path.relative(root, file).replace(/\\/g, '/') + ' → api.' + m[1] + '.' + m[2])
+    }
+  }
+}
+if (!badCalls) ok('页面调用的 api 方法都存在', apiGroups.size + ' 组接口')
+
+// 页面数量与 pages.json 一致（新增页面必须同时注册）
+const pageTuples = (pages && Array.isArray(pages.pages) ? pages.pages : []).map((p) => p.path)
+const pagesOnDisk = uvues
+  .map((f) => path.relative(frontend, f).replace(/\\/g, '/').replace(/.uvue$/, ''))
+  .filter((p) => p.startsWith('pages/'))
+const unregistered = pagesOnDisk.filter((p) => pageTuples.indexOf(p) < 0)
+if (unregistered.length) fail('页面未注册到 pages.json', unregistered.join(', '))
+else ok('页面注册齐全', pageTuples.length + ' 个')
+
+// ---------- 7. 包体预算（P2-7） ----------
+section('包体预算')
+const distBuild = path.join(frontend, 'unpackage/dist/build')
+function dirKb(target) {
+  let bytes = 0
+  const stack = [target]
+  while (stack.length) {
+    const current = stack.pop()
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name)
+      if (entry.isDirectory()) stack.push(full)
+      else bytes += fs.statSync(full).size
+    }
+  }
+  return bytes / 1024
+}
+// 微信小程序主包 2MB 是平台硬限；H5/App 给 6MB 的宽松预算，超了说明有大资源漏进来
+const budgets = [
+  { target: 'mp-weixin', limit: 2048, why: '微信主包 2MB 硬限' },
+  { target: 'web', limit: 6144, why: 'H5 首屏资源预算' },
+  { target: 'app-android', limit: 6144, why: 'App 资源包预算' }
+]
+for (const item of budgets) {
+  const target = path.join(distBuild, item.target)
+  if (!fs.existsSync(target)) {
+    ok(item.target + ' 体积', '未编译，跳过（发行后回归）')
+    continue
+  }
+  const kb = dirKb(target)
+  const shown = kb.toFixed(1) + ' KB / ' + item.limit + ' KB'
+  if (kb > item.limit) fail(item.target + ' 超出预算', shown)
+  else if (kb > item.limit * 0.8) warn(item.target + ' 接近预算', shown)
+  else ok(item.target + ' 体积', shown)
+}
+// 语言包按语言统计：单语言超过 32KB 说明文案失控，需要拆分或懒加载
+const messageFiles = fs.readdirSync(path.join(frontend, 'i18n/messages')).filter((f) => f.endsWith('.json'))
+let messageTotal = 0
+for (const file of messageFiles) {
+  const kb = fs.statSync(path.join(frontend, 'i18n/messages', file)).size / 1024
+  messageTotal += kb
+  if (kb > 32) fail(file + ' 体积超标', kb.toFixed(1) + ' KB > 32 KB')
+}
+ok('语言包总量', messageFiles.length + ' 种语言 ' + messageTotal.toFixed(1) + ' KB（每语言 ≤ 32 KB）')
+
+// ---------- 汇总 ----------
+console.log('')
+if (warnings.length) console.log('warnings: ' + warnings.length)
+if (errors.length) {
+  console.log('frontend checks FAILED (' + errors.length + ')')
+  for (const e of errors) console.log('  - ' + e)
+  process.exit(1)
+}
+console.log('frontend checks passed' + (warnings.length ? ' (with ' + warnings.length + ' warnings)' : ''))

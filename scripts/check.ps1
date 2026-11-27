@@ -1,4 +1,4 @@
-# 后端检查脚本。
+﻿# 后端检查脚本。
 # 前端编译/运行在 HBuilderX 中完成（HBuilderX 自带 cli.exe，需先启动 HBuilderX）；
 # -Frontend 只做前端静态检查（manifest / pages.json / 页面文件），不代表已编译。
 
@@ -42,23 +42,22 @@ finally {
 if ($Frontend) {
     $frontendRoot = Join-Path $root 'dango-frontend'
     Write-Host '== frontend static checks ==' -ForegroundColor Cyan
+    & node --no-warnings (Join-Path $root 'scripts\check-frontend.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'frontend static checks failed' }
 
-    $manifest = Join-Path $frontendRoot 'manifest.json'
-    if (-not (Test-Path -LiteralPath $manifest)) { throw "manifest.json not found: $manifest" }
-    if (-not (Select-String -Path $manifest -Pattern '"vapor"\s*:\s*true' -Quiet)) {
-        throw "manifest.json does not enable uni-app x vapor mode: $manifest"
+    Write-Host '== frontend unit tests ==' -ForegroundColor Cyan
+    & node --no-warnings (Join-Path $root 'scripts\test-frontend.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'frontend unit tests failed' }
+
+    $distRoot = Join-Path $frontendRoot 'unpackage\dist\build'
+    if (Test-Path -LiteralPath $distRoot) {
+        Write-Host '== dist patches / drift ==' -ForegroundColor Cyan
+        & node (Join-Path $root 'scripts\patch-dist.mjs') --check
+        if ($LASTEXITCODE -ne 0) { throw 'dist patches are out of date; run: node scripts/patch-dist.mjs' }
     }
 
-    $pagesJson = Join-Path $frontendRoot 'pages.json'
-    if (-not (Test-Path -LiteralPath $pagesJson)) { throw "pages.json not found: $pagesJson" }
-    $pages = Get-Content -LiteralPath $pagesJson -Raw -Encoding UTF8 | ConvertFrom-Json
-    foreach ($page in $pages.pages) {
-        $pageFile = Join-Path $frontendRoot ($page.path + '.uvue')
-        if (-not (Test-Path -LiteralPath $pageFile)) { throw "Page file missing: $pageFile" }
-    }
-
-    Write-Host 'Frontend static checks passed.' -ForegroundColor Green
-    Write-Host 'Compile/run in HBuilderX (cli.exe needs HBuilderX running). Open dango-frontend and launch to H5 / mp-weixin / Android.' -ForegroundColor Yellow
+    Write-Host 'Frontend checks passed.' -ForegroundColor Green
+    Write-Host 'Compile in HBuilderX (发行 -> web / mp-weixin / app-android), then: node scripts/patch-dist.mjs --stamp' -ForegroundColor Yellow
 }
 
 Write-Host 'All checks passed.' -ForegroundColor Green

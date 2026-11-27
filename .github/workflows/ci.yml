@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend (ruff + pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dango-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: dango-backend/requirements-dev.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+      - name: ruff format --check
+        run: python -m ruff format --check .
+      - name: ruff check
+        run: python -m ruff check .
+      - name: pytest
+        run: python -m pytest -q
+
+  frontend:
+    name: frontend (static + i18n)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # 前端静态检查不依赖 node_modules（uni-app x 编译器只在 HBuilderX 里），
+      # 因此这里不跑 npm install，保持流水线几秒内完成。
+      - name: static checks
+        run: node --no-warnings scripts/check-frontend.mjs
+      - name: unit tests (ledger calculator)
+        run: node --no-warnings scripts/test-frontend.mjs
