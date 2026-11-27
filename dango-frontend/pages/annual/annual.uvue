@@ -1,0 +1,308 @@
+<template>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+
+		<view class="month-bar">
+			<view class="month-arrow" @click="shiftYear(-1)">‹</view>
+			<text class="month-title">{{ t('annual.yearTitle', { year: year }) }}</text>
+			<view class="month-arrow" @click="shiftYear(1)">›</view>
+		</view>
+
+		<view class="card summary-card">
+			<view class="row-between">
+				<text class="tiny">{{ t('annual.expense') }}</text>
+				<text class="tiny">{{ t('annual.income') }}</text>
+			</view>
+			<view class="row-between">
+				<text class="summary-amount expense">{{ formatCents(data.expense) }}</text>
+				<text class="summary-amount income">{{ formatCents(data.income) }}</text>
+			</view>
+			<view class="row-between summary-meta">
+				<text class="tiny">{{ t('annual.balanceAmount', { amount: formatCents(data.balance) }) }}</text>
+				<text class="tiny">{{ t('annual.monthlyAvg', { amount: formatCents(data.monthly_avg_expense) }) }}</text>
+			</view>
+			<text class="tiny summary-meta">{{ tn('annual.countEntries', data.transaction_count) }}</text>
+		</view>
+
+		<view class="card">
+			<view class="row-between">
+				<text class="section-title">{{ t('annual.trend') }}</text>
+				<text class="tiny">{{ t('stats.unitYuan') }}</text>
+			</view>
+			<view class="trend">
+				<view v-for="item in data.months" :key="item.month" class="trend-col">
+					<view class="trend-bars">
+						<view class="trend-bar trend-expense" :style="'height:' + barHeight(item.expense) + 'rpx'"></view>
+						<view class="trend-bar trend-income" :style="'height:' + barHeight(item.income) + 'rpx'"></view>
+					</view>
+					<text class="tiny">{{ monthShort(item.month) }}</text>
+				</view>
+			</view>
+			<view class="legend">
+				<text class="tiny legend-item expense-dot">{{ t('annual.expense') }}</text>
+				<text class="tiny legend-item income-dot">{{ t('annual.income') }}</text>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="section-title">{{ t('annual.topCategories') }}</text>
+			<view v-if="data.expense_categories.length === 0" class="empty">{{ t('annual.empty') }}</view>
+			<view v-for="item in data.expense_categories" :key="item.category_id" class="rank-row">
+				<view class="icon-circle">
+					<text class="icon-emoji">{{ item.icon }}</text>
+				</view>
+				<view class="rank-main">
+					<view class="row-between">
+						<text class="rank-name">{{ categoryLabel(item) }}</text>
+						<text class="amount expense">{{ formatCents(item.amount) }}</text>
+					</view>
+					<view class="bar-track">
+						<view class="bar-fill" :style="'width:' + item.percent + '%;background-color:' + item.color"></view>
+					</view>
+					<text class="tiny">{{ t('stats.itemMeta', { percent: item.percent, entries: tn('stats.countEntries', item.count) }) }}</text>
+				</view>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="section-title">{{ t('annual.highlights') }}</text>
+			<view class="highlight-row">
+				<text class="tiny">{{ t('annual.biggest') }}</text>
+				<text class="highlight-value">{{ data.top_expense_category == null ? t('annual.none') : categoryLabel(data.top_expense_category) }}</text>
+			</view>
+			<view class="highlight-row">
+				<text class="tiny">{{ t('annual.busiest') }}</text>
+				<text class="highlight-value">{{ data.busiest_month == null ? t('annual.none') : monthLong(data.busiest_month.month) }}</text>
+			</view>
+			<view class="highlight-row">
+				<text class="tiny">{{ t('annual.saved') }}</text>
+				<text class="highlight-value">{{ formatCents(data.income - data.expense) }}</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { computed, ref } from 'vue'
+	import { useAuthStore } from '@/stores/auth.uts'
+	import { api } from '@/services/api.uts'
+	import { formatCents } from '@/utils/money.uts'
+	import { monthShort } from '@/utils/date.uts'
+	import { categoryLabel } from '@/utils/category.uts'
+	import { t, tn } from '@/i18n/index'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { toast } from '@/utils/toast'
+
+	const auth = useAuthStore()
+	const year = ref(currentYear())
+	const emptyData: any = {
+		year: year.value,
+		income: 0,
+		expense: 0,
+		balance: 0,
+		transaction_count: 0,
+		monthly_avg_expense: 0,
+		months: [],
+		expense_categories: [],
+		income_categories: [],
+		top_expense_category: null,
+		busiest_month: null
+	}
+	const data = ref<any>(emptyData)
+
+	function currentYear(): string {
+		const now = new Date()
+		return now.getFullYear().toString()
+	}
+
+	const maxValue = computed((): number => {
+		let max = 0
+		const months: any[] = data.value.months
+		for (let index = 0; index < months.length; index++) {
+			if (months[index].expense > max) max = months[index].expense
+			if (months[index].income > max) max = months[index].income
+		}
+		return max
+	})
+
+	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.annual') })
+		load()
+	})
+
+	function shiftYear(delta: number): void {
+		const value = Number(year.value) + delta
+		if (value < 2000 || value > 2100) return
+		year.value = value.toString()
+		load()
+	}
+
+	async function load(): Promise<void> {
+		if (!auth.loggedIn) {
+			toast(t('mine.needLogin'))
+			return
+		}
+		try {
+			data.value = await api.stats.annual(year.value)
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function barHeight(amount: number): number {
+		if (maxValue.value <= 0) return 4
+		const height = Math.round((amount * 150) / maxValue.value)
+		return height < 4 ? 4 : height
+	}
+
+	function monthLong(month: string): string {
+		if (month == null || month.length < 7) return month
+		const index = Number(month.slice(5, 7))
+		return t('date.m' + index.toString()) + ' · ' + month.slice(0, 4)
+	}
+</script>
+
+<style>
+	.month-bar {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 18rpx;
+	}
+
+	.month-arrow {
+		width: 72rpx;
+		height: 72rpx;
+		line-height: 68rpx;
+		text-align: center;
+		border-radius: 24rpx;
+		background-color: var(--surface-2);
+		color: var(--ink-2);
+		font-size: 32rpx;
+	}
+
+	.month-title {
+		font-size: 32rpx;
+		font-weight: 600;
+		color: var(--ink);
+		margin: 0 28rpx;
+	}
+
+	.summary-amount {
+		font-size: 40rpx;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.summary-meta {
+		margin-top: 10rpx;
+	}
+
+	.trend {
+		display: flex;
+		flex-direction: row;
+		align-items: flex-end;
+		height: 190rpx;
+		margin-top: 20rpx;
+	}
+
+	.trend-col {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		flex: 1;
+	}
+
+	.trend-bars {
+		display: flex;
+		flex-direction: row;
+		align-items: flex-end;
+		justify-content: center;
+		flex: 1;
+		width: 100%;
+	}
+
+	.trend-bar {
+		width: 10rpx;
+		border-radius: 6rpx;
+		margin: 0 2rpx;
+	}
+
+	.trend-expense {
+		background-color: var(--expense-soft);
+	}
+
+	.trend-income {
+		background-color: var(--income-soft);
+	}
+
+	.legend {
+		display: flex;
+		flex-direction: row;
+		justify-content: center;
+		margin-top: 12rpx;
+	}
+
+	.legend-item {
+		margin: 0 16rpx;
+	}
+
+	.expense-dot {
+		color: var(--expense);
+	}
+
+	.income-dot {
+		color: var(--income);
+	}
+
+	.rank-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding: 16rpx 0;
+	}
+
+	.rank-main {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		margin-left: 18rpx;
+	}
+
+	.rank-name {
+		font-size: 27rpx;
+		color: var(--ink);
+	}
+
+	.bar-track {
+		height: 10rpx;
+		border-radius: 6rpx;
+		background-color: var(--surface-2);
+		margin: 10rpx 0 8rpx;
+		overflow: hidden;
+	}
+
+	.bar-fill {
+		height: 10rpx;
+		border-radius: 6rpx;
+	}
+
+	.highlight-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 16rpx 0;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline);
+	}
+
+	.highlight-value {
+		font-size: 27rpx;
+		font-weight: 600;
+		color: var(--ink);
+	}
+</style>

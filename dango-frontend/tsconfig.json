@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowJs": true,
+    "strict": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "baseUrl": ".",
+    "paths": { "@/*": ["./*"] },
+    "lib": ["ES2020", "DOM"]
+  },
+  "include": ["**/*.ts", "**/*.uts", "**/*.uvue", "**/*.json"],
+  "exclude": ["node_modules", "unpackage"]
+}

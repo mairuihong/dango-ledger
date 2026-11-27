@@ -1,0 +1,399 @@
+<template>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+
+		<view class="card">
+			<view class="row-between">
+				<text class="section-title">{{ t('recurring.title') }}</text>
+				<text class="tiny">{{ t('recurring.tip') }}</text>
+			</view>
+			<view class="form-actions">
+				<button class="btn-primary form-btn" :disabled="busy" @click="toggleForm">{{ showForm ? t('recurring.collapse') : t('recurring.add') }}</button>
+				<button class="btn-soft form-btn" :disabled="busy" @click="applyAll">{{ t('recurring.apply') }}</button>
+			</view>
+		</view>
+
+		<view v-if="showForm" class="card">
+			<text class="section-title">{{ t('recurring.newTitle') }}</text>
+			<view class="field">
+				<text class="field-label">{{ t('recurring.fieldName') }}</text>
+				<input class="field-input" v-model="name" :placeholder="t('recurring.namePlaceholder')" maxlength="32" />
+			</view>
+			<view class="field">
+				<text class="field-label">{{ t('recurring.fieldType') }}</text>
+				<view class="seg seg-inline">
+					<view class="seg-item" :class="{ 'seg-item-active': ruleType === 'expense' }" @click="ruleType = 'expense'">{{ t('list.typeExpense') }}</view>
+					<view class="seg-item" :class="{ 'seg-item-active': ruleType === 'income' }" @click="ruleType = 'income'">{{ t('list.typeIncome') }}</view>
+				</view>
+			</view>
+			<view class="field">
+				<text class="field-label">{{ t('recurring.fieldAmount') }}</text>
+				<input class="field-input" v-model="amount" type="digit" :placeholder="t('recurring.amountPlaceholder')" />
+			</view>
+			<view class="field">
+				<text class="field-label">{{ t('recurring.fieldCategory') }}</text>
+				<picker :range="categoryNames" :value="categoryIndex" @change="onCategoryChange">
+					<view class="field-value">{{ categoryNames[categoryIndex] }} ›</view>
+				</picker>
+			</view>
+			<view class="field">
+				<text class="field-label">{{ t('recurring.fieldAccount') }}</text>
+				<picker :range="accountNames" :value="accountIndex" @change="onAccountChange">
+					<view class="field-value">{{ accountNames[accountIndex] }} ›</view>
+				</picker>
+			</view>
+			<view class="field">
+				<text class="field-label">{{ t('recurring.fieldDay') }}</text>
+				<input class="field-input" v-model="dayText" type="number" :placeholder="'1-28'" />
+			</view>
+			<view class="field">
+				<text class="field-label">{{ t('recurring.fieldStart') }}</text>
+				<picker mode="date" fields="month" :value="startMonth" @change="onStartChange">
+					<view class="field-value">{{ startMonth }} ›</view>
+				</picker>
+			</view>
+			<view class="field">
+				<text class="field-label">{{ t('recurring.fieldEnd') }}</text>
+				<picker mode="date" fields="month" :value="endMonth" @change="onEndChange">
+					<view class="field-value">{{ endMonth === '' ? t('recurring.endNever') : endMonth }} ›</view>
+				</picker>
+			</view>
+			<view class="form-actions">
+				<button class="btn-soft form-btn" @click="toggleForm">{{ t('common.cancel') }}</button>
+				<button class="btn-primary form-btn" :disabled="busy" @click="submit">{{ t('common.save') }}</button>
+			</view>
+		</view>
+
+		<view class="card">
+			<view class="row-between">
+				<text class="section-title">{{ t('recurring.listTitle') }}</text>
+				<text class="tiny">{{ tn('recurring.count', rules.length) }}</text>
+			</view>
+			<view v-if="rules.length === 0" class="empty">{{ t('recurring.empty') }}</view>
+			<view v-for="rule in rules" :key="rule.id" class="rule-row">
+				<view class="rule-main">
+					<text class="rule-name">{{ rule.name }}</text>
+					<text class="tiny">{{ ruleTip(rule) }}</text>
+				</view>
+				<view class="rule-right">
+					<text class="amount" :class="rule.type === 'expense' ? 'expense' : 'income'">{{ formatCents(rule.amount) }}</text>
+					<view class="rule-actions">
+						<text class="tiny link" @click="toggleActive(rule)">{{ rule.active ? t('recurring.pause') : t('recurring.resume') }}</text>
+						<text class="tiny link danger" @click="confirmRemove(rule)">{{ t('common.delete') }}</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<view v-if="summary !== ''" class="card">
+			<text class="tiny">{{ summary }}</text>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { computed, ref } from 'vue'
+	import { useAuthStore } from '@/stores/auth.uts'
+	import { useLedgerStore } from '@/stores/ledger.uts'
+	import { api } from '@/services/api.uts'
+	import { formatCents, yuanToCents } from '@/utils/money.uts'
+	import { localMonth } from '@/utils/date.uts'
+	import { categoryLabel } from '@/utils/category.uts'
+	import { t, tn } from '@/i18n/index'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { toast } from '@/utils/toast'
+
+	const auth = useAuthStore()
+	const ledger = useLedgerStore()
+	const busy = ref(false)
+	const showForm = ref(false)
+	const rules = ref<any[]>([])
+	const summary = ref('')
+	const categories = ref<any[]>([])
+	const name = ref('')
+	const ruleType = ref('expense')
+	const amount = ref('')
+	const dayText = ref('1')
+	const startMonth = ref(localMonth())
+	const endMonth = ref('')
+	const categoryIndex = ref(0)
+	const accountIndex = ref(0)
+	const categoryId = ref('')
+	const accountId = ref('')
+
+	const categoryNames = computed((): string[] => {
+		const result: string[] = [t('recurring.noCategory')]
+		for (let index = 0; index < categories.value.length; index++) {
+			result.push(categoryLabel(categories.value[index]))
+		}
+		return result
+	})
+
+	const accountNames = computed((): string[] => {
+		const result: string[] = [t('recurring.noAccount')]
+		for (let index = 0; index < ledger.accounts.length; index++) {
+			result.push(ledger.accounts[index].name)
+		}
+		return result
+	})
+
+	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.recurring') })
+		loadAll()
+	})
+
+	async function loadAll(): Promise<void> {
+		if (!auth.loggedIn) {
+			toast(t('mine.needLogin'))
+			return
+		}
+		try {
+			await ledger.loadAccounts()
+			const data = await api.categories.list()
+			const items: any[] = []
+			const source = data as any[]
+			for (let index = 0; index < source.length; index++) {
+				if (source[index].kind == 'expense' || source[index].kind == 'income') {
+					items.push(source[index])
+				}
+			}
+			categories.value = items
+			await load()
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	async function load(): Promise<void> {
+		try {
+			const data = await api.recurring.list()
+			rules.value = data.items
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function toggleForm(): void {
+		showForm.value = !showForm.value
+		if (showForm.value) {
+			name.value = ''
+			amount.value = ''
+			dayText.value = '1'
+			startMonth.value = localMonth()
+			endMonth.value = ''
+			summary.value = ''
+		}
+	}
+
+	function onCategoryChange(event: any): void {
+		categoryIndex.value = Number(event.detail.value)
+		categoryId.value = categoryIndex.value === 0 ? '' : categories.value[categoryIndex.value - 1].id
+	}
+
+	function onAccountChange(event: any): void {
+		accountIndex.value = Number(event.detail.value)
+		accountId.value = accountIndex.value === 0 ? '' : ledger.accounts[accountIndex.value - 1].id
+	}
+
+	function onStartChange(event: any): void {
+		startMonth.value = event.detail.value.toString().slice(0, 7)
+	}
+
+	function onEndChange(event: any): void {
+		endMonth.value = event.detail.value.toString().slice(0, 7)
+	}
+
+	function ruleTip(rule: any): string {
+		const parts: string[] = []
+		parts.push(t('recurring.everyMonth', { day: rule.day_of_month }))
+		if (rule.category_name != null && rule.category_name != '') {
+			parts.push(categoryLabel({ name: rule.category_name, i18n_key: rule.category_i18n_key }))
+		}
+		if (rule.end_month != null && rule.end_month != '') {
+			parts.push(t('recurring.until', { month: rule.end_month }))
+		}
+		return parts.join(' · ')
+	}
+
+	async function submit(): Promise<void> {
+		if (busy.value) return
+		if (name.value.trim() === '') {
+			toast(t('recurring.needName'))
+			return
+		}
+		let cents = 0
+		try {
+			cents = yuanToCents(amount.value)
+		} catch (error) {
+			toast(t('recurring.badAmount'))
+			return
+		}
+		if (cents <= 0) {
+			toast(t('recurring.badAmount'))
+			return
+		}
+		const day = Number(dayText.value)
+		if (day < 1 || day > 28) {
+			toast(t('recurring.badDay'))
+			return
+		}
+		busy.value = true
+		try {
+			const payload: any = {
+				name: name.value.trim(),
+				type: ruleType.value,
+				amount: cents,
+				day_of_month: day,
+				frequency: 'monthly',
+				start_month: startMonth.value
+			}
+			if (categoryId.value !== '') payload.category_id = categoryId.value
+			if (accountId.value !== '') payload.account_id = accountId.value
+			if (endMonth.value !== '') payload.end_month = endMonth.value
+			await api.recurring.create(payload)
+			await load()
+			showForm.value = false
+			toast(t('recurring.created'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	async function toggleActive(rule: any): Promise<void> {
+		try {
+			await api.recurring.update(rule.id, { active: !rule.active })
+			await load()
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function confirmRemove(rule: any): void {
+		uni.showModal({
+			title: t('recurring.deleteTitle'),
+			content: t('recurring.deleteContent', { name: rule.name }),
+			success: (result: any) => {
+				if (result.confirm) removeRule(rule)
+			}
+		})
+	}
+
+	async function removeRule(rule: any): Promise<void> {
+		try {
+			await api.recurring.remove(rule.id)
+			await load()
+			toast(t('recurring.deleted'))
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	async function applyAll(): Promise<void> {
+		if (busy.value) return
+		busy.value = true
+		try {
+			const data = await api.recurring.apply(localMonth())
+			await load()
+			summary.value = t('recurring.applyDone', { rules: data.rules, created: data.created, skipped: data.skipped })
+			toast(t('recurring.applyDone', { rules: data.rules, created: data.created, skipped: data.skipped }))
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+</script>
+
+<style>
+	.form-actions {
+		display: flex;
+		flex-direction: row;
+		margin-top: 20rpx;
+	}
+
+	.form-btn {
+		flex: 1;
+		height: 84rpx;
+		font-size: 27rpx;
+		margin-left: 12rpx;
+	}
+
+	.field {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		min-height: 92rpx;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline);
+	}
+
+	.field-label {
+		width: 200rpx;
+		color: var(--ink-2);
+		font-size: 26rpx;
+	}
+
+	.field-input {
+		flex: 1;
+		text-align: right;
+		font-size: 26rpx;
+	}
+
+	.field-value {
+		flex: 1;
+		text-align: right;
+		color: var(--ink);
+		font-size: 26rpx;
+	}
+
+	.seg-inline {
+		flex: 1;
+	}
+
+	.rule-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding: 20rpx 0;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline);
+	}
+
+	.rule-main {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+	}
+
+	.rule-name {
+		font-size: 28rpx;
+		font-weight: 500;
+		color: var(--ink);
+	}
+
+	.rule-right {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+	}
+
+	.rule-actions {
+		display: flex;
+		flex-direction: row;
+		margin-top: 6rpx;
+	}
+
+	.link {
+		color: var(--brand-deep);
+		margin-left: 20rpx;
+	}
+
+	.danger {
+		color: var(--expense);
+	}
+</style>

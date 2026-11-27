@@ -1,0 +1,22 @@
+/**
+ * 分类名的本地化。
+ *
+ * 系统分类由后端返回稳定 i18n_key（food / salary …），按当前语言翻译；
+ * 自定义分类的 i18n_key 为空串，直接显示用户起的名字。
+ */
+import { t } from '@/i18n/index'
+
+export function categoryLabel(item: any): string {
+	if (item == null) {
+		return t('category.uncategorized')
+	}
+	const key = item.i18n_key
+	if (key != null && key.toString() != '') {
+		return t('category.' + key.toString())
+	}
+	const name = item.name
+	if (name != null && name.toString() != '') {
+		return name.toString()
+	}
+	return t('category.uncategorized')
+}

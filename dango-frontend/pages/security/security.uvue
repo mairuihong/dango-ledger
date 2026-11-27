@@ -1,0 +1,157 @@
+<template>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+
+		<view class="card">
+			<text class="section-title">{{ t('security.title') }}</text>
+			<text class="tiny">{{ t('security.tip') }}</text>
+			<text class="sec-user">{{ auth.loggedIn ? t('security.currentUser', { name: currentName }) : t('security.notLoggedIn') }}</text>
+		</view>
+
+		<view class="card">
+			<text class="section-title">{{ t('security.passwordTitle') }}</text>
+			<view class="field">
+				<text class="field-label">{{ t('security.oldPassword') }}</text>
+				<input class="field-input" v-model="oldPassword" password :placeholder="t('security.oldPassword')" />
+			</view>
+			<view class="field">
+				<text class="field-label">{{ t('security.newPassword') }}</text>
+				<input class="field-input" v-model="newPassword" password :placeholder="t('security.newPassword')" />
+			</view>
+			<view class="field">
+				<text class="field-label">{{ t('security.confirmPassword') }}</text>
+				<input class="field-input" v-model="confirmPassword" password :placeholder="t('security.confirmPassword')" />
+			</view>
+			<button class="btn-primary sec-btn" :disabled="busy" @click="savePassword">{{ busy ? t('security.busy') : t('security.savePassword') }}</button>
+		</view>
+
+		<view class="card">
+			<text class="section-title">{{ t('security.refreshTitle') }}</text>
+			<text class="tiny">{{ t('security.refreshTip') }}</text>
+			<button class="btn-soft sec-btn" :disabled="busy" @click="refreshToken">{{ t('security.refresh') }}</button>
+		</view>
+
+		<view class="card">
+			<text class="section-title">{{ t('security.logoutAllTitle') }}</text>
+			<text class="tiny">{{ t('security.logoutAllTip') }}</text>
+			<button class="btn-soft sec-btn danger" :disabled="busy" @click="confirmLogoutAll">{{ t('security.logoutAll') }}</button>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { computed, ref } from 'vue'
+	import { useAuthStore } from '@/stores/auth.uts'
+	import { api } from '@/services/api.uts'
+	import { t } from '@/i18n/index'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { toast } from '@/utils/toast'
+
+	const auth = useAuthStore()
+	const oldPassword = ref('')
+	const newPassword = ref('')
+	const confirmPassword = ref('')
+	const busy = ref(false)
+
+	const currentName = computed((): string => {
+		if (auth.user == null) return ''
+		return auth.user.username
+	})
+
+	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.security') })
+	})
+
+	function afterAuthChanged(token: string): void {
+		auth.token = token
+	}
+
+	async function savePassword(): Promise<void> {
+		if (busy.value) return
+		if (oldPassword.value.trim() === '') {
+			toast(t('security.needOld'))
+			return
+		}
+		if (newPassword.value.trim().length < 6) {
+			toast(t('security.needNew'))
+			return
+		}
+		if (newPassword.value !== confirmPassword.value) {
+			toast(t('security.mismatch'))
+			return
+		}
+		busy.value = true
+		try {
+			const data = await api.auth.password(oldPassword.value.trim(), newPassword.value)
+			afterAuthChanged(data.token.toString())
+			oldPassword.value = ''
+			newPassword.value = ''
+			confirmPassword.value = ''
+			toast(t('security.passwordChanged'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	async function refreshToken(): Promise<void> {
+		if (busy.value) return
+		busy.value = true
+		try {
+			const data = await api.auth.refresh()
+			afterAuthChanged(data.token.toString())
+			toast(t('security.refreshed'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	function confirmLogoutAll(): void {
+		if (busy.value) return
+		uni.showModal({
+			title: t('security.logoutAllTitle'),
+			content: t('security.logoutAllTip'),
+			cancelText: t('common.cancel'),
+			confirmText: t('security.logoutAll'),
+			success: (res: ShowModalSuccess) => {
+				if (res.confirm) {
+					runLogoutAll()
+				}
+			}
+		})
+	}
+
+	async function runLogoutAll(): Promise<void> {
+		busy.value = true
+		try {
+			await api.auth.logoutAll()
+			toast(t('security.logoutAllDone'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			auth.logout()
+			busy.value = false
+			uni.reLaunch({ url: '/pages/mine/mine' })
+		}
+	}
+</script>
+
+<style>
+	.sec-user {
+		font-size: 27rpx;
+		color: var(--ink-2);
+		margin-top: 12rpx;
+	}
+
+	.sec-btn {
+		margin-top: 20rpx;
+	}
+
+	.danger {
+		color: var(--expense);
+	}
+</style>

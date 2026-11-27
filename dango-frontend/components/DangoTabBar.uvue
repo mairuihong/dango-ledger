@@ -1,37 +1,45 @@
 <template>
-	<view class="tabbar">
-		<view class="tabbar-inner">
-			<view class="tab-item" :class="{ 'tab-item-active': current === 'home' }" @click="go('/pages/index/index')">
-				<image class="tab-icon" :src="current === 'home' ? '/static/tabbar/home-active.png' : '/static/tabbar/home.png'" mode="aspectFit"></image>
-				<text class="tab-label" :class="{ 'tab-label-active': current === 'home' }">首页</text>
-			</view>
+	<view class="tabbar-host" :class="[themeClass, landscape ? 'tabbar-landscape' : '']">
+		<view class="tabbar-wrap" :class="{ 'tabbar-wrap-landscape': landscape }">
+			<view class="tabbar" :class="{ 'tabbar-landscape': landscape }">
+				<view class="tabbar-inner" :class="{ 'tabbar-inner-rtl': rtl }">
+					<view class="tab-item" :class="{ 'tab-item-active': current === 'home' }" hover-class="tab-item-hover" hover-stay-time="70" @click="go('/pages/index/index')">
+						<image class="tab-icon" :src="current === 'home' ? '/static/tabbar/home-active.png' : '/static/tabbar/home.png'" mode="aspectFit"></image>
+						<text class="tab-label" :class="{ 'tab-label-active': current === 'home' }">{{ t('nav.home') }}</text>
+					</view>
 
-			<view class="tab-item" :class="{ 'tab-item-active': current === 'bills' }" @click="go('/pages/list/list')">
-				<image class="tab-icon" :src="current === 'bills' ? '/static/tabbar/bills-active.png' : '/static/tabbar/bills.png'" mode="aspectFit"></image>
-				<text class="tab-label" :class="{ 'tab-label-active': current === 'bills' }">账单</text>
-			</view>
+					<view class="tab-item" :class="{ 'tab-item-active': current === 'bills' }" hover-class="tab-item-hover" hover-stay-time="70" @click="go('/pages/list/list')">
+						<image class="tab-icon" :src="current === 'bills' ? '/static/tabbar/bills-active.png' : '/static/tabbar/bills.png'" mode="aspectFit"></image>
+						<text class="tab-label" :class="{ 'tab-label-active': current === 'bills' }">{{ t('nav.bills') }}</text>
+					</view>
 
-			<view class="tab-plus-slot"></view>
+					<view class="tab-plus-slot"></view>
 
-			<view class="tab-item" :class="{ 'tab-item-active': current === 'stats' }" @click="go('/pages/stats/stats')">
-				<image class="tab-icon" :src="current === 'stats' ? '/static/tabbar/report-active.png' : '/static/tabbar/report.png'" mode="aspectFit"></image>
-				<text class="tab-label" :class="{ 'tab-label-active': current === 'stats' }">报表</text>
-			</view>
+					<view class="tab-item" :class="{ 'tab-item-active': current === 'stats' }" hover-class="tab-item-hover" hover-stay-time="70" @click="go('/pages/stats/stats')">
+						<image class="tab-icon" :src="current === 'stats' ? '/static/tabbar/stats-active.png' : '/static/tabbar/stats.png'" mode="aspectFit"></image>
+						<text class="tab-label" :class="{ 'tab-label-active': current === 'stats' }">{{ t('nav.stats') }}</text>
+					</view>
 
-			<view class="tab-item" :class="{ 'tab-item-active': current === 'mine' }" @click="go('/pages/mine/mine')">
-				<image class="tab-icon" :src="current === 'mine' ? '/static/tabbar/mine-active.png' : '/static/tabbar/mine.png'" mode="aspectFit"></image>
-				<text class="tab-label" :class="{ 'tab-label-active': current === 'mine' }">我的</text>
+					<view class="tab-item" :class="{ 'tab-item-active': current === 'mine' }" hover-class="tab-item-hover" hover-stay-time="70" @click="go('/pages/mine/mine')">
+						<image class="tab-icon" :src="current === 'mine' ? '/static/tabbar/mine-active.png' : '/static/tabbar/mine.png'" mode="aspectFit"></image>
+						<text class="tab-label" :class="{ 'tab-label-active': current === 'mine' }">{{ t('nav.mine') }}</text>
+					</view>
+				</view>
 			</view>
 		</view>
-	</view>
 
-	<view class="tab-plus" @click="goEdit">
-		<text class="tab-plus-text">＋</text>
+		<!-- 「＋」必须是 wrap 的兄弟节点：带 backdrop-filter 的元素会裁剪子节点，
+		     放在里面会把向上突出的顶部削平 -->
+		<view class="tab-plus" hover-class="tab-plus-hover" hover-stay-time="70" @click="goEdit">
+			<text class="tab-plus-text">＋</text>
+		</view>
 	</view>
 </template>
 
 <script setup lang="uts">
-	import { computed } from 'vue'
+	import { computed, ref } from 'vue'
+	import { isRtl, t } from '@/i18n/index'
+	import { themeClass } from '@/utils/theme'
 
 	const props = defineProps({
 		active: {
@@ -41,6 +49,24 @@
 	})
 
 	const current = computed((): string => props.active)
+
+	// 方向与形态适配：RTL 语言镜像排列；横屏（平板/横放手机）收窄胶囊并避开左右刘海
+	const rtl = computed((): boolean => isRtl())
+	const landscape = ref(false)
+
+	function refreshLayout(): void {
+		const sys: any = uni.getSystemInfoSync()
+		landscape.value = sys.windowWidth > sys.windowHeight
+	}
+
+	refreshLayout()
+	try {
+		uni.onWindowResize((res: any) => {
+			landscape.value = res.size.windowWidth > res.size.windowHeight
+		})
+	} catch (error) {
+		// 部分平台没有窗口尺寸事件：退化为按进入页面时的方向判断
+	}
 
 	function go(url: string): void {
 		const pages = getCurrentPages()
@@ -57,16 +83,54 @@
 </script>
 
 <style>
-	.tabbar {
+	/* ColorOS 胶囊 dock：host 是贴底的零高度锚点，wrap 是从胶囊顶边铺到屏幕底（含安全区）的磨砂玻璃层，
+	   「＋」独立在 wrap 之外，才能向上突出而不被 backdrop-filter 的裁剪边界切掉。 */
+	.tabbar-host {
 		position: fixed;
-		left: 16rpx;
-		right: 16rpx;
-		bottom: 16rpx;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		width: 100%;
 		z-index: 99;
-		background-color: #ffffff;
-		border-radius: 40rpx;
-		box-shadow: 0 18rpx 50rpx rgba(31, 111, 102, 0.16);
-		padding-bottom: env(safe-area-inset-bottom);
+		/* 给「＋」的外露部分留出盒内空间，并且不裁剪子节点 */
+		padding-top: 40rpx;
+		overflow: visible;
+	}
+
+	.tabbar-wrap {
+		position: relative;
+		margin: 0;
+		/* 底部间距随机型自适应：有 Home 指示条的机型留出安全区再减 11px（对齐支付宝那种贴底力度），
+		   无安全区机型保底 10px，避免胶囊紧贴屏幕边缘 */
+		/* 左右也吃安全区，横屏刘海机型不会把首尾 tab 压到耳朵上 */
+		padding: 0 max(24rpx, env(safe-area-inset-right)) max(env(safe-area-inset-bottom) - 11px, 10px) max(24rpx, env(safe-area-inset-left));
+		background-color: var(--canvas-glass);
+		/* 玻璃态：更大的模糊半径，让下面透出来的内容像毛玻璃而不是纯色半透明 */
+		/* App 端 backdrop-filter 只接受 none|blur()，不接受 saturate 组合值，三端统一用纯 blur */
+		backdrop-filter: blur(28px);
+		-webkit-backdrop-filter: blur(28px);
+		border-top-left-radius: 44rpx;
+		border-top-right-radius: 44rpx;
+		border-width: 1rpx;
+		border-style: solid;
+		border-color: var(--glass-edge);
+		border-bottom-width: 0;
+		/* 顶边内高光：玻璃的「厚度」感 */
+		box-shadow: inset 0 1rpx 0 var(--glass-edge);
+		overflow: visible;
+	}
+
+	.tabbar {
+		position: relative;
+		margin-bottom: 0;
+		background-color: var(--surface-glass);
+		backdrop-filter: blur(24px);
+		-webkit-backdrop-filter: blur(24px);
+		border-radius: 999rpx;
+		border-width: 1rpx;
+		border-style: solid;
+		border-color: var(--glass-edge);
+		box-shadow: inset 0 1rpx 0 var(--glass-edge), 0 8rpx 24rpx var(--shadow-3), 0 26rpx 64rpx var(--shadow-7);
 		overflow: visible;
 	}
 
@@ -75,23 +139,36 @@
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		height: 112rpx;
+		/* min-height 而不是固定高度：系统字体放大时胶囊跟着长高，标签不会被截 */
+		min-height: 116rpx;
+		padding-top: 8rpx;
+		padding-bottom: 8rpx;
+		padding-left: 10rpx;
+		padding-right: 10rpx;
 		overflow: visible;
+	}
+
+	/* RTL：从右到左镜像排列，图标与标签顺序跟着翻 */
+	.tabbar-inner-rtl {
+		flex-direction: row-reverse;
 	}
 
 	.tab-item {
 		flex: 1;
-		height: 96rpx;
-		margin: 8rpx 4rpx;
-		border-radius: 28rpx;
+		min-height: 96rpx;
+		padding: 6rpx 0;
+		margin: 0 2rpx;
+		border-radius: 999rpx;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
+		transition-property: background-color;
+		transition-duration: 0.22s;
 	}
 
 	.tab-item-active {
-		background-color: #e8f7f1;
+		background-color: var(--brand-tint);
 	}
 
 	.tab-icon {
@@ -101,45 +178,73 @@
 
 	.tab-label {
 		font-size: 20rpx;
-		color: #8fa19c;
-		margin-top: 4rpx;
+		font-weight: 500;
+		color: var(--ink-3);
+		margin-top: 5rpx;
+		letter-spacing: 0.3rpx;
+		line-height: 1.25;
+		text-align: center;
+	}
+
+	/* 触控反馈：按下有底色，明确「点到了」（小程序 / App 用 hover-class 实现） */
+	.tab-item-hover {
+		background-color: var(--surface-2);
+	}
+
+	.tab-plus-hover {
+		transform: scale(0.94);
 	}
 
 	.tab-label-active {
-		color: #1f6f66;
+		color: var(--brand-deep);
 		font-weight: 600;
 	}
 
 	.tab-plus-slot {
 		width: 20%;
-		height: 112rpx;
+		min-height: 116rpx;
 	}
 
 	.tab-plus {
-		position: fixed;
+		/* 圆形底盘 128rpx，底部只离胶囊底 16rpx，胶囊高 116rpx → 顶部外露 28rpx，突出更明显 */
+		position: absolute;
 		left: 50%;
-		bottom: 56rpx;
-		margin-left: -56rpx;
-		z-index: 100;
-		width: 112rpx;
-		height: 112rpx;
-		border-radius: 56rpx;
-		background-color: #2e9e8f;
-		background-image: linear-gradient(135deg, #35b4a3, #1f8f82);
-		border-width: 8rpx;
+		bottom: calc(max(env(safe-area-inset-bottom) - 11px, 10px) + 16rpx);
+		margin-left: -64rpx;
+		z-index: 101;
+		width: 128rpx;
+		height: 128rpx;
+		border-radius: 64rpx;
+		background-color: var(--surface-glass);
+		backdrop-filter: blur(20px);
+		-webkit-backdrop-filter: blur(20px);
+		border-width: 1rpx;
 		border-style: solid;
-		border-color: #edf6f2;
+		border-color: var(--glass-edge);
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		box-shadow: 0 10rpx 24rpx rgba(31, 111, 102, 0.24);
+		box-shadow: inset 0 1rpx 0 var(--glass-edge), 0 8rpx 20rpx var(--shadow-5), 0 20rpx 44rpx var(--shadow-7);
 	}
 
 	.tab-plus-text {
-		color: #ffffff;
-		font-size: 52rpx;
-		font-weight: 300;
-		line-height: 52rpx;
+		color: var(--brand-deep);
+		font-size: 54rpx;
+		font-weight: 500;
+		line-height: 54rpx;
 		margin-top: -4rpx;
+	}
+
+	/* 横屏（平板、横放手机）：左右留白加大，胶囊限宽居中，不再铺满整条屏幕
+	   App 端不支持后代选择器，所以直接给 wrap / tabbar 各挂一个类名 */
+	.tabbar-wrap-landscape {
+		padding-left: max(96rpx, env(safe-area-inset-left));
+		padding-right: max(96rpx, env(safe-area-inset-right));
+	}
+
+	.tabbar-landscape {
+		max-width: 680rpx;
+		margin-left: auto;
+		margin-right: auto;
 	}
 </style>

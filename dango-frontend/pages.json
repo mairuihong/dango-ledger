@@ -31,12 +31,36 @@
 		{
 			"path": "pages/calendar/calendar",
 			"style": { "navigationBarTitleText": "账单日历" }
+		},
+		{
+			"path": "pages/budget/budget",
+			"style": { "navigationBarTitleText": "预算" }
+		},
+		{
+			"path": "pages/import/import",
+			"style": { "navigationBarTitleText": "账单导入" }
+		},
+		{
+			"path": "pages/recurring/recurring",
+			"style": { "navigationBarTitleText": "周期账单" }
+		},
+		{
+			"path": "pages/annual/annual",
+			"style": { "navigationBarTitleText": "年度报告" }
+		},
+		{
+			"path": "pages/trash/trash",
+			"style": { "navigationBarTitleText": "回收站" }
+		},
+		{
+			"path": "pages/security/security",
+			"style": { "navigationBarTitleText": "账号安全" }
 		}
 	],
 	"globalStyle": {
 		"navigationBarTextStyle": "black",
 		"navigationBarTitleText": "团子账本",
-		"navigationBarBackgroundColor": "#EDF6F2",
-		"backgroundColor": "#EDF6F2"
+		"navigationBarBackgroundColor": "#F4F7F5",
+		"backgroundColor": "#F4F7F5"
 	}
 }

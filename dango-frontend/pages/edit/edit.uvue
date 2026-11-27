@@ -1,56 +1,84 @@
 <template>
-	<view class="page edit-page">
+	<view class="page edit-page" :class="themeClass">
+		<view class="page-fill"></view>
+		<net-banner></net-banner>
 		<view class="seg">
-			<view class="seg-item" :class="{ 'seg-active': txType === 'expense' }" @click="switchType('expense')">支出</view>
-			<view class="seg-item" :class="{ 'seg-active': txType === 'income' }" @click="switchType('income')">收入</view>
-			<view class="seg-item" :class="{ 'seg-active': txType === 'transfer' }" @click="switchType('transfer')">转账</view>
+			<view class="seg-item" :class="{ 'seg-item-active': txType === 'expense' }" @click="switchType('expense')">{{ t('list.typeExpense') }}</view>
+			<view class="seg-item" :class="{ 'seg-item-active': txType === 'income' }" @click="switchType('income')">{{ t('list.typeIncome') }}</view>
+			<view class="seg-item" :class="{ 'seg-item-active': txType === 'transfer' }" @click="switchType('transfer')">{{ t('list.typeTransfer') }}</view>
 		</view>
 
-		<view v-if="accounts.length === 0" class="card empty-card">
-			<text class="title">还没有账户</text>
-			<text class="muted">先建一个现金、银行卡或支付宝账户，就能开始记账。</text>
-			<button class="btn-primary empty-btn" @click="goAccounts">去添加账户</button>
-		</view>
-
-		<template v-else>
-			<view v-if="txType !== 'transfer'" class="card">
+		<view v-if="txType !== 'transfer'" class="card">
 				<view class="row-between">
-					<text class="section-title">选择分类</text>
-					<text class="tiny" @click="goCategories">管理分类 ›</text>
+					<text class="section-title">{{ t('edit.selectCategory') }}</text>
+					<text class="tiny" @click="goCategories">{{ t('edit.manageCategories') }}</text>
 				</view>
-				<view v-if="categoryList.length === 0" class="empty">还没有分类，先去添加一个吧</view>
+				<view v-if="categoryList.length === 0" class="empty">{{ t('edit.noCategories') }}</view>
 				<view class="cat-grid">
 					<view v-for="(cat, index) in visibleCategories" :key="cat.id" class="cat-item" @click="selectCategory(cat)">
 						<view class="cat-icon" :class="[toneClass(index), selectedCategoryId === cat.id ? 'cat-selected' : '']">
 							<text class="cat-emoji">{{ cat.icon }}</text>
 						</view>
-						<text class="cat-name">{{ cat.name }}</text>
+						<text class="cat-name">{{ categoryLabel(cat) }}</text>
 					</view>
 				</view>
 				<view v-if="categoryList.length > 8" class="cat-more" @click="showAllCategories = !showAllCategories">
-					{{ showAllCategories ? '收起分类' : '更多分类（' + (categoryList.length - 8) + '）' }}
+					{{ showAllCategories ? t('edit.collapseCategories') : t('edit.moreCategories', { n: categoryList.length - 8 }) }}
 				</view>
 			</view>
 
 			<view class="card">
-				<input class="note-input" v-model="note" placeholder="写点备注，比如「午餐」" maxlength="100" />
+				<input class="note-input" v-model="note" :placeholder="t('edit.notePlaceholder')" maxlength="100" />
+				<view class="tag-block">
+					<text class="tiny">{{ t('edit.tags') }}</text>
+					<view class="tag-chips">
+						<view v-for="tag in tags" :key="tag" class="tag-chip" @click="removeTag(tag)">
+							<text class="tag-text">#{{ tag }}</text>
+							<text class="tag-x">✕</text>
+						</view>
+						<input class="tag-input" v-model="tagInput" :placeholder="t('edit.tagPlaceholder')" maxlength="16" @confirm="addTag" />
+						<text v-if="tagInput !== ''" class="tag-add" @click="addTag">{{ t('edit.addTag') }}</text>
+					</view>
+				</view>
 				<view class="chips">
-					<picker v-if="txId === ''" :range="accountNames" :value="accountIndex" @change="onAccountChange">
-						<view class="chip">💳 {{ accountLabel }}</view>
+					<picker v-if="txId === '' && canPickAccount" :range="accountNames" :value="accountIndex" @change="onAccountChange">
+						<view class="chip" :class="selectedAccountId === '' ? 'chip-soft' : ''">💳 {{ accountLabel }}</view>
 					</picker>
-					<view v-else class="chip">💳 {{ accountLabel }}</view>
+					<view v-else-if="txId === ''" class="chip chip-soft" @click="promptAccounts">💳 {{ accountLabel }}</view>
+					<view v-else class="chip" :class="selectedAccountId === '' ? 'chip-soft' : ''">💳 {{ accountLabel }}</view>
 
-					<picker v-if="txType === 'transfer' && txId === ''" :range="accountNames" :value="toIndex" @change="onToAccountChange">
+					<picker v-if="txType === 'transfer' && txId === '' && canPickAccount" :range="accountNames" :value="toIndex" @change="onToAccountChange">
 						<view class="chip">→ {{ toAccountLabel }}</view>
 					</picker>
+					<view v-else-if="txType === 'transfer' && txId === ''" class="chip chip-soft" @click="promptAccounts">→ {{ toAccountLabel }}</view>
 
 					<picker mode="date" :value="date" @change="onDateChange">
 						<view class="chip">📅 {{ date.slice(5) }}</view>
 					</picker>
 				</view>
 
+				<view class="date-quick">
+					<view class="quick-chip" hover-class="quick-chip-hover" hover-stay-time="70" @click="pickDate(0)">{{ t('edit.today') }}</view>
+					<view class="quick-chip" hover-class="quick-chip-hover" hover-stay-time="70" @click="pickDate(-1)">{{ t('edit.yesterday') }}</view>
+				</view>
+
+				<view class="receipt-block">
+					<view v-if="receiptPath !== ''" class="receipt-thumb-wrap">
+						<image class="receipt-thumb" :src="receiptPath" mode="aspectFill"></image>
+					</view>
+					<view v-else class="receipt-thumb receipt-empty">
+						<text class="receipt-emoji">🧾</text>
+					</view>
+					<view class="receipt-main">
+						<text class="receipt-title">{{ t('edit.receipt') }}</text>
+						<text class="tiny">{{ hasReceipt ? t('edit.changeReceipt') : t('edit.receiptTip') }}</text>
+					</view>
+					<text class="receipt-action" @click="pickReceipt">{{ receiptPath === '' && !hasReceipt ? t('edit.addReceipt') : t('edit.changeReceipt') }}</text>
+					<text v-if="receiptPath !== '' || hasReceipt" class="receipt-remove" @click="removeReceipt">{{ t('edit.removeReceipt') }}</text>
+				</view>
+
 				<view v-if="recentNotes.length > 0" class="suggest-block">
-					<text class="tiny">最近备注</text>
+					<text class="tiny">{{ t('edit.recentNotes') }}</text>
 					<view class="suggest-row">
 						<view v-for="item in recentNotes" :key="item" class="suggest-chip" @click="useNote(item)">{{ item }}</view>
 					</view>
@@ -60,36 +88,54 @@
 			<view class="keypad">
 				<view class="keypad-head">
 					<text class="keypad-label">{{ typeLabel }}</text>
+					<text v-if="pendingHint !== ''" class="keypad-hint">{{ pendingHint }}</text>
 					<text class="keypad-amount">¥ {{ amountDisplay }}</text>
-					<text class="keypad-clear" @click="clearAmount">清空</text>
+					<view class="keypad-pct" hover-class="keypad-capsule-hover" hover-stay-time="70" @click="press('%')">
+						<text class="keypad-pct-text">%</text>
+					</view>
+					<view class="keypad-back" hover-class="keypad-capsule-hover" hover-stay-time="70" @click="press('⌫')">
+						<text class="keypad-back-text">⌫</text>
+					</view>
+					<view class="keypad-clear" hover-class="keypad-capsule-hover" hover-stay-time="70" @click="clearAmount">
+						<text class="keypad-clear-text">{{ t('edit.clear') }}</text>
+					</view>
 				</view>
 
 				<view class="key-grid">
-					<view v-for="key in keys" :key="key" class="key" @click="press(key)">
-						<text class="key-label">{{ key }}</text>
+					<view v-for="key in keys" :key="key" class="key" hover-class="key-hover" hover-stay-time="70" @click="press(key)">
+						<text class="key-label" :class="{ 'key-label-op': isOperator(key), 'key-label-eq': key === '=' }">{{ key }}</text>
 					</view>
 				</view>
 
 				<view class="key-actions">
 					<view v-if="txId === ''" class="key-action key-again" @click="save(true)">
-						<text class="key-action-text">再记</text>
+						<text class="key-action-text">{{ t('edit.again') }}</text>
 					</view>
 					<view class="key-action key-save" :class="{ 'key-save-full': txId !== '' }" @click="save(false)">
-						<text class="key-action-text key-save-text">{{ saving ? '保存中…' : '保存' }}</text>
+						<text class="key-action-text key-save-text">{{ saving ? t('edit.saving') : t('common.save') }}</text>
 					</view>
 				</view>
 			</view>
-		</template>
 	</view>
 </template>
 
 <script setup lang="uts">
+	import NetBanner from '@/components/NetBanner.uvue'
 	import { computed, ref } from 'vue'
 	import { api } from '@/services/api.uts'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useLedgerStore } from '@/stores/ledger.uts'
 	import { centsToInput, yuanToCents } from '@/utils/money.uts'
-	import { localDate, localMonth, localNoonIso } from '@/utils/date.uts'
+	import { DIVIDE_BY_ZERO, applyOperator, evaluateFormula, isOperatorKey, percentOf } from '@/utils/calc.uts'
+	import { localDate, localMonth, localNoonIso, shiftDate } from '@/utils/date.uts'
+	import { t } from '@/i18n/index'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+
+	onPageShow(() => {
+		refreshTheme()
+	})
+	import { categoryLabel } from '@/utils/category.uts'
+	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
 	const ledger = useLedgerStore()
@@ -101,33 +147,60 @@
 	const toIndex = ref(1)
 	const date = ref(localDate())
 	const note = ref('')
+	const tags = ref<string[]>([])
+	const tagInput = ref('')
 	const saving = ref(false)
+	// 小票：receiptPath 是本次待上传的本地临时文件；hasReceipt 表示服务端已有小票
+	const receiptPath = ref('')
+	const hasReceipt = ref(false)
 	const showAllCategories = ref(false)
-	const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫']
+	const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '.', '0', '=', '+']
+	// 计算器引擎：按运算符优先级求值；金额统一用「分」整数，避免浮点误差。
+	const pendingValues = ref<number[]>([])
+	const pendingOps = ref<string[]>([])
+	const hintText = ref('')
+	// 按过 '=' 之后记住「上次运算符 + 上次操作数」，再按 '=' 可以重复运算
+	const lastOperator = ref('')
+	const lastOperand = ref(0)
 
 	const accounts = computed((): any[] => ledger.accounts)
 
+	// 账户选择器：支出/收入首项是「不绑定账户」，转账只列真实账户。
 	const accountNames = computed((): string[] => {
 		const result: string[] = []
+		if (txType.value !== 'transfer') result.push(t('edit.accountUnbound'))
 		for (let index = 0; index < accounts.value.length; index++) {
 			const item = accounts.value[index]
-			result.push(item.name + '（' + (item.balance / 100).toFixed(2) + '）')
+			result.push(t('edit.accountName', { name: item.name, balance: (item.balance / 100).toFixed(2) }))
 		}
 		return result
 	})
 
 	const accountLabel = computed((): string => {
-		if (accountIndex.value >= 0 && accountIndex.value < accounts.value.length) {
-			return accounts.value[accountIndex.value].name
+		if (txType.value === 'transfer') {
+			if (accountIndex.value >= 0 && accountIndex.value < accounts.value.length) {
+				return accounts.value[accountIndex.value].name
+			}
+			return t('edit.selectAccount')
 		}
-		return '选择账户'
+		const index = accountIndex.value - 1
+		if (index >= 0 && index < accounts.value.length) return accounts.value[index].name
+		return t('edit.accountUnbound')
+	})
+
+	// '' 表示这笔流水不绑定账户；accountIndex 是选择器下标（支出/收入时 0 为「不绑定」）。
+	const selectedAccountId = computed((): string => {
+		const offset = txType.value === 'transfer' ? 0 : 1
+		const index = accountIndex.value - offset
+		if (index >= 0 && index < accounts.value.length) return accounts.value[index].id
+		return ''
 	})
 
 	const toAccountLabel = computed((): string => {
 		if (toIndex.value >= 0 && toIndex.value < accounts.value.length) {
 			return accounts.value[toIndex.value].name
 		}
-		return '转入账户'
+		return t('edit.toAccount')
 	})
 
 	const categoryList = computed((): any[] => {
@@ -139,6 +212,40 @@
 		}
 		return result
 	})
+
+	// 转账需要转出、转入两个账户；不足时点选账户才提示创建，不阻塞页面。
+	const canPickAccount = computed((): boolean => {
+		if (txType.value !== 'transfer') return true
+		return accounts.value.length >= 2
+	})
+
+	// 算式预览：例如「12.00 ＋ 3.00 ×」
+	// 预览只显示已经入栈的部分，正在输入的数仍显示在金额区，避免和金额重复。
+	const pendingHint = computed((): string => hintText.value)
+
+	function isOperator(key: string): boolean {
+		return isOperatorKey(key)
+	}
+
+	function refreshHint(): void {
+		const parts: string[] = []
+		for (let index = 0; index < pendingValues.value.length; index++) {
+			parts.push(centsToInput(pendingValues.value[index]))
+			if (index < pendingOps.value.length) parts.push(pendingOps.value[index])
+		}
+		hintText.value = parts.join(' ')
+	}
+
+	function resetFormula(): void {
+		pendingValues.value = []
+		pendingOps.value = []
+		hintText.value = ''
+	}
+
+	// 求值：引擎在 utils/calc.uts（纯函数、可单测），这里只把 ref 的算式喂进去
+	function runFormula(): number {
+		return evaluateFormula(pendingValues.value, pendingOps.value)
+	}
 
 	const amountDisplay = computed((): string => {
 		const text = amountText.value
@@ -174,12 +281,13 @@
 	})
 
 	const typeLabel = computed((): string => {
-		if (txType.value == 'income') return '收入'
-		if (txType.value == 'transfer') return '转账'
-		return '支出'
+		if (txType.value == 'income') return t('list.typeIncome')
+		if (txType.value == 'transfer') return t('list.typeTransfer')
+		return t('list.typeExpense')
 	})
 
 	onLoad((options: any) => {
+		uni.setNavigationBarTitle({ title: t('nav.edit') })
 		if (options != null && options.id != null) {
 			txId.value = options.id.toString()
 		}
@@ -188,7 +296,7 @@
 
 	async function init(): Promise<void> {
 		if (!auth.loggedIn) {
-			uni.showToast({ title: '请先登录', icon: 'none' })
+			toast(t('list.pleaseLogin'))
 			return
 		}
 		try {
@@ -203,7 +311,7 @@
 				if (accounts.value.length <= 1) toIndex.value = 0
 			}
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 
@@ -223,7 +331,7 @@
 			targetPage++
 		}
 		if (found == null) {
-			uni.showToast({ title: '账单不存在', icon: 'none' })
+			toast(t('edit.notFound'))
 			return
 		}
 		txType.value = found.type
@@ -231,13 +339,19 @@
 		selectedCategoryId.value = found.category_id != null ? found.category_id : ''
 		date.value = found.occurred_at.slice(0, 10)
 		note.value = found.note
+		hasReceipt.value = found.has_receipt == true
+		const loadedTags = found.tags as string[]
+			tags.value = loadedTags == null ? [] : loadedTags
 		for (let index = 0; index < categoryList.value.length; index++) {
 			if (categoryList.value[index].id == selectedCategoryId.value && index >= 8) {
 				showAllCategories.value = true
 			}
 		}
+		accountIndex.value = 0
 		for (let index = 0; index < accounts.value.length; index++) {
-			if (accounts.value[index].id == found.account_id) accountIndex.value = index
+			if (found.account_id != null && accounts.value[index].id == found.account_id) {
+				accountIndex.value = txType.value === 'transfer' ? index : index + 1
+			}
 			if (found.to_account_id != null && accounts.value[index].id == found.to_account_id) toIndex.value = index
 		}
 	}
@@ -251,9 +365,23 @@
 
 	function switchType(type: string): void {
 		if (txId.value !== '') return
+		// 先按旧类型取到已选账户 id，再切换类型，避免下标错位。
+		const previousAccountId = selectedAccountId.value
 		txType.value = type
+		// 支出/收入首项是「不绑定账户」，转账首项是第一个真实账户；保持已选账户不丢。
+		accountIndex.value = 0
+		if (previousAccountId !== '') {
+			for (let index = 0; index < accounts.value.length; index++) {
+				if (accounts.value[index].id == previousAccountId) {
+					accountIndex.value = type === 'transfer' ? index : index + 1
+				}
+			}
+		}
 		selectedCategoryId.value = ''
 		showAllCategories.value = false
+		resetFormula()
+		lastOperator.value = ''
+		lastOperand.value = 0
 		if (type !== 'transfer') setDefaultCategory()
 	}
 
@@ -266,6 +394,55 @@
 	}
 
 	function press(key: string): void {
+		if (key === '%') {
+			// 有算式时按「左值的百分之几」算（200 ＋ 10% → 20.00）；单独按 % 就是除以 100
+			const current = yuanToCents(amountText.value)
+			const hasPending = pendingValues.value.length > 0
+			const base = hasPending ? pendingValues.value[pendingValues.value.length - 1] : current
+			const percent = percentOf(current, base, hasPending)
+			amountText.value = centsToInput(percent)
+			return
+		}
+		if (isOperator(key)) {
+			// 连按运算符只替换最后一个，不重复压入操作数
+			if (pendingOps.value.length > 0 && pendingValues.value.length === pendingOps.value.length && amountText.value === '0') {
+				pendingOps.value[pendingOps.value.length - 1] = key
+				refreshHint()
+				return
+			}
+			pendingValues.value.push(yuanToCents(amountText.value))
+			pendingOps.value.push(key)
+			amountText.value = '0'
+			refreshHint()
+			return
+		}
+		if (key === '=') {
+			const current = yuanToCents(amountText.value)
+			if (pendingOps.value.length === 0) {
+				// 没有待求值算式时重复上一次运算：12＋3＝ 再按一次得 18
+				if (lastOperator.value === '') return
+				const repeated = applyOperator(current, lastOperand.value, lastOperator.value)
+				if (repeated === DIVIDE_BY_ZERO) {
+					toast(t('edit.divideByZero'))
+					return
+				}
+				amountText.value = centsToInput(repeated > 0 ? repeated : 0)
+				return
+			}
+			pendingValues.value.push(current)
+			const result = runFormula()
+			if (result === DIVIDE_BY_ZERO) {
+				// 除零不清算式：让用户直接改除数
+				toast(t('edit.divideByZero'))
+				amountText.value = '0'
+				return
+			}
+			lastOperator.value = pendingOps.value[pendingOps.value.length - 1]
+			lastOperand.value = pendingValues.value[pendingValues.value.length - 1]
+			amountText.value = centsToInput(result > 0 ? result : 0)
+			resetFormula()
+			return
+		}
 		if (key == '⌫') {
 			if (amountText.value.length <= 1) {
 				amountText.value = '0'
@@ -291,6 +468,53 @@
 
 	function clearAmount(): void {
 		amountText.value = '0'
+		resetFormula()
+		lastOperator.value = ''
+		lastOperand.value = 0
+	}
+
+	// 账户不足时弹窗提示去创建（转账要两个账户，其余场景至少一个可选）
+	function promptAccounts(): void {
+		const hasAny = accounts.value.length > 0
+		uni.showModal({
+			title: hasAny ? t('edit.needTwoAccounts') : t('edit.noAccounts'),
+			content: hasAny ? t('edit.needTwoAccountsTip') : t('edit.noAccountsTip'),
+			confirmText: t('edit.addAccount'),
+			confirmColor: '#0A8757',
+			success: (res: any) => {
+				if (res.confirm) goAccounts()
+			}
+		})
+	}
+
+	function addTag(): void {
+		const value = tagInput.value.trim().replace('#', '')
+		if (value === '') return
+		if (value.length > 16) {
+			toast(t('edit.tagTooLong'))
+			return
+		}
+		if (tags.value.indexOf(value) >= 0) {
+			tagInput.value = ''
+			return
+		}
+		if (tags.value.length >= 8) {
+			toast(t('edit.tooManyTags'))
+			return
+		}
+		const next: string[] = []
+		for (let index = 0; index < tags.value.length; index++) next.push(tags.value[index])
+		next.push(value)
+		tags.value = next
+		tagInput.value = ''
+	}
+
+	function removeTag(tag: string): void {
+		const next: string[] = []
+		for (let index = 0; index < tags.value.length; index++) {
+			if (tags.value[index] !== tag) next.push(tags.value[index])
+		}
+		tags.value = next
 	}
 
 	function useNote(text: string): void {
@@ -312,61 +536,120 @@
 	async function save(again: boolean): Promise<void> {
 		if (saving.value) return
 		if (!auth.loggedIn) {
-			uni.showToast({ title: '请先登录', icon: 'none' })
+			toast(t('list.pleaseLogin'))
 			return
 		}
-		if (accounts.value.length == 0) {
-			uni.showToast({ title: '请先添加账户', icon: 'none' })
+		// 支出/收入允许不绑定账户，只有转账必须选两个账户。
+		if (txType.value === 'transfer' && accounts.value.length < 2) {
+			toast(t('edit.needTwoAccounts'))
 			return
 		}
 		const cents = yuanToCents(amountText.value)
 		if (cents <= 0) {
-			uni.showToast({ title: '请输入金额', icon: 'none' })
+			toast(t('edit.needAmount'))
 			return
 		}
 		if (txType.value !== 'transfer' && selectedCategoryId.value === '') {
-			uni.showToast({ title: '请选择分类', icon: 'none' })
+			toast(t('edit.needCategory'))
 			return
 		}
-		if (txType.value === 'transfer' && (toIndex.value < 0 || toIndex.value == accountIndex.value)) {
-			uni.showToast({ title: '请选择不同的转入账户', icon: 'none' })
-			return
+		if (txType.value === 'transfer') {
+			const toId = toIndex.value >= 0 && toIndex.value < accounts.value.length ? accounts.value[toIndex.value].id : ''
+			if (selectedAccountId.value === '' || toId === '' || toId === selectedAccountId.value) {
+				toast(t('edit.needDifferentTo'))
+				return
+			}
 		}
 
 		saving.value = true
+		let savedId = txId.value
+		let receiptFailed = false
 		try {
 			if (txId.value !== '') {
 				const payload: any = {
 					amount: cents,
+					tags: tags.value,
 					category_id: txType.value === 'transfer' ? null : selectedCategoryId.value,
 					occurred_at: localNoonIso(date.value),
 					note: note.value
 				}
 				await api.transactions.update(txId.value, payload)
+				savedId = txId.value
 			} else {
 				const payload: any = {
 					type: txType.value,
+					tags: tags.value,
 					amount: cents,
-					account_id: accounts.value[accountIndex.value].id,
+					account_id: selectedAccountId.value === '' ? null : selectedAccountId.value,
 					to_account_id: txType.value === 'transfer' ? accounts.value[toIndex.value].id : null,
 					category_id: txType.value === 'transfer' ? null : selectedCategoryId.value,
 					occurred_at: localNoonIso(date.value),
 					note: note.value
 				}
-				await api.transactions.create(payload)
+				const created = await api.transactions.create(payload)
+				if (created != null && created.id != null) savedId = created.id.toString()
+			}
+			// 小票在流水保存成功后再上传：失败只提示，不影响这笔账
+			if (receiptPath.value !== '' && savedId !== '') {
+				try {
+					await api.receipts.upload(savedId, receiptPath.value)
+					hasReceipt.value = true
+					receiptPath.value = ''
+				} catch (error) {
+					receiptFailed = true
+				}
 			}
 			await ledger.loadAccounts()
-			uni.showToast({ title: '已保存', icon: 'success' })
+			toast(t('edit.saved'), 'success')
+			if (receiptFailed) {
+				setTimeout(() => toast(t('edit.receiptFailed')), 800)
+			}
 			if (again && txId.value === '') {
 				amountText.value = '0'
+				resetFormula()
+				lastOperator.value = ''
+				lastOperand.value = 0
 				note.value = ''
 			} else {
 				setTimeout(() => uni.navigateBack(), 250)
 			}
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		} finally {
 			saving.value = false
+		}
+	}
+
+	// 今天 / 昨天：0 = 今天，-1 = 昨天（相对今天的偏移）
+	function pickDate(delta: number): void {
+		date.value = shiftDate(localDate(), delta)
+	}
+
+	function pickReceipt(): void {
+		try {
+			uni.chooseImage({
+				count: 1,
+				sizeType: ['compressed'],
+				success: (res: any) => {
+					const paths = res.tempFilePaths as string[]
+					if (paths != null && paths.length > 0) receiptPath.value = paths[0]
+				}
+			})
+		} catch (error) {
+			toast(t('edit.receiptFailed'))
+		}
+	}
+
+	async function removeReceipt(): Promise<void> {
+		receiptPath.value = ''
+		if (txId.value !== '' && hasReceipt.value) {
+			hasReceipt.value = false
+			try {
+				await api.receipts.remove(txId.value)
+			} catch (error) {
+				hasReceipt.value = true
+				toast((error as Error).message)
+			}
 		}
 	}
 
@@ -380,48 +663,101 @@
 </script>
 
 <style>
-	.seg {
+	.edit-page {
+		padding-bottom: 540rpx;
+	}
+
+	.seg-row {
+		margin-bottom: 24rpx;
+	}
+
+	/* ---------- 日期快捷 + 小票 ---------- */
+	.date-quick {
 		display: flex;
 		flex-direction: row;
-		background-color: #ffffff;
+		margin-top: 16rpx;
+	}
+
+	.quick-chip {
+		padding: 8rpx 24rpx;
+		margin-right: 16rpx;
 		border-radius: 999rpx;
-		padding: 8rpx;
-		margin-bottom: 20rpx;
+		background-color: var(--surface-2);
+		font-size: 24rpx;
+		color: var(--ink-2);
 	}
 
-	.edit-page {
-		padding-bottom: 600rpx;
+	.quick-chip-hover {
+		background-color: var(--brand-tint);
+		color: var(--brand-deep);
 	}
 
-	.seg-item {
-		flex: 1;
-		text-align: center;
-		padding: 16rpx 0;
-		border-radius: 999rpx;
-		font-size: 26rpx;
-		color: #6c7766;
+	.receipt-block {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-top: 20rpx;
+		padding-top: 18rpx;
+		border-top-width: 1rpx;
+		border-top-style: solid;
+		border-top-color: var(--hairline);
 	}
 
-	.seg-active {
-		background-color: #2e9e8f;
-		color: #ffffff;
-		font-weight: 600;
+	.receipt-thumb-wrap {
+		width: 84rpx;
+		height: 84rpx;
+		border-radius: 16rpx;
+		overflow: hidden;
 	}
 
-	.empty-card {
+	.receipt-thumb {
+		width: 84rpx;
+		height: 84rpx;
+		border-radius: 16rpx;
+		background-color: var(--surface-2);
+	}
+
+	.receipt-empty {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.receipt-emoji {
+		font-size: 36rpx;
+	}
+
+	.receipt-main {
 		display: flex;
 		flex-direction: column;
+		flex: 1;
+		margin-left: 16rpx;
 	}
 
-	.empty-btn {
-		margin-top: 20rpx;
+	.receipt-title {
+		font-size: 26rpx;
+		color: var(--ink);
 	}
 
+	.receipt-action {
+		font-size: 24rpx;
+		color: var(--brand-deep);
+		padding: 8rpx 16rpx;
+	}
+
+	.receipt-remove {
+		font-size: 24rpx;
+		color: var(--ink-3);
+		padding: 8rpx 16rpx;
+	}
+
+	/* ---------- 分类九宫格 ---------- */
 	.cat-grid {
 		display: flex;
 		flex-direction: row;
 		flex-wrap: wrap;
-		margin-top: 12rpx;
+		margin-top: 16rpx;
 	}
 
 	.cat-item {
@@ -429,151 +765,277 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		margin-top: 14rpx;
+		margin-top: 18rpx;
 	}
 
 	.cat-icon {
-		width: 76rpx;
-		height: 76rpx;
-		border-radius: 26rpx;
+		width: 88rpx;
+		height: 88rpx;
+		border-radius: 30rpx;
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		border-width: 3rpx;
 		border-style: solid;
 		border-color: transparent;
+		transition-property: border-color, background-color;
+		transition-duration: 0.2s;
 	}
 
 	.cat-selected {
-		border-color: #2e9e8f;
+		border-color: var(--brand-deep);
 	}
 
 	.cat-emoji {
-		font-size: 34rpx;
+		font-size: 38rpx;
 	}
 
 	.cat-name {
-		font-size: 20rpx;
-		color: #6c7766;
-		margin-top: 6rpx;
+		font-size: 21rpx;
+		color: var(--ink-2);
+		margin-top: 10rpx;
 	}
 
 	.cat-more {
-		margin-top: 16rpx;
+		margin-top: 20rpx;
 		text-align: center;
-		color: #2e9e8f;
+		color: var(--brand-deep);
 		font-size: 23rpx;
 		font-weight: 600;
 	}
 
 	.tone-0 {
-		background-color: #fbe6ea;
+		background-color: var(--tone-red);
 	}
 
 	.tone-1 {
-		background-color: #f8efd9;
+		background-color: var(--tone-amber);
 	}
 
 	.tone-2 {
-		background-color: #e8f3e1;
+		background-color: var(--brand-tint);
 	}
 
 	.tone-3 {
-		background-color: #e6f0f7;
+		background-color: var(--tone-blue);
 	}
 
 	.tone-4 {
-		background-color: #efeaf7;
+		background-color: var(--tone-violet);
 	}
 
 	.tone-5 {
-		background-color: #f6f0e2;
+		background-color: var(--tone-cream);
+	}
+
+	/* ---------- 备注与 chips ---------- */
+	.tag-block {
+		margin-top: 14rpx;
+	}
+
+	.tag-chips {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		align-items: center;
+		margin-top: 8rpx;
+	}
+
+	.tag-chip {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding: 8rpx 16rpx;
+		background-color: var(--surface-2);
+		border-radius: 999rpx;
+		margin-right: 10rpx;
+		margin-bottom: 8rpx;
+	}
+
+	.tag-text {
+		font-size: 23rpx;
+		color: var(--ink-2);
+	}
+
+	.tag-x {
+		font-size: 20rpx;
+		color: var(--ink-3);
+		margin-left: 8rpx;
+	}
+
+	.tag-input {
+		width: 200rpx;
+		height: 56rpx;
+		font-size: 23rpx;
+		color: var(--ink);
+	}
+
+	.tag-add {
+		font-size: 23rpx;
+		color: var(--brand-deep);
+		margin-left: 10rpx;
 	}
 
 	.note-input {
-		height: 64rpx;
-		font-size: 26rpx;
+		height: 76rpx;
+		font-size: 28rpx;
 		border-bottom-width: 1rpx;
 		border-bottom-style: solid;
-		border-bottom-color: #eef2e9;
+		border-bottom-color: var(--hairline);
 	}
 
 	.chips {
 		display: flex;
 		flex-direction: row;
 		flex-wrap: wrap;
-		margin-top: 12rpx;
+		margin-top: 16rpx;
 	}
 
 	.chip {
-		background-color: #edf6f2;
-		color: #526762;
+		background-color: var(--surface-2);
+		color: var(--ink-2);
 		font-size: 23rpx;
-		padding: 10rpx 20rpx;
+		height: 64rpx;
+		line-height: 64rpx;
+		padding-left: 22rpx;
+		padding-right: 22rpx;
 		border-radius: 999rpx;
-		margin-right: 12rpx;
-		margin-bottom: 8rpx;
+		margin-right: 14rpx;
+		margin-bottom: 10rpx;
+	}
+
+	/* 未绑定账户：弱化成虚位提示，避免看起来像已选中某个账户 */
+	.chip-soft {
+		background-color: transparent;
+		color: var(--ink-3);
+		border-width: 1rpx;
+		border-style: dashed;
+		border-color: var(--hairline);
 	}
 
 	.suggest-block {
-		margin-top: 14rpx;
+		margin-top: 18rpx;
 	}
 
 	.suggest-row {
 		display: flex;
 		flex-direction: row;
 		flex-wrap: wrap;
-		margin-top: 8rpx;
+		margin-top: 10rpx;
 	}
 
 	.suggest-chip {
-		background-color: #f7edf0;
-		color: #8a6c71;
+		background-color: var(--tone-violet);
+		color: var(--violet-ink);
 		font-size: 22rpx;
-		padding: 8rpx 18rpx;
+		height: 58rpx;
+		line-height: 58rpx;
+		padding-left: 20rpx;
+		padding-right: 20rpx;
 		border-radius: 999rpx;
-		margin-right: 10rpx;
-		margin-bottom: 6rpx;
+		margin-right: 12rpx;
+		margin-bottom: 8rpx;
 	}
 
+	/* ---------- 键盘 sheet ---------- */
 	.keypad {
 		position: fixed;
 		left: 0;
 		right: 0;
 		bottom: 0;
 		z-index: 10;
-		background-color: #a8ded0;
-		background-image: linear-gradient(135deg, #c9efe5, #8fd6c5);
-		border-radius: 30rpx 30rpx 0 0;
-		padding: 22rpx 18rpx 28rpx;
+		background-color: var(--surface);
+		border-radius: 40rpx 40rpx 0 0;
+		padding: 18rpx 14rpx 20rpx;
+		padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
+		box-shadow: 0 -6rpx 24rpx var(--shadow-2), 0 -20rpx 60rpx var(--shadow-6);
 	}
 
 	.keypad-head {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		padding-left: 10rpx;
-		padding-right: 10rpx;
-		margin-bottom: 14rpx;
+		padding-left: 14rpx;
+		padding-right: 12rpx;
+		margin-bottom: 8rpx;
 	}
 
 	.keypad-label {
-		color: #1f6f66;
-		font-size: 22rpx;
+		color: var(--ink-3);
+		font-size: 21rpx;
+	}
+
+	.keypad-hint {
+		color: var(--ink-3);
+		font-size: 21rpx;
+		margin-left: 14rpx;
+		font-variant-numeric: tabular-nums;
 	}
 
 	.keypad-amount {
 		flex: 1;
 		text-align: right;
-		color: #1d2b28;
-		font-size: 34rpx;
+		color: var(--ink);
+		font-size: 42rpx;
 		font-weight: 700;
+		letter-spacing: -0.5rpx;
+		font-variant-numeric: tabular-nums;
+	}
+
+	/* 百分比键：和退格/清空同一条胶囊带，命中区域 56rpx */
+	.keypad-pct {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		width: 78rpx;
+		height: 56rpx;
+		border-radius: 999rpx;
+		background-color: var(--surface-2);
+		margin-left: 10rpx;
+	}
+
+	.keypad-pct-text {
+		color: var(--ink-2);
+		font-size: 26rpx;
+		font-weight: 600;
+	}
+
+	/* 清空与退格做成胶囊按钮：明确可点，且命中区域不小于 56rpx */
+	.keypad-back {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		width: 78rpx;
+		height: 56rpx;
+		border-radius: 999rpx;
+		background-color: var(--surface-2);
+		margin-left: 10rpx;
+	}
+
+	.keypad-back-text {
+		color: var(--ink-2);
+		font-size: 28rpx;
 	}
 
 	.keypad-clear {
-		color: #1f6f66;
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		height: 56rpx;
+		padding-left: 22rpx;
+		padding-right: 22rpx;
+		border-radius: 999rpx;
+		background-color: var(--brand-tint);
+		margin-left: 10rpx;
+	}
+
+	.keypad-clear-text {
+		color: var(--brand-deep);
 		font-size: 22rpx;
-		margin-left: 18rpx;
+		font-weight: 600;
 	}
 
 	.key-grid {
@@ -582,24 +1044,47 @@
 		flex-wrap: wrap;
 	}
 
+	/* 触控热区：76rpx 视觉高度 + 上下各 4rpx 内边距 → 实际命中 84rpx（约 42px，贴近 44px 推荐值） */
 	.key {
-		width: 33.33%;
-		height: 86rpx;
+		width: 25%;
+		/* 命中区 = 84rpx ≈ 44px（393 宽机型），显式写死高度而不是靠 padding，
+		   避免哪天全局 box-sizing 变了把热区压回 40px */
+		height: 84rpx;
 		display: flex;
 		align-items: center;
 		justify-content: center;
 	}
 
+	.key-hover {
+		background-color: var(--brand-tint);
+		border-radius: 20rpx;
+	}
+
+	.keypad-capsule-hover {
+		opacity: 0.72;
+	}
+
 	.key-label {
-		font-size: 36rpx;
-		color: #1d2b28;
+		font-size: 32rpx;
+		color: var(--ink);
 		font-weight: 500;
+	}
+
+	/* 运算符：绿色文字，等号再加强，和数字键区分开 */
+	.key-label-op {
+		color: var(--brand-deep);
+		font-weight: 600;
+	}
+
+	.key-label-eq {
+		color: var(--brand-deep);
+		font-weight: 700;
 	}
 
 	.key-actions {
 		display: flex;
 		flex-direction: row;
-		margin-top: 6rpx;
+		margin-top: 10rpx;
 	}
 
 	.key-action {
@@ -612,13 +1097,15 @@
 
 	.key-again {
 		flex: 1;
-		background-color: #c7e7df;
-		margin-right: 12rpx;
+		background-color: var(--brand-tint);
+		margin-right: 16rpx;
 	}
 
 	.key-save {
 		flex: 2;
-		background-color: #1f6f66;
+		background-color: var(--brand-deep);
+		background-image: linear-gradient(135deg, var(--cta-1), var(--cta-2));
+		box-shadow: 0 10rpx 26rpx var(--glow-1);
 	}
 
 	.key-save-full {
@@ -627,11 +1114,11 @@
 
 	.key-action-text {
 		font-size: 30rpx;
-		color: #1d2b28;
+		color: var(--brand-deep);
 		font-weight: 600;
 	}
 
 	.key-save-text {
-		color: #ffffff;
+		color: var(--on-brand);
 	}
 </style>

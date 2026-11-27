@@ -1,0 +1,281 @@
+<template>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+
+		<view class="card">
+			<view class="row-between">
+				<text class="section-title">{{ t('import.title') }}</text>
+				<text class="tiny">{{ t('import.tip') }}</text>
+			</view>
+			<view class="chips">
+				<picker :range="formatLabels" :value="formatIndex" @change="onFormatChange">
+					<view class="chip">📄 {{ formatLabels[formatIndex] }}</view>
+				</picker>
+				<picker :range="accountNames" :value="accountIndex" @change="onAccountChange">
+					<view class="chip" :class="accountId === '' ? 'chip-soft' : ''">💳 {{ accountNames[accountIndex] }}</view>
+				</picker>
+			</view>
+			<textarea class="paste-box" v-model="content" :placeholder="t('import.placeholder')" maxlength="200000"></textarea>
+			<view class="form-actions">
+				<button class="btn-soft form-btn" @click="clearAll">{{ t('import.clear') }}</button>
+				<button class="btn-primary form-btn" :disabled="busy" @click="runPreview">{{ busy ? t('import.busy') : t('import.preview') }}</button>
+			</view>
+		</view>
+
+		<view v-if="preview.data != null" class="card">
+			<view class="row-between">
+				<text class="section-title">{{ t('import.resultTitle') }}</text>
+				<text class="tiny">{{ t('import.formatName', { format: preview.data.format }) }}</text>
+			</view>
+			<view class="stats-row">
+				<view class="stats-item">
+					<text class="tiny">{{ t('import.countImportable') }}</text>
+					<text class="stats-value income">{{ preview.data.counts.importable }}</text>
+				</view>
+				<view class="stats-item">
+					<text class="tiny">{{ t('import.countDuplicate') }}</text>
+					<text class="stats-value">{{ preview.data.counts.duplicates }}</text>
+				</view>
+				<view class="stats-item">
+					<text class="tiny">{{ t('import.countSkipped') }}</text>
+					<text class="stats-value">{{ preview.data.counts.skipped }}</text>
+				</view>
+			</view>
+			<text v-if="preview.data.truncated" class="tiny warn">{{ t('import.truncated') }}</text>
+
+			<view v-for="(row, index) in preview.data.rows" :key="index" class="import-row">
+				<view class="import-main">
+					<text class="import-note">{{ row.note === '' ? t('import.noNote') : row.note }}</text>
+					<text class="tiny">{{ row.occurred_at.slice(0, 10) }}</text>
+				</view>
+				<view class="import-right">
+					<text class="amount" :class="row.type === 'expense' ? 'expense' : 'income'">{{ formatCents(row.amount) }}</text>
+					<text class="tiny">{{ statusLabel(row) }}</text>
+				</view>
+			</view>
+
+			<view class="form-actions">
+				<button class="btn-primary form-btn" :disabled="busy || preview.data.counts.importable === 0" @click="commit">{{ t('import.commit') }}</button>
+			</view>
+		</view>
+
+		<view v-if="lastCommit.inserted >= 0 && committed" class="card">
+			<text class="section-title">{{ t('import.committedTitle') }}</text>
+			<text class="tiny">{{ t('import.committedTip', { inserted: lastCommit.inserted, skipped: lastCommit.skipped }) }}</text>
+			<view class="form-actions">
+				<button class="btn-soft form-btn" @click="goList">{{ t('import.goList') }}</button>
+				<button class="btn-primary form-btn" @click="goIndex">{{ t('import.goHome') }}</button>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { computed, ref } from 'vue'
+	import { useAuthStore } from '@/stores/auth.uts'
+	import { useLedgerStore } from '@/stores/ledger.uts'
+	import { api } from '@/services/api.uts'
+	import { formatCents } from '@/utils/money.uts'
+	import { t } from '@/i18n/index'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { toast } from '@/utils/toast'
+
+	const auth = useAuthStore()
+	const ledger = useLedgerStore()
+	const content = ref('')
+	const busy = ref(false)
+	const formatIndex = ref(0)
+	const accountIndex = ref(0)
+	const accountId = ref('')
+	const committed = ref(false)
+	const preview = ref<any>({ data: null })
+	const lastCommit = ref<any>({ inserted: -1, skipped: 0 })
+
+	const formatValues = ['auto', 'alipay', 'wechat', 'generic']
+	const formatLabels = computed((): string[] => {
+		const result: string[] = []
+		for (let index = 0; index < formatValues.length; index++) {
+			const key = 'import.format.' + formatValues[index]
+			result.push(t(key))
+		}
+		return result
+	})
+
+	const accountNames = computed((): string[] => {
+		const result: string[] = [t('import.noAccount')]
+		for (let index = 0; index < ledger.accounts.length; index++) {
+			result.push(ledger.accounts[index].name)
+		}
+		return result
+	})
+
+	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.import') })
+		loadAccounts()
+	})
+
+	async function loadAccounts(): Promise<void> {
+		if (!auth.loggedIn) {
+			toast(t('mine.needLogin'))
+			return
+		}
+		try {
+			await ledger.loadAccounts()
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function onFormatChange(event: any): void {
+		formatIndex.value = Number(event.detail.value)
+	}
+
+	function onAccountChange(event: any): void {
+		accountIndex.value = Number(event.detail.value)
+		accountId.value = accountIndex.value === 0 ? '' : ledger.accounts[accountIndex.value - 1].id
+	}
+
+	function statusLabel(row: any): string {
+		if (row.duplicate) return t('import.statusDuplicate')
+		if (row.status === 'ok' || row.status === 'importable') return t('import.statusImportable')
+		if (row.status === 'refunded_or_closed') return t('import.statusClosed')
+		if (row.status === 'duplicate_in_file') return t('import.statusDuplicateFile')
+		return t('import.statusInvalid')
+	}
+
+	function clearAll(): void {
+		content.value = ''
+		preview.value = { data: null }
+		committed.value = false
+		lastCommit.value = { inserted: -1, skipped: 0 }
+	}
+
+	async function runPreview(): Promise<void> {
+		if (busy.value) return
+		if (content.value.trim() === '') {
+			toast(t('import.needContent'))
+			return
+		}
+		busy.value = true
+		committed.value = false
+		try {
+			preview.value = { data: await api.imports.preview(content.value, formatValues[formatIndex.value]) }
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	async function commit(): Promise<void> {
+		if (busy.value) return
+		busy.value = true
+		try {
+			const rows: any[] = []
+			const source = preview.value.data.rows
+			for (let index = 0; index < source.length; index++) {
+				if ((source[index].status === 'ok' || source[index].status === 'importable') && !source[index].duplicate) {
+					rows.push(source[index])
+				}
+			}
+			const result = await api.imports.commit(rows, accountId.value)
+			lastCommit.value = { inserted: result.inserted, skipped: result.skipped }
+			committed.value = true
+			toast(t('import.committedToast', { inserted: result.inserted }), 'success')
+			preview.value = { data: null }
+			content.value = ''
+			if (accountId.value !== '') {
+				await ledger.loadAccounts()
+			}
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	function goList(): void {
+		uni.reLaunch({ url: '/pages/list/list' })
+	}
+
+	function goIndex(): void {
+		uni.reLaunch({ url: '/pages/index/index' })
+	}
+</script>
+
+<style>
+	.paste-box {
+		width: 100%;
+		height: 260rpx;
+		margin-top: 18rpx;
+		padding: 20rpx;
+		background-color: var(--surface-2);
+		border-radius: 24rpx;
+		font-size: 24rpx;
+		color: var(--ink);
+	}
+
+	.form-actions {
+		display: flex;
+		flex-direction: row;
+		margin-top: 22rpx;
+	}
+
+	.form-btn {
+		flex: 1;
+		height: 84rpx;
+		font-size: 27rpx;
+		margin-left: 12rpx;
+	}
+
+	.stats-row {
+		display: flex;
+		flex-direction: row;
+		margin: 16rpx 0 8rpx;
+	}
+
+	.stats-item {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+	}
+
+	.stats-value {
+		font-size: 34rpx;
+		font-weight: 700;
+		color: var(--ink);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.warn {
+		color: var(--expense);
+	}
+
+	.import-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding: 18rpx 0;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline);
+	}
+
+	.import-main {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+	}
+
+	.import-note {
+		font-size: 26rpx;
+		color: var(--ink);
+	}
+
+	.import-right {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+	}
+</style>

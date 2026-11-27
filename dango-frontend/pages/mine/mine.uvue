@@ -1,51 +1,53 @@
 <template>
-	<view class="page">
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+		<net-banner></net-banner>
 		<view v-if="!auth.loggedIn" class="login-wrap">
 			<view class="brand">
 				<image class="brand-mark" src="/static/icon/dango-mark.png" mode="aspectFit"></image>
-				<text class="brand-title">团子账本</text>
-				<text class="brand-sub">一口团子，一笔生活</text>
+				<text class="brand-title">{{ t('app.name') }}</text>
+				<text class="brand-sub">{{ t('app.slogan') }}</text>
 			</view>
 
 			<view class="card login-card">
-				<text class="section-title">登录 / 注册</text>
-				<text class="tiny login-tip">数据保存在服务端，换设备登录也能看到同一本账。</text>
+				<text class="section-title">{{ t('mine.loginTitle') }}</text>
+				<text class="tiny login-tip">{{ t('mine.loginTip') }}</text>
 				<view class="field">
-					<text class="field-label">用户名</text>
-					<input class="field-input" v-model="username" placeholder="至少 1 位" />
+					<text class="field-label">{{ t('mine.username') }}</text>
+					<input class="field-input" v-model="username" :placeholder="t('mine.usernamePlaceholder')" />
 				</view>
 				<view class="field">
-					<text class="field-label">密码</text>
-					<input class="field-input" v-model="password" password placeholder="至少 6 位" />
+					<text class="field-label">{{ t('mine.password') }}</text>
+					<input class="field-input" v-model="password" password :placeholder="t('mine.passwordPlaceholder')" />
 				</view>
-				<button class="btn-primary login-btn" :disabled="busy" @click="login">{{ busy ? '请稍候…' : '登录' }}</button>
-				<button class="btn-soft register-btn" :disabled="busy" @click="register">注册新账号</button>
+				<button class="btn-primary login-btn" :disabled="busy" @click="login">{{ busy ? t('mine.busy') : t('mine.login') }}</button>
+				<button class="btn-soft register-btn" :disabled="busy" @click="register">{{ t('mine.register') }}</button>
 			</view>
 
-			<text class="tiny api-tip">接口地址：{{ apiBase }}</text>
+			<text class="tiny api-tip">{{ t('mine.apiBase', { url: apiBase }) }}</text>
 		</view>
 
 		<template v-else>
 			<view class="profile">
 				<image class="profile-mark" src="/static/icon/dango-mark.png" mode="aspectFit"></image>
 				<view class="profile-main">
-					<text class="profile-name">{{ auth.user != null ? auth.user.username : '团子用户' }}</text>
-					<text class="profile-sub">已登录 · 数据实时同步服务端</text>
+					<text class="profile-name">{{ auth.user != null ? auth.user.username : t('mine.defaultUser') }}</text>
+					<text class="profile-sub">{{ t('mine.loggedInTip') }}</text>
 				</view>
 			</view>
 
 			<view class="card stat-card">
 				<view class="stat-item">
-					<text class="tiny">本月支出</text>
+					<text class="tiny">{{ t('mine.monthExpense') }}</text>
 					<text class="stat-value expense">{{ formatCents(overview.expense) }}</text>
 				</view>
 				<view class="stat-item">
-					<text class="tiny">本月收入</text>
+					<text class="tiny">{{ t('mine.monthIncome') }}</text>
 					<text class="stat-value income">{{ formatCents(overview.income) }}</text>
 				</view>
 				<view class="stat-item">
-					<text class="tiny">本月账单</text>
-					<text class="stat-value">{{ overview.transaction_count }} 笔</text>
+					<text class="tiny">{{ t('mine.monthCount') }}</text>
+					<text class="stat-value">{{ tn('mine.countValue', overview.transaction_count) }}</text>
 				</view>
 			</view>
 
@@ -53,32 +55,75 @@
 				<view class="menu-row" @click="goAccounts">
 					<view class="icon-circle"><text class="icon-emoji">💰</text></view>
 					<view class="menu-main">
-						<text class="menu-title">资产账户</text>
-						<text class="tiny">银行卡、支付宝、现金和负债</text>
+						<text class="menu-title">{{ t('mine.accounts') }}</text>
+						<text class="tiny">{{ t('mine.accountsTip') }}</text>
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
 				<view class="menu-row" @click="goCategories">
 					<view class="icon-circle"><text class="icon-emoji">🍡</text></view>
 					<view class="menu-main">
-						<text class="menu-title">分类管理</text>
-						<text class="tiny">自定义支出 / 收入分类</text>
+						<text class="menu-title">{{ t('mine.categories') }}</text>
+						<text class="tiny">{{ t('mine.categoriesTip') }}</text>
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
 				<view class="menu-row" @click="goBudget">
 					<view class="icon-circle"><text class="icon-emoji">🎯</text></view>
 					<view class="menu-main">
-						<text class="menu-title">月度预算</text>
-						<text class="tiny">设置本月预算，控制花销</text>
+						<text class="menu-title">{{ t('mine.budget') }}</text>
+						<text class="tiny">{{ t('mine.budgetTip') }}</text>
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
 				<view class="menu-row" @click="goCalendar">
 					<view class="icon-circle"><text class="icon-emoji">📅</text></view>
 					<view class="menu-main">
-						<text class="menu-title">账单日历</text>
-						<text class="tiny">按天查看收支情况</text>
+						<text class="menu-title">{{ t('mine.calendar') }}</text>
+						<text class="tiny">{{ t('mine.calendarTip') }}</text>
+					</view>
+					<text class="menu-arrow">›</text>
+				</view>
+			</view>
+
+			<view class="card menu-card">
+				<view class="menu-row" @click="goImport">
+					<view class="icon-circle"><text class="icon-emoji">📥</text></view>
+					<view class="menu-main">
+						<text class="menu-title">{{ t('mine.importBill') }}</text>
+						<text class="tiny">{{ t('mine.importBillTip') }}</text>
+					</view>
+					<text class="menu-arrow">›</text>
+				</view>
+				<view class="menu-row" @click="goRecurring">
+					<view class="icon-circle"><text class="icon-emoji">🔁</text></view>
+					<view class="menu-main">
+						<text class="menu-title">{{ t('mine.recurring') }}</text>
+						<text class="tiny">{{ t('mine.recurringTip') }}</text>
+					</view>
+					<text class="menu-arrow">›</text>
+				</view>
+				<view class="menu-row" @click="goAnnual">
+					<view class="icon-circle"><text class="icon-emoji">📊</text></view>
+					<view class="menu-main">
+						<text class="menu-title">{{ t('mine.annualReport') }}</text>
+						<text class="tiny">{{ t('mine.annualReportTip') }}</text>
+					</view>
+					<text class="menu-arrow">›</text>
+				</view>
+				<view class="menu-row" @click="goTrash">
+					<view class="icon-circle"><text class="icon-emoji">🗑️</text></view>
+					<view class="menu-main">
+						<text class="menu-title">{{ t('mine.trash') }}</text>
+						<text class="tiny">{{ t('mine.trashTip') }}</text>
+					</view>
+					<text class="menu-arrow">›</text>
+				</view>
+				<view class="menu-row" @click="goSecurity">
+					<view class="icon-circle"><text class="icon-emoji">🔐</text></view>
+					<view class="menu-main">
+						<text class="menu-title">{{ t('mine.security') }}</text>
+						<text class="tiny">{{ t('mine.securityTip') }}</text>
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
@@ -88,36 +133,79 @@
 				<view class="menu-row" @click="showAbout">
 					<view class="icon-circle"><text class="icon-emoji">🍡</text></view>
 					<view class="menu-main">
-						<text class="menu-title">关于团子账本</text>
-						<text class="tiny">Dango Ledger · v0.1.0</text>
+						<text class="menu-title">{{ t('mine.about') }}</text>
+						<text class="tiny">{{ t('mine.aboutVersion') }}</text>
+					</view>
+					<text class="menu-arrow">›</text>
+				</view>
+				<view class="menu-row" @click="pickExport">
+					<view class="icon-circle"><text class="icon-emoji">📤</text></view>
+					<view class="menu-main">
+						<text class="menu-title">{{ t('mine.exportData') }}</text>
+						<text class="tiny">{{ t('mine.exportDataTip') }}</text>
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
 				<view class="menu-row" @click="logout">
 					<view class="icon-circle"><text class="icon-emoji">🚪</text></view>
 					<view class="menu-main">
-						<text class="menu-title">退出登录</text>
-						<text class="tiny">token 只保存在内存，退出后需重新登录</text>
+						<text class="menu-title">{{ t('mine.logout') }}</text>
+						<text class="tiny">{{ t('mine.logoutTip') }}</text>
+					</view>
+					<text class="menu-arrow">›</text>
+				</view>
+				<view class="menu-row" @click="confirmDeleteAccount">
+					<view class="icon-circle"><text class="icon-emoji">⚠️</text></view>
+					<view class="menu-main">
+						<text class="menu-title">{{ t('mine.deleteAccount') }}</text>
+						<text class="tiny">{{ t('mine.deleteAccountTip') }}</text>
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
 			</view>
 
-			<text class="tiny api-tip">接口地址：{{ apiBase }}</text>
+			<text class="tiny api-tip">{{ t('mine.apiBase', { url: apiBase }) }}</text>
 		</template>
+
+		<view class="card menu-card">
+			<view class="menu-row" @click="pickLocale">
+				<view class="icon-circle"><text class="icon-emoji">🌐</text></view>
+				<view class="menu-main">
+					<text class="menu-title">{{ t('mine.language') }}</text>
+					<text class="tiny">{{ t('mine.languageTip') }}</text>
+				</view>
+				<text class="menu-value">{{ currentLocaleName }}</text>
+				<text class="menu-arrow">›</text>
+			</view>
+			<view class="menu-row" @click="pickTheme">
+				<view class="icon-circle"><text class="icon-emoji">🌙</text></view>
+				<view class="menu-main">
+					<text class="menu-title">{{ t('mine.theme') }}</text>
+					<text class="tiny">{{ t('mine.themeTip') }}</text>
+				</view>
+				<text class="menu-value">{{ currentThemeName }}</text>
+				<text class="menu-arrow">›</text>
+			</view>
+		</view>
 
 		<dango-tab-bar active="mine"></dango-tab-bar>
 	</view>
 </template>
 
 <script setup lang="uts">
+	import NetBanner from '@/components/NetBanner.uvue'
 	import { computed, ref } from 'vue'
 	import { API_BASE } from '@/config.uts'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useStatsStore } from '@/stores/stats.uts'
 	import { formatCents } from '@/utils/money.uts'
+	import { api, downloadExport, exportUrl } from '@/services/api.uts'
 	import { localMonth } from '@/utils/date.uts'
 	import DangoTabBar from '@/components/DangoTabBar.uvue'
+	import { SUPPORTED_LOCALES, getLocale, localeName, setLocale, t, tn } from '@/i18n/index'
+	import { THEME_MODES, getMode, refreshTheme, setMode, syncChrome, themeClass } from '@/utils/theme'
+	import { toast } from '@/utils/toast'
+	import { downloadWithAuth } from '@/utils/export-browser'
 
 	const auth = useAuthStore()
 	const stats = useStatsStore()
@@ -125,6 +213,53 @@
 	const password = ref('')
 	const busy = ref(false)
 	const apiBase = API_BASE
+
+	// t() 内部读 localeRef，所以切换语言后这里会自动重算
+	const currentLocaleName = computed((): string => localeName(getLocale()))
+
+	// 同理：主题模式的名字也跟着语言变
+	const currentThemeName = computed((): string => themeName(getMode()))
+
+	function themeName(mode: string): string {
+		if (mode == 'light') return t('theme.light')
+		if (mode == 'dark') return t('theme.dark')
+		return t('theme.auto')
+	}
+
+	function pickTheme(): void {
+		const items: string[] = []
+		for (let i = 0; i < THEME_MODES.length; i++) {
+			items.push(themeName(THEME_MODES[i]))
+		}
+		uni.showActionSheet({
+			itemList: items,
+			cancelText: t('common.cancel'),
+			success: (res: ShowActionSheetSuccess) => {
+				const index = res.tapIndex
+				if (index >= 0 && index < THEME_MODES.length) {
+					setMode(THEME_MODES[index])
+				}
+			}
+		})
+	}
+
+	function pickLocale(): void {
+		const items: string[] = []
+		for (let i = 0; i < SUPPORTED_LOCALES.length; i++) {
+			items.push(localeName(SUPPORTED_LOCALES[i]))
+		}
+		uni.showActionSheet({
+			itemList: items,
+			cancelText: t('common.cancel'),
+			success: (res: ShowActionSheetSuccess) => {
+				const index = res.tapIndex
+				if (index >= 0 && index < SUPPORTED_LOCALES.length) {
+					setLocale(SUPPORTED_LOCALES[index])
+					uni.setNavigationBarTitle({ title: t('nav.mine') })
+				}
+			}
+		})
+	}
 
 	const overview = computed((): any => {
 		if (stats.overview == null) {
@@ -134,6 +269,8 @@
 	})
 
 	onPageShow(() => {
+		syncChrome()
+		uni.setNavigationBarTitle({ title: t('nav.mine') })
 		if (auth.loggedIn) {
 			loadStats()
 		}
@@ -143,7 +280,7 @@
 		try {
 			await stats.loadOverview(localMonth())
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 
@@ -152,11 +289,11 @@
 		busy.value = true
 		try {
 			await auth.login(username.value.trim(), password.value)
-			uni.showToast({ title: '登录成功', icon: 'success' })
+			toast(t('mine.toastLoggedIn'), 'success')
 			await loadStats()
 			uni.reLaunch({ url: '/pages/index/index' })
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		} finally {
 			busy.value = false
 		}
@@ -167,11 +304,11 @@
 		busy.value = true
 		try {
 			await auth.register(username.value.trim(), password.value)
-			uni.showToast({ title: '注册成功', icon: 'success' })
+			toast(t('mine.toastRegistered'), 'success')
 			await loadStats()
 			uni.reLaunch({ url: '/pages/index/index' })
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		} finally {
 			busy.value = false
 		}
@@ -179,7 +316,7 @@
 
 	function logout(): void {
 		auth.logout()
-		uni.showToast({ title: '已退出', icon: 'none' })
+		toast(t('mine.toastLoggedOut'))
 	}
 
 	function goAccounts(): void {
@@ -191,7 +328,91 @@
 	}
 
 	function goBudget(): void {
-		uni.reLaunch({ url: '/pages/stats/stats' })
+		uni.navigateTo({ url: '/pages/budget/budget' })
+	}
+
+	function goImport(): void {
+		uni.navigateTo({ url: '/pages/import/import' })
+	}
+
+	function goRecurring(): void {
+		uni.navigateTo({ url: '/pages/recurring/recurring' })
+	}
+
+	function goAnnual(): void {
+		uni.navigateTo({ url: '/pages/annual/annual' })
+	}
+
+	function goTrash(): void {
+		uni.navigateTo({ url: '/pages/trash/trash' })
+	}
+
+	function goSecurity(): void {
+		uni.navigateTo({ url: '/pages/security/security' })
+	}
+
+	function pickExport(): void {
+		uni.showActionSheet({
+			itemList: [t('mine.exportCsv'), t('mine.exportJson')],
+			cancelText: t('common.cancel'),
+			success: (res: ShowActionSheetSuccess) => {
+				runExport(res.tapIndex === 0 ? 'csv' : 'json')
+			}
+		})
+	}
+
+	async function runExport(format: string): Promise<void> {
+		// #ifdef H5
+		// 浏览器里没有 openDocument：拿临时路径用户什么也看不到，改成带鉴权头直接下载
+		try {
+			const name = 'dango-ledger-' + localMonth() + '.' + format
+			const token = auth.token == null ? '' : auth.token
+			await downloadWithAuth(exportUrl(format, localMonth()), token, name)
+			toast(t('mine.exportStarted', { name: name }), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		}
+		// #endif
+		// #ifndef H5
+		try {
+			const filePath = await downloadExport(format, localMonth())
+			openFile(filePath, format)
+		} catch (error) {
+			toast((error as Error).message)
+		}
+		// #endif
+	}
+
+	function openFile(filePath: string, format: string): void {
+		uni.openDocument({
+			filePath: filePath,
+			fileType: format,
+			showMenu: true,
+			fail: () => {
+				toast(t('mine.exportSaved', { path: filePath }))
+			}
+		})
+	}
+
+	function confirmDeleteAccount(): void {
+		uni.showModal({
+			title: t('mine.deleteAccountTitle'),
+			content: t('mine.deleteAccountContent'),
+			confirmText: t('mine.deleteAccountConfirm'),
+			success: (result: any) => {
+				if (result.confirm) removeAccount()
+			}
+		})
+	}
+
+	async function removeAccount(): Promise<void> {
+		try {
+			await api.privacy.deleteAccount()
+			auth.logout()
+			toast(t('mine.deleteAccountDone'))
+		} catch (error) {
+			toast((error as Error).message)
+		}
 	}
 
 	function goCalendar(): void {
@@ -200,60 +421,66 @@
 
 	function showAbout(): void {
 		uni.showModal({
-			title: '团子账本 · Dango Ledger',
-			content: '在线记账本。所有账单通过接口保存在服务端，前端不落盘；图标是三色团子。',
+			title: t('mine.aboutTitle'),
+			content: t('mine.aboutContent'),
 			showCancel: false
 		})
 	}
 </script>
 
 <style>
+	/* ---------- 登录 ---------- */
 	.login-wrap {
-		padding-top: 20rpx;
+		padding-top: 16rpx;
 	}
 
 	.brand {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		margin-bottom: 20rpx;
+		margin-bottom: 28rpx;
 	}
 
 	.brand-mark {
-		width: 220rpx;
-		height: 220rpx;
+		width: 200rpx;
+		height: 200rpx;
 	}
 
 	.brand-title {
 		font-size: 44rpx;
 		font-weight: 700;
-		margin-top: 4rpx;
+		color: var(--ink);
+		margin-top: 6rpx;
 	}
 
 	.brand-sub {
 		font-size: 24rpx;
-		color: #7b8d88;
-		margin-top: 6rpx;
+		color: var(--ink-3);
+		margin-top: 8rpx;
+	}
+
+	.login-card {
+		padding: 38rpx;
+		box-shadow: 0 8rpx 24rpx var(--shadow-2), 0 28rpx 70rpx var(--shadow-5);
 	}
 
 	.login-tip {
-		display: block;
-		margin-top: 8rpx;
+		margin-top: 10rpx;
 	}
 
 	.field {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		min-height: 88rpx;
+		min-height: 96rpx;
 		border-bottom-width: 1rpx;
 		border-bottom-style: solid;
-		border-bottom-color: #eef2e9;
+		border-bottom-color: var(--hairline);
 	}
 
 	.field-label {
 		width: 140rpx;
-		color: #6c7766;
+		color: var(--ink-2);
 		font-size: 26rpx;
 	}
 
@@ -263,100 +490,122 @@
 	}
 
 	.login-btn {
-		margin-top: 24rpx;
+		margin-top: 30rpx;
+		height: 92rpx;
+		line-height: 92rpx;
 	}
 
 	.register-btn {
-		margin-top: 14rpx;
+		margin-top: 16rpx;
+		height: 88rpx;
+		line-height: 88rpx;
 	}
 
 	.api-tip {
-		display: block;
 		text-align: center;
-		margin-top: 18rpx;
+		margin-top: 22rpx;
 	}
 
+	/* ---------- 用户 hero ---------- */
 	.profile {
 		position: relative;
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		background-color: #a8ded0;
-		background-image: linear-gradient(135deg, #c9efe5, #8fd6c5);
-		border-radius: 34rpx;
-		padding: 34rpx;
-		margin-bottom: 22rpx;
+		background-color: var(--hero-1);
+		background-image: linear-gradient(120deg, var(--hero-1), var(--hero-2), var(--hero-3));
+		border-radius: 48rpx;
+		padding: 40rpx 38rpx;
+		margin-bottom: 24rpx;
 		overflow: hidden;
+		box-shadow: 0 10rpx 30rpx var(--shadow-2), 0 32rpx 80rpx var(--shadow-5);
 	}
 
 	.profile-mark {
-		width: 130rpx;
-		height: 130rpx;
-		margin-right: 20rpx;
+		width: 128rpx;
+		height: 128rpx;
+		margin-right: 24rpx;
 	}
 
 	.profile-main {
 		display: flex;
 		flex-direction: column;
+		flex: 1;
 	}
 
 	.profile-name {
-		font-size: 38rpx;
+		font-size: 40rpx;
 		font-weight: 700;
-		color: #1d2b28;
+		color: var(--ink);
+		letter-spacing: 0.5rpx;
 	}
 
 	.profile-sub {
 		font-size: 22rpx;
-		color: #1f6f66;
-		margin-top: 6rpx;
+		color: var(--ink-2);
+		margin-top: 8rpx;
 	}
 
+	/* ---------- 三格统计 ---------- */
 	.stat-card {
 		display: flex;
 		flex-direction: row;
+		padding: 30rpx 10rpx;
 	}
 
 	.stat-item {
 		display: flex;
 		flex-direction: column;
 		flex: 1;
+		padding-left: 24rpx;
 	}
 
 	.stat-value {
-		font-size: 28rpx;
-		font-weight: 600;
-		margin-top: 6rpx;
+		font-size: 30rpx;
+		font-weight: 700;
+		margin-top: 10rpx;
+		font-variant-numeric: tabular-nums;
 	}
 
+	/* ---------- 菜单 ---------- */
 	.menu-card {
-		padding-top: 6rpx;
-		padding-bottom: 6rpx;
+		padding-top: 8rpx;
+		padding-bottom: 8rpx;
 	}
 
 	.menu-row {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		padding: 18rpx 0;
+		min-height: 108rpx;
+		padding: 12rpx 0;
 		border-bottom-width: 1rpx;
 		border-bottom-style: solid;
-		border-bottom-color: #e8f2ee;
+		border-bottom-color: var(--hairline);
 	}
 
 	.menu-main {
 		display: flex;
 		flex-direction: column;
 		flex: 1;
-		margin-left: 16rpx;
+		margin-left: 22rpx;
 	}
 
 	.menu-title {
 		font-size: 28rpx;
+		font-weight: 500;
+		color: var(--ink);
+	}
+
+	.menu-value {
+		color: var(--brand-deep);
+		font-size: 24rpx;
+		font-weight: 600;
+		margin-right: 6rpx;
 	}
 
 	.menu-arrow {
-		color: #b3c4bf;
-		font-size: 34rpx;
+		color: var(--arrow);
+		font-size: 32rpx;
 	}
 </style>

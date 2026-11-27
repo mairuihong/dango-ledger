@@ -1,6 +1,8 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import { api } from '@/services/api.uts'
+import { t } from '@/i18n/index'
+import { categoryLabel } from '@/utils/category.uts'
 
 export const useLedgerStore = defineStore('ledger', () => {
 	const accounts = ref<any[]>([])
@@ -109,12 +111,12 @@ export const useLedgerStore = defineStore('ledger', () => {
 	}
 
 	function categoryName(id: string | null): string {
-		if (id == null) return '未分类'
+		if (id == null) return t('index.uncategorized')
 		for (let index = 0; index < categories.value.length; index++) {
 			const item = categories.value[index]
-			if (item.id == id) return item.name
+			if (item.id == id) return categoryLabel(item)
 		}
-		return '未分类'
+		return t('index.uncategorized')
 	}
 
 	function categoryIcon(id: string | null): string {
@@ -130,7 +132,7 @@ export const useLedgerStore = defineStore('ledger', () => {
 		if (id == null) return ''
 		for (let index = 0; index < accounts.value.length; index++) {
 			const item = accounts.value[index]
-			if (item.id == id) return item.name
+			if (item.id == id) return categoryLabel(item)
 		}
 		return ''
 	}

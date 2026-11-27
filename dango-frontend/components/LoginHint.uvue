@@ -1,0 +1,29 @@
+<template>
+	<view v-if="!auth.loggedIn" class="login-hint" @click="goLogin">
+		<text class="login-hint-text">{{ t('list.goLogin') }} ›</text>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { t } from '@/i18n/index'
+	import { useAuthStore } from '@/stores/auth.uts'
+
+	/** 未登录时在空态卡片里给出一个出口：复用各页面的「去登录」文案。 */
+	const auth = useAuthStore()
+
+	function goLogin(): void {
+		uni.reLaunch({ url: '/pages/mine/mine' })
+	}
+</script>
+
+<style>
+	.login-hint {
+		margin-top: 16rpx;
+	}
+
+	.login-hint-text {
+		color: var(--brand-deep);
+		font-size: 26rpx;
+		font-weight: 600;
+	}
+</style>

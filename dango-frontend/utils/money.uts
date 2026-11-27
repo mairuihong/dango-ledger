@@ -1,13 +1,15 @@
+import { t } from '@/i18n/index'
+
 /** 金额统一用整数「分」 */
 
 export function yuanToCents(input: string): number {
 	const text = input.trim()
 	if (text == '') {
-		throw new Error('请输入金额')
+		throw new Error(t('error.amountRequired'))
 	}
 	const value = parseFloat(text)
 	if (isNaN(value)) {
-		throw new Error('金额格式不正确')
+		throw new Error(t('error.amountInvalid'))
 	}
 	return Math.round(value * 100)
 }

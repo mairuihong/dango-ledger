@@ -1,5 +1,6 @@
 <template>
-	<view class="page">
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
 		<view class="card calendar-card">
 			<view class="row-between calendar-head">
 				<view class="month-arrow" @click="prevMonth">‹</view>
@@ -23,9 +24,10 @@
 		<view class="card">
 			<view class="row-between">
 				<text class="section-title">{{ selectedLabel }}</text>
-				<text class="tiny" v-if="dayItems.length > 0">支 {{ formatCents(dayExpense) }} · 收 {{ formatCents(dayIncome) }}</text>
+				<text class="tiny" v-if="dayItems.length > 0">{{ t('calendar.groupSummary', { expense: formatCents(dayExpense), income: formatCents(dayIncome) }) }}</text>
 			</view>
-			<view v-if="dayItems.length === 0" class="empty">当天没有账单</view>
+			<view v-if="dayItems.length === 0" class="empty">{{ t('calendar.emptyDay') }}</view>
+			<login-hint></login-hint>
 			<view v-for="tx in dayItems" :key="tx.id" class="tx-row" @click="goEdit(tx.id)">
 				<view class="icon-circle" :class="toneClass(tx)">
 					<text class="icon-emoji">{{ iconOf(tx) }}</text>
@@ -46,16 +48,22 @@
 
 <script setup lang="uts">
 	import { computed, ref } from 'vue'
+	import LoginHint from '@/components/LoginHint.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useLedgerStore } from '@/stores/ledger.uts'
 	import { useStatsStore } from '@/stores/stats.uts'
 	import { formatCents } from '@/utils/money.uts'
-	import { dayText, daysInMonth, firstWeekday, localDate, localMonth, monthTitle, shiftMonth } from '@/utils/date.uts'
+	import { dayText, daysInMonth, gridOffset, localDate, localMonth, monthTitle, orderedWeekdays, shiftMonth, weekdayLabel } from '@/utils/date.uts'
+	import { t } from '@/i18n/index'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
 	const ledger = useLedgerStore()
 	const stats = useStatsStore()
-	const weekdays = ['一', '二', '三', '四', '五', '六', '日']
+	const weekdays = computed((): string[] => {
+		return orderedWeekdays()
+	})
 	const month = ref(localMonth())
 	const selectedDate = ref(localDate())
 
@@ -68,7 +76,7 @@
 
 	const cells = computed((): any[] => {
 		const result: any[] = []
-		const leading = firstWeekday(month.value)
+		const leading = gridOffset(month.value)
 		const days = daysInMonth(month.value)
 		const daily = overview.value.daily as any[]
 		for (let index = 0; index < leading; index++) {
@@ -127,10 +135,10 @@
 	})
 
 	const selectedLabel = computed((): string => {
-		if (selectedDate.value == '') return '选择一个日期'
+		if (selectedDate.value == '') return t('calendar.pickDate')
 		const day = selectedDate.value.slice(8, 10)
-		const week = weekdays[(new Date(selectedDate.value + 'T12:00:00').getDay() + 6) % 7]
-		return selectedDate.value.slice(5, 7) + '月' + day + '日 · 周' + week
+		const week = weekdayLabel(selectedDate.value)
+		return t('calendar.selectedLabel', { month: selectedDate.value.slice(5, 7), day: day, week: week })
 	})
 
 	onLoad((options: any) => {
@@ -141,6 +149,8 @@
 	})
 
 	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.calendar') })
 		load()
 	})
 
@@ -150,7 +160,7 @@
 			await stats.loadOverview(month.value)
 			await ledger.loadMonthTransactions(month.value)
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 
@@ -200,17 +210,22 @@
 	}
 
 	function nameOf(tx: any): string {
-		if (tx.type == 'transfer') return '内部转账'
-		return tx.category_name != null ? tx.category_name : '未分类'
+		if (tx.type == 'transfer') return t('index.transfer')
+		const i18nKey = tx.category_i18n_key
+		if (i18nKey != null && i18nKey.toString() != '') {
+			return t('category.' + i18nKey.toString())
+		}
+		return tx.category_name != null ? tx.category_name : t('index.uncategorized')
 	}
 
 	function noteOf(tx: any): string {
 		if (tx.type == 'transfer') {
 			if (tx.note != null && tx.note !== '') return tx.note
-			return tx.account_name + ' → ' + (tx.to_account_name != null ? tx.to_account_name : '')
+			const from = tx.account_name != null ? tx.account_name : ''
+			return from + ' → ' + (tx.to_account_name != null ? tx.to_account_name : '')
 		}
 		if (tx.note != null && tx.note !== '') return tx.note
-		return tx.account_name
+		return tx.account_name != null ? tx.account_name : t('list.unboundAccount')
 	}
 
 	function amountText(tx: any): string {
@@ -230,40 +245,43 @@
 
 <style>
 	.calendar-card {
-		padding-bottom: 18rpx;
+		padding-bottom: 22rpx;
 	}
 
 	.calendar-head {
-		margin-bottom: 18rpx;
+		margin-bottom: 20rpx;
 	}
 
 	.month-arrow {
 		width: 60rpx;
 		height: 60rpx;
 		border-radius: 30rpx;
-		background-color: #eef7f4;
+		background-color: var(--surface-2);
 		text-align: center;
 		line-height: 54rpx;
 		font-size: 38rpx;
-		color: #526762;
+		color: var(--ink-2);
 	}
 
 	.month-title {
-		font-size: 32rpx;
-		font-weight: 600;
+		font-size: 40rpx;
+		font-weight: 700;
+		letter-spacing: -0.5rpx;
+		color: var(--ink);
 	}
 
 	.week-row {
 		display: flex;
 		flex-direction: row;
-		margin-bottom: 8rpx;
+		margin-bottom: 10rpx;
 	}
 
 	.week-name {
 		flex: 1;
 		text-align: center;
 		font-size: 22rpx;
-		color: #8fa19c;
+		font-weight: 500;
+		color: var(--ink-3);
 	}
 
 	.calendar-grid {
@@ -275,7 +293,7 @@
 	.day-cell {
 		width: 14.28%;
 		height: 96rpx;
-		border-radius: 14rpx;
+		border-radius: 22rpx;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -290,36 +308,38 @@
 	}
 
 	.cell-selected {
-		border-color: #2e9e8f;
-		background-color: #eef5e8;
+		border-color: var(--brand-deep);
+		background-color: var(--brand-tint);
 	}
 
 	.cell-heat-low {
-		background-color: #fdf3f4;
+		background-color: var(--heat-1);
 	}
 
 	.cell-heat-mid {
-		background-color: #fbe8eb;
+		background-color: var(--heat-2);
 	}
 
 	.cell-heat-high {
-		background-color: #f7d9df;
+		background-color: var(--heat-3);
 	}
 
 	.day-num {
 		font-size: 24rpx;
-		color: #2a4540;
+		font-weight: 500;
+		color: var(--ink);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.day-expense {
 		font-size: 18rpx;
-		color: #d96b6b;
+		color: var(--expense);
 		margin-top: 2rpx;
 	}
 
 	.day-income {
 		font-size: 18rpx;
-		color: #5c8f55;
+		color: var(--brand-deep);
 		margin-top: 2rpx;
 	}
 
@@ -327,46 +347,50 @@
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		padding: 16rpx 0;
+		padding: 18rpx 0;
 		border-bottom-width: 1rpx;
 		border-bottom-style: solid;
-		border-bottom-color: #e8f2ee;
+		border-bottom-color: var(--hairline);
 	}
 
 	.tx-main {
 		display: flex;
 		flex-direction: column;
 		flex: 1;
-		margin-left: 16rpx;
+		margin-left: 20rpx;
 	}
 
 	.tx-name {
 		font-size: 28rpx;
+		font-weight: 500;
+		color: var(--ink);
 	}
 
 	.fab {
 		position: fixed;
-		right: 36rpx;
-		bottom: 50rpx;
-		width: 104rpx;
-		height: 104rpx;
-		border-radius: 52rpx;
-		background-color: #2e9e8f;
-		color: #ffffff;
+		right: 28rpx;
+		bottom: 40rpx;
+		width: 112rpx;
+		height: 112rpx;
+		border-radius: 56rpx;
+		background-color: var(--cta-1);
+		background-image: linear-gradient(135deg, var(--cta-1), var(--cta-2));
+		color: var(--on-brand);
 		font-size: 52rpx;
 		text-align: center;
-		line-height: 100rpx;
+		line-height: 112rpx;
+		box-shadow: 0 10rpx 24rpx var(--glow-1), 0 20rpx 48rpx var(--shadow-8);
 	}
 
 	.tone-expense {
-		background-color: #fdeeee;
+		background-color: var(--tone-red);
 	}
 
 	.tone-income {
-		background-color: #e3f5ee;
+		background-color: var(--brand-tint);
 	}
 
 	.tone-transfer {
-		background-color: #eaf2f7;
+		background-color: var(--tone-blue);
 	}
 </style>

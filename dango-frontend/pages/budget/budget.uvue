@@ -1,0 +1,281 @@
+<template>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+
+		<view class="month-bar">
+			<view class="month-arrow" @click="shift(-1)">‹</view>
+			<text class="month-title">{{ monthTitle(month) }}</text>
+			<view class="month-arrow" @click="shift(1)">›</view>
+		</view>
+
+		<view class="card">
+			<view class="row-between">
+				<text class="section-title">{{ t('budget.title') }}</text>
+				<text class="tiny">{{ t('budget.spentTip', { amount: formatCents(spent) }) }}</text>
+			</view>
+			<view class="budget-track">
+				<view class="budget-fill" :style="'width:' + totalPercent + '%'"></view>
+			</view>
+			<view class="row-between budget-meta">
+				<text class="tiny">{{ total > 0 ? t('budget.setTip', { amount: formatCents(total) }) : t('budget.unset') }}</text>
+				<text class="tiny" :class="overspent ? 'danger' : ''">{{ total > 0 ? t('budget.leftTip', { amount: formatCents(total - spent) }) : '' }}</text>
+			</view>
+			<view class="budget-edit">
+				<input class="budget-input" v-model="totalInput" type="digit" :placeholder="t('budget.placeholder')" />
+				<button class="btn-primary budget-save" :disabled="busy" @click="saveTotal">{{ t('common.save') }}</button>
+			</view>
+		</view>
+
+		<view class="card">
+			<view class="row-between">
+				<text class="section-title">{{ t('budget.categoryTitle') }}</text>
+				<text class="tiny">{{ t('budget.categoryTip') }}</text>
+			</view>
+			<view v-for="item in rows" :key="item.category_id" class="cat-row">
+				<view class="icon-circle">
+					<text class="icon-emoji">{{ item.icon }}</text>
+				</view>
+				<view class="cat-main">
+					<text class="cat-name">{{ categoryLabel(item) }}</text>
+					<text class="tiny">{{ item.amount > 0 ? t('budget.rowSet', { amount: formatCents(item.amount) }) : t('budget.rowUnset') }}</text>
+				</view>
+				<input class="cat-input" v-model="editValues[item.category_id]" type="digit" :placeholder="t('budget.rowPlaceholder')" />
+				<button class="btn-soft cat-save" :disabled="busy" @click="saveCategory(item)">{{ t('common.save') }}</button>
+			</view>
+			<view v-if="rows.length === 0" class="empty">{{ t('budget.noCategories') }}</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { computed, reactive, ref } from 'vue'
+	import { useAuthStore } from '@/stores/auth.uts'
+	import { api } from '@/services/api.uts'
+	import { formatCents, yuanToCents } from '@/utils/money.uts'
+	import { localMonth, monthTitle, shiftMonth } from '@/utils/date.uts'
+	import { categoryLabel } from '@/utils/category.uts'
+	import { t } from '@/i18n/index'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { toast } from '@/utils/toast'
+
+	const auth = useAuthStore()
+	const month = ref(localMonth())
+	const busy = ref(false)
+	const total = ref(0)
+	const spent = ref(0)
+	const overspent = ref(false)
+	const totalInput = ref('')
+	const rows = ref<any[]>([])
+	const editValues = reactive<Record<string, string>>({})
+
+	const totalPercent = computed((): number => {
+		if (total.value <= 0) return 0
+		const percent = Math.round((spent.value * 100) / total.value)
+		return percent > 100 ? 100 : percent
+	})
+
+	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.budget') })
+		load()
+	})
+
+	function shift(delta: number): void {
+		month.value = shiftMonth(month.value, delta)
+		load()
+	}
+
+	async function load(): Promise<void> {
+		if (!auth.loggedIn) {
+			toast(t('mine.needLogin'))
+			return
+		}
+		try {
+			const data = await api.budgets.get(month.value)
+			total.value = data.amount
+			totalInput.value = data.amount > 0 ? (data.amount / 100).toFixed(2) : ''
+			const saved = data.categories as any[]
+			const savedAmounts: Record<string, number> = {}
+			for (let index = 0; index < saved.length; index++) {
+				savedAmounts[saved[index].category_id] = saved[index].amount
+			}
+			const allCategories = await api.categories.list()
+			const source = allCategories as any[]
+			const merged: any[] = []
+			for (let index = 0; index < source.length; index++) {
+				const item = source[index]
+				if (item.kind !== 'expense') continue
+				const amount = savedAmounts[item.id] == null ? 0 : savedAmounts[item.id]
+				merged.push({
+					category_id: item.id,
+					name: item.name,
+					i18n_key: item.i18n_key,
+					icon: item.icon,
+					amount: amount
+				})
+			}
+			rows.value = merged
+			const overview = await api.stats.overview(month.value)
+			spent.value = overview.expense
+			overspent.value = data.amount > 0 && overview.expense > data.amount
+			for (let index = 0; index < rows.value.length; index++) {
+				const item = rows.value[index]
+				editValues[item.category_id] = item.amount > 0 ? (item.amount / 100).toFixed(2) : ''
+			}
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function centsOf(text: string): number {
+		const trimmed = text.trim()
+		if (trimmed === '') return 0
+		return yuanToCents(trimmed)
+	}
+
+	async function saveTotal(): Promise<void> {
+		if (busy.value) return
+		busy.value = true
+		try {
+			const data = await api.budgets.set(month.value, centsOf(totalInput.value))
+			total.value = data.amount
+			await load()
+			toast(t('budget.saved'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	async function saveCategory(item: any): Promise<void> {
+		if (busy.value) return
+		busy.value = true
+		try {
+			const text = editValues[item.category_id]
+			await api.budgets.set(month.value, centsOf(text == null ? '' : text), item.category_id)
+			await load()
+			toast(t('budget.saved'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+</script>
+
+<style>
+	.month-bar {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 18rpx;
+	}
+
+	.month-arrow {
+		width: 72rpx;
+		height: 72rpx;
+		line-height: 68rpx;
+		text-align: center;
+		border-radius: 24rpx;
+		background-color: var(--surface-2);
+		color: var(--ink-2);
+		font-size: 32rpx;
+	}
+
+	.month-title {
+		font-size: 32rpx;
+		font-weight: 600;
+		color: var(--ink);
+		margin: 0 28rpx;
+	}
+
+	.budget-track {
+		height: 16rpx;
+		border-radius: 10rpx;
+		background-color: var(--surface-2);
+		margin-top: 18rpx;
+		overflow: hidden;
+	}
+
+	.budget-fill {
+		height: 16rpx;
+		border-radius: 10rpx;
+		background-color: var(--brand);
+	}
+
+	.budget-meta {
+		margin-top: 10rpx;
+	}
+
+	.budget-edit {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-top: 16rpx;
+	}
+
+	.budget-input {
+		flex: 1;
+		height: 76rpx;
+		padding: 0 20rpx;
+		background-color: var(--surface-2);
+		border-radius: 20rpx;
+		font-size: 26rpx;
+		color: var(--ink);
+	}
+
+	.budget-save {
+		width: 150rpx;
+		height: 76rpx;
+		line-height: 76rpx;
+		font-size: 25rpx;
+		margin-left: 12rpx;
+	}
+
+	.cat-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding: 16rpx 0;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline);
+	}
+
+	.cat-main {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		margin-left: 16rpx;
+	}
+
+	.cat-name {
+		font-size: 27rpx;
+		color: var(--ink);
+	}
+
+	.cat-input {
+		width: 150rpx;
+		height: 68rpx;
+		text-align: right;
+		font-size: 25rpx;
+		color: var(--ink);
+		background-color: var(--surface-2);
+		border-radius: 18rpx;
+		padding: 0 16rpx;
+	}
+
+	.cat-save {
+		width: 130rpx;
+		height: 68rpx;
+		line-height: 68rpx;
+		font-size: 24rpx;
+		margin-left: 10rpx;
+	}
+
+	.danger {
+		color: var(--expense);
+	}
+</style>

@@ -1,24 +1,26 @@
 <template>
-	<view class="page">
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+		<net-banner></net-banner>
 		<view class="month-bar">
 			<view class="month-arrow" @click="prevMonth">‹</view>
 			<view class="col month-center">
 				<text class="month-title">{{ monthTitle(month) }}</text>
-				<text class="tiny">月账单</text>
+				<text class="tiny">{{ t('list.monthBills') }}</text>
 			</view>
 			<view class="month-arrow" @click="nextMonth">›</view>
-			<text class="calendar-link" @click="goCalendar">日历</text>
+			<text class="calendar-link" @click="goCalendar">{{ t('list.calendar') }}</text>
 		</view>
 
 		<view class="card summary-card">
 			<view class="row-between">
 				<view class="col">
-					<text class="tiny">本月支出</text>
+					<text class="tiny">{{ t('list.monthExpense') }}</text>
 					<text class="summary-expense">{{ formatCents(overview.expense) }}</text>
 				</view>
 				<view class="col summary-right">
-					<text class="tiny">收入 {{ formatCents(overview.income) }}</text>
-					<text class="tiny">结余 {{ formatCents(overview.balance) }}</text>
+					<text class="tiny">{{ t('list.incomeLine', { amount: formatCents(overview.income) }) }}</text>
+					<text class="tiny">{{ t('list.balanceLine', { amount: formatCents(overview.balance) }) }}</text>
 				</view>
 			</view>
 
@@ -29,14 +31,14 @@
 			</view>
 
 			<view class="row-between chart-meta">
-				<text class="tiny">日均支出 {{ formatCents(dailyAverage) }}</text>
-				<text class="tiny">{{ overview.transaction_count }} 笔</text>
+				<text class="tiny">{{ t('list.dailyAverage', { amount: formatCents(dailyAverage) }) }}</text>
+				<text class="tiny">{{ tn('mine.countValue', overview.transaction_count) }}</text>
 			</view>
 		</view>
 
 		<view class="search-row">
-			<input class="search-input" v-model="keyword" placeholder="搜索备注、分类、账户" confirm-type="search" @confirm="reload" />
-			<text class="search-action" @click="reload">搜索</text>
+			<input class="search-input" v-model="keyword" :placeholder="t('list.searchPlaceholder')" confirm-type="search" @confirm="reload" />
+			<text class="search-action" @click="reload">{{ t('list.search') }}</text>
 		</view>
 
 		<view class="filter-bar">
@@ -47,56 +49,57 @@
 					</view>
 				</view>
 			</scroll-view>
-			<text class="filter-toggle" @click="showFilter = !showFilter">筛选{{ activeFilterCount > 0 ? ' · ' + activeFilterCount : '' }}</text>
+			<text class="filter-toggle" @click="showFilter = !showFilter">{{ filterLabel }}</text>
 		</view>
 
 		<view v-if="showFilter" class="card filter-panel">
 			<view class="filter-row">
-				<text class="filter-label">分类</text>
+				<text class="filter-label">{{ t('list.filterCategory') }}</text>
 				<picker :range="categoryFilterNames" :value="categoryFilterIndex" @change="onCategoryFilterChange">
 					<view class="filter-value">{{ categoryFilterNames[categoryFilterIndex] }} ›</view>
 				</picker>
 			</view>
 			<view class="filter-row">
-				<text class="filter-label">账户</text>
+				<text class="filter-label">{{ t('list.filterAccount') }}</text>
 				<picker :range="accountFilterNames" :value="accountFilterIndex" @change="onAccountFilterChange">
 					<view class="filter-value">{{ accountFilterNames[accountFilterIndex] }} ›</view>
 				</picker>
 			</view>
 			<view class="filter-row">
-				<text class="filter-label">日期</text>
+				<text class="filter-label">{{ t('list.filterDate') }}</text>
 				<view class="date-range">
 					<picker mode="date" :value="startDate" @change="onStartDateChange">
-						<view class="date-chip">{{ startDate === '' ? '开始' : startDate }}</view>
+						<view class="date-chip">{{ startDate === '' ? t('list.start') : startDate }}</view>
 					</picker>
-					<text class="date-sep">至</text>
+					<text class="date-sep">{{ t('list.to') }}</text>
 					<picker mode="date" :value="endDate" @change="onEndDateChange">
-						<view class="date-chip">{{ endDate === '' ? '结束' : endDate }}</view>
+						<view class="date-chip">{{ endDate === '' ? t('list.end') : endDate }}</view>
 					</picker>
 				</view>
 			</view>
 			<view class="filter-row">
-				<text class="filter-label">金额</text>
+				<text class="filter-label">{{ t('list.filterAmount') }}</text>
 				<view class="amount-range">
-					<input class="amount-input" v-model="minAmount" type="digit" placeholder="最低" />
+					<input class="amount-input" v-model="minAmount" type="digit" :placeholder="t('list.min')" />
 					<text class="date-sep">-</text>
-					<input class="amount-input" v-model="maxAmount" type="digit" placeholder="最高" />
+					<input class="amount-input" v-model="maxAmount" type="digit" :placeholder="t('list.max')" />
 				</view>
 			</view>
 			<view class="filter-actions">
-				<button class="btn-soft filter-btn" @click="resetFilters">重置</button>
-				<button class="btn-primary filter-btn" @click="applyFilters">应用筛选</button>
+				<button class="btn-soft filter-btn" @click="resetFilters">{{ t('list.reset') }}</button>
+				<button class="btn-primary filter-btn" @click="applyFilters">{{ t('list.apply') }}</button>
 			</view>
 		</view>
 
 		<view v-if="groups.length === 0 && !ledger.loading" class="card empty">
-			{{ keyword === '' && activeFilterCount === 0 ? '这个月还没有账单' : '没有找到匹配的账单' }}
+			<text class="empty-text">{{ keyword === '' && activeFilterCount === 0 ? t('list.emptyMonth') : t('list.emptyMatch') }}</text>
+			<login-hint></login-hint>
 		</view>
 
 		<view v-for="group in groups" :key="group.date" class="day-block">
 			<view class="day-head">
 				<text class="day-label">{{ group.label }}</text>
-				<text class="tiny">支 {{ formatCents(group.expense) }} · 收 {{ formatCents(group.income) }}</text>
+				<text class="tiny">{{ t('list.groupSummary', { expense: formatCents(group.expense), income: formatCents(group.income) }) }}</text>
 			</view>
 			<view class="card day-card">
 				<view v-for="tx in group.items" :key="tx.id" class="tx-row" @click="goEdit(tx.id)" @longpress="confirmDelete(tx)">
@@ -111,22 +114,24 @@
 						<text class="amount" :class="tx.type === 'income' ? 'income' : (tx.type === 'expense' ? 'expense' : 'muted')">
 							{{ amountText(tx) }}
 						</text>
-						<text class="tiny">{{ tx.account_name }}</text>
+						<text class="tiny">{{ accountText(tx) }}</text>
 					</view>
 				</view>
 			</view>
 		</view>
 
 		<button v-if="ledger.transactions.length < ledger.total" class="btn-soft load-more" :disabled="ledger.loading" @click="loadMore">
-			{{ ledger.loading ? '加载中…' : '加载更多' }}
+			{{ ledger.loading ? t('list.loading') : t('list.more') }}
 		</button>
-		<view v-else-if="ledger.transactions.length > 0" class="tiny bottom-tip">已经到底了</view>
+		<view v-else-if="ledger.transactions.length > 0" class="tiny bottom-tip">{{ t('list.bottom') }}</view>
 
 		<dango-tab-bar active="bills"></dango-tab-bar>
 	</view>
 </template>
 
 <script setup lang="uts">
+	import NetBanner from '@/components/NetBanner.uvue'
+	import LoginHint from '@/components/LoginHint.uvue'
 	import { computed, ref } from 'vue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useLedgerStore } from '@/stores/ledger.uts'
@@ -134,6 +139,10 @@
 	import { formatCents, yuanToCents } from '@/utils/money.uts'
 	import { daysInMonth, localDate, localMonth, monthTitle, shiftMonth } from '@/utils/date.uts'
 	import DangoTabBar from '@/components/DangoTabBar.uvue'
+	import { t, tn } from '@/i18n/index'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { categoryLabel } from '@/utils/category.uts'
+	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
 	const ledger = useLedgerStore()
@@ -150,24 +159,31 @@
 	const maxAmount = ref('')
 	const startDate = ref('')
 	const endDate = ref('')
-	const filters = [
-		{ key: 'all', label: '全部' },
-		{ key: 'expense', label: '支出' },
-		{ key: 'income', label: '收入' },
-		{ key: 'transfer', label: '转账' }
-	]
+	const filters = computed((): any[] => {
+		return [
+			{ key: 'all', label: t('list.typeAll') },
+			{ key: 'expense', label: t('list.typeExpense') },
+			{ key: 'income', label: t('list.typeIncome') },
+			{ key: 'transfer', label: t('list.typeTransfer') }
+		]
+	})
+
+	const filterLabel = computed((): string => {
+		const count = activeFilterCount.value
+		return count > 0 ? t('list.filter') + ' · ' + count.toString() : t('list.filter')
+	})
 
 	const categoryFilterNames = computed((): string[] => {
-		const result: string[] = ['全部分类']
+		const result: string[] = [t('list.allCategories')]
 		for (let index = 0; index < ledger.categories.length; index++) {
 			const item = ledger.categories[index]
-			result.push(item.icon + ' ' + item.name)
+			result.push(item.icon + ' ' + categoryLabel(item))
 		}
 		return result
 	})
 
 	const accountFilterNames = computed((): string[] => {
-		const result: string[] = ['全部账户']
+		const result: string[] = [t('list.allAccounts')]
 		for (let index = 0; index < ledger.accounts.length; index++) {
 			result.push(ledger.accounts[index].name)
 		}
@@ -203,9 +219,9 @@
 				currentDate = date
 				current = { date: date, label: '', items: [], expense: 0, income: 0 }
 				if (date == today) {
-					current.label = '今天 ' + date.slice(5, 7) + '月' + date.slice(8, 10) + '日'
+					current.label = t('list.todayDate', { month: date.slice(5, 7), day: date.slice(8, 10) })
 				} else {
-					current.label = date.slice(5, 7) + '月' + date.slice(8, 10) + '日'
+					current.label = t('list.dateOnly', { month: date.slice(5, 7), day: date.slice(8, 10) })
 				}
 				result.push(current)
 			}
@@ -241,8 +257,8 @@
 		const result: any[] = []
 		for (let index = 0; index < byDay.length; index++) {
 			const expense = byDay[index].expense
-			const height = expense > 0 ? Math.round((expense * 76) / max) : 0
-			result.push({ day: byDay[index].day, height: height < 6 && height > 0 ? 6 : height })
+			const height = expense > 0 ? Math.round((Math.sqrt(expense) / Math.sqrt(max)) * 96) : 0
+			result.push({ day: byDay[index].day, height: height < 8 && height > 0 ? 8 : height })
 		}
 		return result
 	})
@@ -261,7 +277,7 @@
 
 	async function reload(): Promise<void> {
 		if (!auth.loggedIn) {
-			uni.showToast({ title: '请先登录', icon: 'none' })
+			toast(t('list.pleaseLogin'))
 			return
 		}
 		try {
@@ -269,7 +285,7 @@
 			await ledger.loadTransactions(month.value, keyword.value, 1, filterParams)
 			await stats.loadOverview(month.value)
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 
@@ -279,11 +295,13 @@
 			await ledger.loadAccounts()
 			await reload()
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 
 	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.list') })
 		if (auth.loggedIn) {
 			initPage()
 		}
@@ -360,7 +378,7 @@
 		try {
 			await ledger.loadMore(month.value, keyword.value, buildFilters())
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 
@@ -370,13 +388,27 @@
 	}
 
 	function nameOf(tx: any): string {
-		if (tx.type == 'transfer') return '内部转账'
-		return tx.category_name != null ? tx.category_name : '未分类'
+		if (tx.type == 'transfer') return t('index.transfer')
+		const i18nKey = tx.category_i18n_key
+		if (i18nKey != null && i18nKey.toString() != '') {
+			return t('category.' + i18nKey.toString())
+		}
+		return tx.category_name != null ? tx.category_name : t('index.uncategorized')
+	}
+
+	function accountText(tx: any): string {
+		if (tx.type == 'transfer') {
+			const from = tx.account_name != null ? tx.account_name : ''
+			return from + ' → ' + (tx.to_account_name != null ? tx.to_account_name : '')
+		}
+		return tx.account_name != null ? tx.account_name : t('list.unboundAccount')
 	}
 
 	function noteOf(tx: any): string {
 		if (tx.note != null && tx.note !== '') return tx.note
-		return tx.type == 'transfer' ? tx.account_name + ' → ' + tx.to_account_name : tx.account_name
+		if (tx.type == 'transfer') return accountText(tx)
+		// 右侧已经显示账户，未绑定账户时副标题留空，避免两行都写「未绑定账户」。
+		return tx.account_name != null ? tx.account_name : ''
 	}
 
 	function amountText(tx: any): string {
@@ -399,8 +431,8 @@
 
 	function confirmDelete(tx: any): void {
 		uni.showModal({
-			title: '删除这笔账单？',
-			content: '删除后余额会同步冲销',
+			title: t('list.deleteTitle'),
+			content: t('list.deleteContent'),
 			success: (result: any) => {
 				if (!result.confirm) return
 				removeTransaction(tx.id)
@@ -412,62 +444,73 @@
 		try {
 			await ledger.removeTransaction(id)
 			await reload()
-			uni.showToast({ title: '已删除', icon: 'success' })
+			toast(t('list.deleted'), 'success')
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 </script>
 
 <style>
+	/* ---------- 月份切换 ---------- */
 	.month-bar {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
 		justify-content: center;
-		margin-bottom: 20rpx;
+		margin-bottom: 24rpx;
 		position: relative;
+		padding: 4rpx 0 10rpx;
 	}
 
 	.month-arrow {
-		width: 64rpx;
-		height: 64rpx;
-		border-radius: 32rpx;
-		background-color: #ffffff;
+		width: 60rpx;
+		height: 60rpx;
+		border-radius: 30rpx;
+		background-color: var(--surface-2);
 		text-align: center;
-		line-height: 58rpx;
-		font-size: 40rpx;
-		color: #526762;
+		line-height: 54rpx;
+		font-size: 34rpx;
+		color: var(--ink-2);
 	}
 
 	.month-center {
 		align-items: center;
-		margin-left: 20rpx;
-		margin-right: 20rpx;
-		min-width: 220rpx;
+		margin-left: 22rpx;
+		margin-right: 22rpx;
+		min-width: 240rpx;
 	}
 
 	.month-title {
-		font-size: 32rpx;
-		font-weight: 600;
+		font-size: 40rpx;
+		font-weight: 700;
+		color: var(--ink);
+		letter-spacing: 0.5rpx;
 	}
 
 	.calendar-link {
 		position: absolute;
-		right: 12rpx;
-		color: #2e9e8f;
+		right: 4rpx;
+		color: var(--brand-deep);
+		background-color: var(--brand-tint);
 		font-size: 24rpx;
+		font-weight: 600;
+		padding: 10rpx 22rpx;
+		border-radius: 999rpx;
 	}
 
+	/* ---------- 汇总卡 ---------- */
 	.summary-card {
-		padding-bottom: 24rpx;
+		padding: 34rpx;
 	}
 
 	.summary-expense {
-		font-size: 48rpx;
+		font-size: 56rpx;
 		font-weight: 700;
-		color: #d96b6b;
-		margin-top: 6rpx;
+		color: var(--ink);
+		margin-top: 8rpx;
+		font-variant-numeric: tabular-nums;
+		letter-spacing: -1rpx;
 	}
 
 	.summary-right {
@@ -478,8 +521,8 @@
 		display: flex;
 		flex-direction: row;
 		align-items: flex-end;
-		height: 84rpx;
-		margin-top: 20rpx;
+		height: 100rpx;
+		margin-top: 26rpx;
 	}
 
 	.bar-wrap {
@@ -488,29 +531,35 @@
 		flex-direction: row;
 		align-items: flex-end;
 		justify-content: center;
-		height: 84rpx;
+		height: 100rpx;
 	}
 
 	.bar {
-		width: 10rpx;
-		background-color: #f2a6b7;
-		border-radius: 5rpx;
+		width: 12rpx;
+		background-color: var(--expense);
+		background-image: linear-gradient(180deg, var(--expense-fill), var(--expense-fill-2));
+		border-radius: 6rpx;
 	}
 
 	.chart-meta {
-		margin-top: 10rpx;
+		margin-top: 14rpx;
 	}
 
+	/* ---------- 搜索 ---------- */
 	.search-row {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		background-color: #ffffff;
+		background-color: var(--surface);
 		border-radius: 999rpx;
-		padding-left: 24rpx;
-		padding-right: 20rpx;
-		height: 76rpx;
-		margin-bottom: 16rpx;
+		padding-left: 30rpx;
+		padding-right: 14rpx;
+		height: 84rpx;
+		margin-bottom: 18rpx;
+		border-width: 1rpx;
+		border-style: solid;
+		border-color: var(--hairline);
+		box-shadow: 0 4rpx 14rpx var(--shadow-1);
 	}
 
 	.search-input {
@@ -519,15 +568,20 @@
 	}
 
 	.search-action {
-		color: #2e9e8f;
+		color: var(--brand-deep);
 		font-size: 24rpx;
+		font-weight: 600;
+		padding: 10rpx 18rpx;
+		background-color: var(--brand-tint);
+		border-radius: 999rpx;
 	}
 
+	/* ---------- 筛选 ---------- */
 	.filter-bar {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		margin-bottom: 10rpx;
+		margin-bottom: 12rpx;
 	}
 
 	.filter-scroll {
@@ -537,37 +591,38 @@
 	.filter-inner {
 		display: flex;
 		flex-direction: row;
+		padding: 2rpx 0;
 	}
 
 	.filter-pill {
-		margin-right: 12rpx;
+		margin-right: 14rpx;
 	}
 
 	.filter-toggle {
-		margin-left: 14rpx;
-		color: #2e9e8f;
+		margin-left: 16rpx;
+		color: var(--brand-deep);
 		font-size: 24rpx;
 		font-weight: 600;
 	}
 
 	.filter-panel {
-		padding-top: 8rpx;
-		padding-bottom: 24rpx;
+		padding-top: 10rpx;
+		padding-bottom: 26rpx;
 	}
 
 	.filter-row {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		min-height: 84rpx;
+		min-height: 92rpx;
 		border-bottom-width: 1rpx;
 		border-bottom-style: solid;
-		border-bottom-color: #e8f2ee;
+		border-bottom-color: var(--hairline);
 	}
 
 	.filter-label {
-		width: 100rpx;
-		color: #526762;
+		width: 110rpx;
+		color: var(--ink-2);
 		font-size: 26rpx;
 	}
 
@@ -575,7 +630,8 @@
 		flex: 1;
 		text-align: right;
 		font-size: 26rpx;
-		color: #1d2b28;
+		color: var(--ink);
+		font-weight: 500;
 	}
 
 	.date-range {
@@ -587,17 +643,17 @@
 	}
 
 	.date-chip {
-		background-color: #eef7f4;
-		color: #526762;
+		background-color: var(--surface-2);
+		color: var(--ink-2);
 		font-size: 22rpx;
-		padding: 10rpx 18rpx;
+		padding: 12rpx 22rpx;
 		border-radius: 999rpx;
 	}
 
 	.date-sep {
-		margin-left: 10rpx;
-		margin-right: 10rpx;
-		color: #8fa19c;
+		margin-left: 12rpx;
+		margin-right: 12rpx;
+		color: var(--ink-3);
 		font-size: 22rpx;
 	}
 
@@ -610,9 +666,9 @@
 	}
 
 	.amount-input {
-		width: 160rpx;
-		height: 60rpx;
-		background-color: #eef7f4;
+		width: 170rpx;
+		height: 64rpx;
+		background-color: var(--surface-2);
 		border-radius: 999rpx;
 		text-align: center;
 		font-size: 24rpx;
@@ -621,18 +677,19 @@
 	.filter-actions {
 		display: flex;
 		flex-direction: row;
-		margin-top: 22rpx;
+		margin-top: 26rpx;
 	}
 
 	.filter-btn {
 		flex: 1;
-		height: 76rpx;
-		font-size: 26rpx;
-		margin-left: 12rpx;
+		height: 88rpx;
+		font-size: 28rpx;
+		margin-left: 14rpx;
 	}
 
+	/* ---------- 按日分组 ---------- */
 	.day-block {
-		margin-top: 16rpx;
+		margin-top: 20rpx;
 	}
 
 	.day-head {
@@ -640,39 +697,41 @@
 		flex-direction: row;
 		justify-content: space-between;
 		align-items: center;
-		padding: 6rpx 8rpx 10rpx;
+		padding: 6rpx 10rpx 12rpx;
 	}
 
 	.day-label {
 		font-size: 24rpx;
-		color: #526762;
+		color: var(--ink-2);
 		font-weight: 600;
 	}
 
 	.day-card {
-		padding-top: 4rpx;
-		padding-bottom: 4rpx;
+		padding-top: 6rpx;
+		padding-bottom: 6rpx;
 	}
 
 	.tx-row {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		padding: 16rpx 0;
+		padding: 18rpx 0;
 		border-bottom-width: 1rpx;
 		border-bottom-style: solid;
-		border-bottom-color: #e8f2ee;
+		border-bottom-color: var(--hairline);
 	}
 
 	.tx-main {
 		display: flex;
 		flex-direction: column;
 		flex: 1;
-		margin-left: 16rpx;
+		margin-left: 20rpx;
 	}
 
 	.tx-name {
 		font-size: 28rpx;
+		font-weight: 500;
+		color: var(--ink);
 	}
 
 	.tx-right {
@@ -682,23 +741,29 @@
 	}
 
 	.load-more {
-		margin-top: 18rpx;
+		margin-top: 22rpx;
+		height: 88rpx;
 	}
 
 	.bottom-tip {
 		text-align: center;
-		margin-top: 18rpx;
+		margin-top: 22rpx;
 	}
 
 	.tone-expense {
-		background-color: #fdeeee;
+		background-color: var(--tone-red);
 	}
 
 	.tone-income {
-		background-color: #e3f5ee;
+		background-color: var(--brand-tint);
 	}
 
 	.tone-transfer {
-		background-color: #eaf2f7;
+		background-color: var(--tone-blue);
 	}
+
+	.empty-text {
+		color: var(--ink-3);
+	}
+
 </style>

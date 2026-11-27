@@ -8,9 +8,9 @@
         "vapor" : true,
         "styleIsolationVersion" : "2"
     },
-    /* 快应用特有相关 */
+    /* 快应用特有相关*/
     "quickapp" : {},
-    /* 小程序特有相关 */
+    /* 小程序特有相关*/
     "mp-weixin" : {
         "appid" : "",
         "setting" : {

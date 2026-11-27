@@ -1,3 +1,10 @@
 // 接口根地址。
-// H5 本机调试用 127.0.0.1；真机/小程序改成电脑局域网 IP，例如 http://192.168.1.100:8000
-export const API_BASE = 'http://127.0.0.1:8000'
+// H5：自动跟随浏览器当前访问的主机名，同一 WiFi 下用 192.168.x.x 打开也能直连后端。
+// 小程序 / App：浏览器里没有 location，必须手填电脑的局域网 IP，例如 http://192.168.0.6:8000
+// #ifdef H5
+export const API_BASE = 'http://' + location.hostname + ':8000'
+// #endif
+// #ifndef H5
+// 真机 / 模拟器 / 微信开发者工具：改成电脑的局域网 IP（手机与电脑同一 WiFi）。
+export const API_BASE = 'http://192.168.0.6:8000'
+// #endif

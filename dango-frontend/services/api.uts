@@ -1,4 +1,5 @@
 import { API_BASE } from '@/config.uts'
+import { t } from '@/i18n/index'
 
 // token 只放内存，应用重启后需要重新登录（按「不用本地储存」的约束）
 let authToken = ''
@@ -15,6 +16,14 @@ export function hasAuthToken(): boolean {
 	return authToken != ''
 }
 
+/**
+ * 生成幂等键：形如 req-<毫秒>-<随机>，满足后端 ^[A-Za-z0-9_-]{8,64}$。
+ * 同一次记账在网络重试、连点、断线重传时都复用同一个键，服务端只落一条。
+ */
+export function newRequestId(): string {
+	return 'req-' + Date.now().toString() + '-' + Math.floor(Math.random() * 900000000).toString()
+}
+
 function buildQuery(params: any): string {
 	const parts: string[] = []
 	for (const key in params) {
@@ -24,6 +33,27 @@ function buildQuery(params: any): string {
 		}
 	}
 	return parts.length > 0 ? '?' + parts.join('&') : ''
+}
+
+/**
+ * 把后端 {detail, code, params} 变成当前语言的提示。
+ * 有 code 且语言包命中时优先用 code；否则退回中文 detail。
+ */
+function describeError(status: number, body: any): string {
+	if (body != null && body.code != null) {
+		const code = body.code.toString()
+		if (code != '') {
+			const key = 'error.' + code
+			const localized = t(key)
+			if (localized != key) {
+				return localized
+			}
+		}
+	}
+	if (body != null && body.detail != null) {
+		return body.detail.toString()
+	}
+	return t('error.requestFailed', { status: status.toString() })
 }
 
 function request(method: string, path: string, data: any = null): Promise<any> {
@@ -37,6 +67,8 @@ function request(method: string, path: string, data: any = null): Promise<any> {
 			method: method as any,
 			data: data,
 			header: header,
+			// 网络不通时不要无限等待：超时后按失败处理，避免按钮卡在「请稍候…」
+			timeout: 15000,
 			success: (res: any) => {
 				const status = res.statusCode
 				if (status >= 200 && status < 300) {
@@ -46,15 +78,10 @@ function request(method: string, path: string, data: any = null): Promise<any> {
 				if (status == 401) {
 					authToken = ''
 				}
-				const body = res.data
-				let detail = '请求失败（' + status.toString() + '）'
-				if (body != null && body.detail != null) {
-					detail = body.detail.toString()
-				}
-				reject(new Error(detail))
+				reject(new Error(describeError(status, res.data)))
 			},
 			fail: (error: any) => {
-				const message = error != null && error.errMsg != null ? error.errMsg : '网络错误，请检查接口地址'
+				const message = error != null && error.errMsg != null ? error.errMsg : t('error.network')
 				reject(new Error(message))
 			}
 		})
@@ -79,6 +106,24 @@ export const api: any = {
 		async devToken(username: string = 'dango'): Promise<any> {
 			const data = await request('POST', '/api/auth/dev-token', { username: username })
 			setAuthToken(data.token.toString())
+			return data
+		},
+		async password(oldPassword: string, newPassword: string): Promise<any> {
+			const data = await request('POST', '/api/auth/password', {
+				old_password: oldPassword,
+				new_password: newPassword
+			})
+			setAuthToken(data.token.toString())
+			return data
+		},
+		async refresh(): Promise<any> {
+			const data = await request('POST', '/api/auth/refresh', {})
+			setAuthToken(data.token.toString())
+			return data
+		},
+		async logoutAll(): Promise<any> {
+			const data = await request('POST', '/api/auth/logout-all', {})
+			authToken = ''
 			return data
 		}
 	},
@@ -135,7 +180,14 @@ export const api: any = {
 			return await request('GET', '/api/transactions' + buildQuery(params))
 		},
 		async create(payload: any): Promise<any> {
-			return await request('POST', '/api/transactions', payload)
+			const body: any = {}
+			for (const key in payload) {
+				body[key] = payload[key]
+			}
+			if (body.client_request_id == null || body.client_request_id.toString() == '') {
+				body.client_request_id = newRequestId()
+			}
+			return await request('POST', '/api/transactions', body)
 		},
 		async update(id: string, payload: any): Promise<any> {
 			return await request('PUT', '/api/transactions/' + id, payload)
@@ -148,8 +200,10 @@ export const api: any = {
 		async get(month: string): Promise<any> {
 			return await request('GET', '/api/budgets?month=' + month)
 		},
-		async set(month: string, amount: number): Promise<any> {
-			return await request('PUT', '/api/budgets', { month: month, amount: amount })
+		async set(month: string, amount: number, categoryId: string = ''): Promise<any> {
+			const payload: any = { month: month, amount: amount }
+			if (categoryId != '') payload.category_id = categoryId
+			return await request('PUT', '/api/budgets', payload)
 		}
 	},
 	stats: {
@@ -161,6 +215,125 @@ export const api: any = {
 		},
 		async categories(month: string, kind: string): Promise<any> {
 			return await request('GET', '/api/stats/categories?month=' + month + '&kind=' + kind)
+		},
+		async annual(year: string): Promise<any> {
+			return await request('GET', '/api/stats/annual?year=' + year)
+		}
+	},
+	imports: {
+		async preview(content: string, format: string = 'auto'): Promise<any> {
+			return await request('POST', '/api/imports/preview', { content: content, format: format })
+		},
+		async commit(rows: any[], accountId: string): Promise<any> {
+			return await request('POST', '/api/imports/commit', { rows: rows, account_id: accountId, source: 'import' })
+		}
+	},
+	recurring: {
+		async list(): Promise<any> {
+			return await request('GET', '/api/recurring')
+		},
+		async create(payload: any): Promise<any> {
+			return await request('POST', '/api/recurring', payload)
+		},
+		async update(id: string, payload: any): Promise<any> {
+			return await request('PUT', '/api/recurring/' + id, payload)
+		},
+		async remove(id: string): Promise<any> {
+			return await request('DELETE', '/api/recurring/' + id)
+		},
+		async apply(untilMonth: string): Promise<any> {
+			return await request('POST', '/api/recurring/apply', { until_month: untilMonth })
+		}
+	},
+	tags: {
+		async list(): Promise<any> {
+			return await request('GET', '/api/tags')
+		}
+	},
+	trash: {
+		async list(): Promise<any> {
+			return await request('GET', '/api/transactions/deleted')
+		},
+		async restore(id: string): Promise<any> {
+			return await request('POST', '/api/transactions/' + id + '/restore')
+		}
+	},
+	privacy: {
+		async deleteAccount(): Promise<any> {
+			return await request('DELETE', '/api/me', { confirm: 'delete' })
+		}
+	},
+	receipts: {
+		async upload(transactionId: string, filePath: string): Promise<any> {
+			return await uploadFile('/api/transactions/' + transactionId + '/receipt', filePath)
+		},
+		async remove(transactionId: string): Promise<any> {
+			return await request('DELETE', '/api/transactions/' + transactionId + '/receipt')
 		}
 	}
+}
+
+/** 导出地址：H5 可直接下载，App/小程序用 uni.downloadFile 带鉴权头。 */
+export function exportUrl(format: string, month: string): string {
+	return API_BASE + '/api/export' + buildQuery({ format: format, month: month })
+}
+
+/** 带鉴权头上传单个文件（小票），返回后端 JSON。 */
+export function uploadFile(path: string, filePath: string): Promise<any> {
+	return new Promise((resolve, reject) => {
+		const header: any = {}
+		if (authToken != '') {
+			header.Authorization = 'Bearer ' + authToken
+		}
+		uni.uploadFile({
+			url: API_BASE + path,
+			filePath: filePath,
+			name: 'file',
+			header: header,
+			timeout: 20000,
+			success: (res: any) => {
+				let body: any = null
+				try {
+					body = JSON.parse(res.data.toString())
+				} catch (error) {
+					body = null
+				}
+				if (res.statusCode >= 200 && res.statusCode < 300) {
+					resolve(body)
+					return
+				}
+				reject(new Error(describeError(res.statusCode, body)))
+			},
+			fail: (error: any) => {
+				const message = error != null && error.errMsg != null ? error.errMsg : t('error.network')
+				reject(new Error(message))
+			}
+		})
+	})
+}
+
+/** 带鉴权头下载导出文件，返回本地临时路径。 */
+export function downloadExport(format: string, month: string): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const header: any = {}
+		if (authToken != '') {
+			header.Authorization = 'Bearer ' + authToken
+		}
+		uni.downloadFile({
+			url: exportUrl(format, month),
+			header: header,
+			timeout: 20000,
+			success: (res: any) => {
+				if (res.statusCode >= 200 && res.statusCode < 300) {
+					resolve(res.tempFilePath.toString())
+					return
+				}
+				reject(new Error(t('error.requestFailed', { status: res.statusCode.toString() })))
+			},
+			fail: (error: any) => {
+				const message = error != null && error.errMsg != null ? error.errMsg : t('error.network')
+				reject(new Error(message))
+			}
+		})
+	})
 }

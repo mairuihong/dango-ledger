@@ -1,0 +1,66 @@
+/**
+ * 记账键盘的算式引擎（纯函数，不碰 UI）。
+ *
+ * 金额统一用「分」的整数表示，所有运算都在整数上做：
+ * 乘除先放大 100 再缩回，避免 0.1 + 0.2 这类浮点误差。
+ * 除零返回 DIVIDE_BY_ZERO，由调用方决定提示方式。
+ */
+
+/** 除零哨兵值：任何金额都不会等于 -1 分，可以安全当错误码。 */
+export const DIVIDE_BY_ZERO = -1
+
+export const OPERATORS: string[] = ['+', '−', '×', '÷']
+
+export function isOperatorKey(key: string): boolean {
+	return OPERATORS.indexOf(key) >= 0
+}
+
+/** 两个「分」值按运算符求值；right 为 0 且做除法时返回 DIVIDE_BY_ZERO。 */
+export function applyOperator(left: number, right: number, operator: string): number {
+	if (operator === '+') return left + right
+	if (operator === '−') return left - right
+	if (operator === '×') return Math.round((left * right) / 100)
+	if (operator === '÷') {
+		if (right === 0) return DIVIDE_BY_ZERO
+		return Math.round((left * 100) / right)
+	}
+	return right
+}
+
+/**
+ * 按运算符优先级求整条算式：先 × ÷，再 + −。
+ * values 的长度必须等于 operators 的长度 + 1。
+ */
+export function evaluateFormula(values: number[], operators: string[]): number {
+	const left: number[] = values.slice()
+	const ops: string[] = operators.slice()
+	let index = 0
+	while (index < ops.length) {
+		const operator = ops[index]
+		if (operator === '×' || operator === '÷') {
+			const result = applyOperator(left[index], left[index + 1], operator)
+			if (result === DIVIDE_BY_ZERO) return DIVIDE_BY_ZERO
+			left.splice(index, 2)
+			left.splice(index, 0, result)
+			ops.splice(index, 1)
+		} else {
+			index++
+		}
+	}
+	let total = left[0]
+	for (let k = 0; k < ops.length; k++) {
+		const result = applyOperator(total, left[k + 1], ops[k])
+		if (result === DIVIDE_BY_ZERO) return DIVIDE_BY_ZERO
+		total = result
+	}
+	return total
+}
+
+/**
+ * 百分比：算式里已有左值时按「左值的百分之几」算（200 ＋ 10% → 20.00），
+ * 单独输入时就是除以 100。
+ */
+export function percentOf(current: number, base: number, hasPending: boolean): number {
+	if (hasPending) return Math.round((base * current) / 10000)
+	return Math.round(current / 100)
+}

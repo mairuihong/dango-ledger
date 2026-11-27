@@ -1,25 +1,31 @@
 <template>
-	<view class="page">
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+		<net-banner></net-banner>
+		<view class="row-between page-head">
+			<view class="col">
+				<text class="page-title">{{ greeting }}</text>
+				<text class="page-sub">{{ t('index.monthExpense') }}</text>
+			</view>
+			<text class="head-link" @click="goList">{{ t('index.details') }}</text>
+		</view>
+
 		<view class="hero">
 			<image class="hero-mark" src="/static/icon/dango-mark.png" mode="aspectFit"></image>
 			<view class="hero-copy">
-				<view class="row-between hero-top">
-					<text class="hero-eyebrow">{{ greeting }} · {{ month }} 支出</text>
-					<text class="hero-month" @click="goList">明细 ›</text>
-				</view>
-				<text class="hero-amount">{{ formatCents(summary.expense) }}</text>
+				<text class="hero-num">{{ formatCents(summary.expense) }}</text>
 				<view class="hero-meta">
 					<view class="hero-meta-item">
-						<text class="hero-meta-label">收入</text>
+						<text class="hero-meta-label">{{ t('index.income') }}</text>
 						<text class="hero-meta-value">{{ formatCents(summary.income) }}</text>
 					</view>
 					<view class="hero-meta-item">
-						<text class="hero-meta-label">结余</text>
+						<text class="hero-meta-label">{{ t('index.balance') }}</text>
 						<text class="hero-meta-value">{{ formatCents(summary.balance) }}</text>
 					</view>
 					<view class="hero-meta-item">
-						<text class="hero-meta-label">预算剩余</text>
-						<text class="hero-meta-value">{{ budget.amount > 0 ? formatCents(budgetLeft) : '未设置' }}</text>
+						<text class="hero-meta-label">{{ t('index.budgetLeft') }}</text>
+						<text class="hero-meta-value">{{ budget.amount > 0 ? formatCents(budgetLeft) : t('index.budgetUnset') }}</text>
 					</view>
 				</view>
 				<view class="budget-track">
@@ -32,43 +38,44 @@
 			<view class="row">
 				<image class="login-mark" src="/static/icon/dango-mark.png" mode="aspectFit"></image>
 				<view class="col flex1">
-					<text class="title">欢迎来到团子账本</text>
-					<text class="muted">登录后，账单会保存在服务端，换设备也能看到同一本账。</text>
+					<text class="title">{{ t('index.welcomeTitle') }}</text>
+					<text class="muted login-tip">{{ t('index.welcomeTip') }}</text>
 				</view>
 			</view>
-			<button class="btn-primary login-btn" @click="goMine">登录 / 注册</button>
+			<button class="btn-primary login-btn" @click="goMine">{{ t('mine.loginTitle') }}</button>
 		</view>
 
 		<template v-else>
 			<view class="quick-grid">
 				<view class="quick-item" @click="goCalendar">
 					<view class="quick-icon"><text class="icon-emoji">📅</text></view>
-					<text class="quick-text">日历</text>
+					<text class="quick-text">{{ t('index.quickCalendar') }}</text>
 				</view>
 				<view class="quick-item" @click="goAccounts">
 					<view class="quick-icon"><text class="icon-emoji">💰</text></view>
-					<text class="quick-text">资产</text>
+					<text class="quick-text">{{ t('index.quickAccounts') }}</text>
 				</view>
 				<view class="quick-item" @click="goStats">
 					<view class="quick-icon"><text class="icon-emoji">📊</text></view>
-					<text class="quick-text">报表</text>
+					<text class="quick-text">{{ t('index.quickStats') }}</text>
 				</view>
 				<view class="quick-item" @click="goCategories">
 					<view class="quick-icon"><text class="icon-emoji">🍡</text></view>
-					<text class="quick-text">分类</text>
+					<text class="quick-text">{{ t('index.quickCategories') }}</text>
 				</view>
 			</view>
 
-			<view class="card">
-				<view class="row-between">
-					<text class="section-title">最近账单</text>
-					<text class="muted" @click="goList">全部 ›</text>
+			<view class="card recent-card">
+				<view class="row-between recent-head">
+					<text class="section-title">{{ t('index.recent') }}</text>
+					<text class="head-link" @click="goList">{{ t('index.all') }}</text>
 				</view>
-				<view v-if="groups.length === 0" class="empty">还没有账单，点下方「＋」开始</view>
+				<view v-if="groups.length === 0" class="empty">{{ t('index.emptyTip') }}</view>
+				<login-hint></login-hint>
 				<view v-for="group in groups" :key="group.date" class="day-group">
 					<view class="day-head">
 						<text class="day-label">{{ group.label }}</text>
-						<text class="tiny">支 {{ formatCents(group.expense) }} · 收 {{ formatCents(group.income) }}</text>
+						<text class="tiny">{{ t('index.groupSummary', { expense: formatCents(group.expense), income: formatCents(group.income) }) }}</text>
 					</view>
 					<view v-for="tx in group.items" :key="tx.id" class="tx-row" @click="goEdit(tx.id)">
 						<view class="icon-circle" :class="toneClass(tx)">
@@ -91,6 +98,8 @@
 </template>
 
 <script setup lang="uts">
+	import NetBanner from '@/components/NetBanner.uvue'
+	import LoginHint from '@/components/LoginHint.uvue'
 	import { computed } from 'vue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useLedgerStore } from '@/stores/ledger.uts'
@@ -99,6 +108,9 @@
 	import DangoTabBar from '@/components/DangoTabBar.uvue'
 	import { formatCents } from '@/utils/money.uts'
 	import { localDate, localMonth } from '@/utils/date.uts'
+	import { t } from '@/i18n/index'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
 	const ledger = useLedgerStore()
@@ -123,9 +135,9 @@
 
 	const greeting = computed((): string => {
 		const hour = new Date().getHours()
-		if (hour < 11) return '早上好'
-		if (hour < 18) return '下午好'
-		return '晚上好'
+		if (hour < 11) return t('index.greetingMorning')
+		if (hour < 18) return t('index.greetingAfternoon')
+		return t('index.greetingEvening')
 	})
 
 	const groups = computed((): any[] => {
@@ -142,11 +154,11 @@
 				currentDate = date
 				current = { date: date, label: '', items: [], expense: 0, income: 0 }
 				if (date == today) {
-					current.label = '今天'
+					current.label = t('index.today')
 				} else if (date == yesterday) {
-					current.label = '昨天'
+					current.label = t('index.yesterday')
 				} else {
-					current.label = date.slice(5, 7) + '月' + date.slice(8, 10) + '日'
+					current.label = t('index.dateLabel', { month: date.slice(5, 7), day: date.slice(8, 10) })
 				}
 				result.push(current)
 			}
@@ -168,11 +180,13 @@
 			await stats.loadOverview(month)
 			await budget.load(month)
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 
 	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.index') })
 		load()
 	})
 
@@ -182,17 +196,23 @@
 	}
 
 	function nameOf(tx: any): string {
-		if (tx.type == 'transfer') return '内部转账'
-		return tx.category_name != null ? tx.category_name : '未分类'
+		if (tx.type == 'transfer') return t('index.transfer')
+		const i18nKey = tx.category_i18n_key
+		if (i18nKey != null && i18nKey.toString() != '') {
+			return t('category.' + i18nKey.toString())
+		}
+		return tx.category_name != null ? tx.category_name : t('index.uncategorized')
 	}
 
 	function noteOf(tx: any): string {
 		if (tx.type == 'transfer') {
 			if (tx.note != null && tx.note !== '') return tx.note
-			return tx.account_name + ' → ' + (tx.to_account_name != null ? tx.to_account_name : '')
+			// 未绑定账户的流水 account_name 为 null，拼串前先兜底。
+			const from = tx.account_name != null ? tx.account_name : ''
+			return from + ' → ' + (tx.to_account_name != null ? tx.to_account_name : '')
 		}
-		const note = tx.note != null && tx.note !== '' ? tx.note : tx.account_name
-		return note != null ? note : ''
+		if (tx.note != null && tx.note !== '') return tx.note
+		return tx.account_name != null ? tx.account_name : t('list.unboundAccount')
 	}
 
 	function amountText(tx: any): string {
@@ -235,23 +255,36 @@
 </script>
 
 <style>
+	.page-head {
+		margin-bottom: 22rpx;
+	}
+
+	.head-link {
+		font-size: 24rpx;
+		font-weight: 600;
+		color: var(--brand-deep);
+		padding: 8rpx 4rpx 8rpx 20rpx;
+	}
+
+	/* ---------- Hero：渐变底板 + 76rpx 大数字 ---------- */
 	.hero {
 		position: relative;
-		background-color: #a8ded0;
-		background-image: linear-gradient(135deg, #c9efe5, #8fd6c5);
-		border-radius: 34rpx;
-		padding: 32rpx;
-		margin-bottom: 24rpx;
+		background-color: var(--hero-1);
+		background-image: linear-gradient(120deg, var(--hero-1), var(--hero-2), var(--hero-3));
+		border-radius: 48rpx;
+		padding: 40rpx 38rpx 34rpx;
+		margin-bottom: 26rpx;
 		overflow: hidden;
+		box-shadow: 0 10rpx 30rpx var(--shadow-2), 0 32rpx 80rpx var(--shadow-5);
 	}
 
 	.hero-mark {
 		position: absolute;
-		right: -36rpx;
-		top: 6rpx;
-		width: 300rpx;
-		height: 300rpx;
-		opacity: 0.9;
+		right: -40rpx;
+		top: -20rpx;
+		width: 260rpx;
+		height: 260rpx;
+		opacity: 0.85;
 	}
 
 	.hero-copy {
@@ -259,34 +292,20 @@
 		z-index: 2;
 	}
 
-	.hero-top {
-		padding-right: 150rpx;
-	}
-
-	.hero-eyebrow {
-		color: #1f6f66;
-		font-size: 24rpx;
-		font-weight: 600;
-	}
-
-	.hero-month {
-		color: #1f6f66;
-		font-size: 22rpx;
-	}
-
-	.hero-amount {
-		display: block;
-		color: #1d2b28;
-		font-size: 64rpx;
+	.hero-num {
+		color: var(--ink);
+		font-size: 76rpx;
 		font-weight: 700;
-		margin-top: 10rpx;
+		letter-spacing: -1rpx;
+		font-variant-numeric: tabular-nums;
+		padding-right: 120rpx;
 	}
 
 	.hero-meta {
 		display: flex;
 		flex-direction: row;
-		margin-top: 26rpx;
-		padding-right: 100rpx;
+		margin-top: 30rpx;
+		padding-right: 110rpx;
 	}
 
 	.hero-meta-item {
@@ -296,56 +315,66 @@
 	}
 
 	.hero-meta-label {
-		color: #1f6f66;
+		color: var(--ink-2);
 		font-size: 21rpx;
 	}
 
 	.hero-meta-value {
-		color: #1d2b28;
+		color: var(--ink);
 		font-size: 24rpx;
 		font-weight: 600;
-		margin-top: 4rpx;
+		margin-top: 6rpx;
+		font-variant-numeric: tabular-nums;
 	}
 
 	.budget-track {
-		height: 10rpx;
-		background-color: #ffffff;
-		border-radius: 5rpx;
-		margin-top: 22rpx;
+		height: 12rpx;
+		background-color: var(--track-hero);
+		border-radius: 6rpx;
+		margin-top: 26rpx;
 		overflow: hidden;
 	}
 
 	.budget-fill {
-		height: 10rpx;
-		background-color: #1f6f66;
-		border-radius: 5rpx;
+		height: 12rpx;
+		background-color: var(--brand-deep);
+		border-radius: 6rpx;
 	}
 
+	/* ---------- 登录卡 ---------- */
 	.login-card {
-		padding: 30rpx;
+		padding: 34rpx;
 	}
 
 	.login-mark {
-		width: 120rpx;
-		height: 120rpx;
-		margin-right: 20rpx;
+		width: 112rpx;
+		height: 112rpx;
+		margin-right: 22rpx;
+	}
+
+	.login-tip {
+		margin-top: 6rpx;
 	}
 
 	.login-btn {
-		margin-top: 24rpx;
+		margin-top: 28rpx;
+		height: 92rpx;
+		line-height: 92rpx;
 	}
 
+	/* ---------- 四格 squircle 快捷入口 ---------- */
 	.quick-grid {
 		display: flex;
 		flex-direction: row;
 		justify-content: space-between;
-		background-color: #ffffff;
-		border-radius: 28rpx;
-		padding: 24rpx 12rpx;
-		margin-bottom: 22rpx;
+		background-color: var(--surface);
+		border-radius: 40rpx;
+		padding: 30rpx 16rpx;
+		margin-bottom: 24rpx;
 		border-width: 1rpx;
 		border-style: solid;
-		border-color: #e6f1ed;
+		border-color: var(--hairline);
+		box-shadow: 0 6rpx 20rpx var(--shadow-1), 0 18rpx 48rpx var(--shadow-2);
 	}
 
 	.quick-item {
@@ -356,10 +385,10 @@
 	}
 
 	.quick-icon {
-		width: 76rpx;
-		height: 76rpx;
-		border-radius: 26rpx;
-		background-color: #eef7f4;
+		width: 88rpx;
+		height: 88rpx;
+		border-radius: 30rpx;
+		background-color: var(--surface-2);
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -367,8 +396,18 @@
 
 	.quick-text {
 		font-size: 23rpx;
-		color: #526762;
-		margin-top: 10rpx;
+		font-weight: 500;
+		color: var(--ink-2);
+		margin-top: 12rpx;
+	}
+
+	/* ---------- 最近账单 ---------- */
+	.recent-card {
+		padding: 34rpx;
+	}
+
+	.recent-head {
+		padding-bottom: 6rpx;
 	}
 
 	.day-group {
@@ -385,7 +424,7 @@
 
 	.day-label {
 		font-size: 24rpx;
-		color: #526762;
+		color: var(--ink-2);
 		font-weight: 600;
 	}
 
@@ -393,33 +432,34 @@
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		padding: 16rpx 0;
+		padding: 18rpx 0;
 		border-bottom-width: 1rpx;
 		border-bottom-style: solid;
-		border-bottom-color: #e8f2ee;
+		border-bottom-color: var(--hairline);
 	}
 
 	.tx-main {
 		display: flex;
 		flex-direction: column;
 		flex: 1;
-		margin-left: 16rpx;
+		margin-left: 20rpx;
 	}
 
 	.tx-name {
 		font-size: 28rpx;
-		color: #1d2b28;
+		font-weight: 500;
+		color: var(--ink);
 	}
 
 	.tone-expense {
-		background-color: #fdeeee;
+		background-color: var(--tone-red);
 	}
 
 	.tone-income {
-		background-color: #e3f5ee;
+		background-color: var(--brand-tint);
 	}
 
 	.tone-transfer {
-		background-color: #eaf2f7;
+		background-color: var(--tone-blue);
 	}
 </style>

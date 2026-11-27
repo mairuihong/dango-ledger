@@ -1,22 +1,24 @@
 <template>
-	<view class="page">
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+		<net-banner></net-banner>
 		<view class="month-bar">
 			<view class="month-arrow" @click="prevMonth">‹</view>
 			<text class="month-title">{{ monthTitle(month) }}</text>
 			<view class="month-arrow" @click="nextMonth">›</view>
 		</view>
 
-		<view class="tabs">
-			<view class="tab" :class="{ 'tab-active': kind === 'expense' }" @click="kind = 'expense'">支出报表</view>
-			<view class="tab" :class="{ 'tab-active': kind === 'income' }" @click="kind = 'income'">收入报表</view>
+		<view class="seg seg-block">
+			<view class="seg-item" :class="{ 'seg-item-active': kind === 'expense' }" @click="kind = 'expense'">{{ t('stats.expenseReport') }}</view>
+			<view class="seg-item" :class="{ 'seg-item-active': kind === 'income' }" @click="kind = 'income'">{{ t('stats.incomeReport') }}</view>
 		</view>
 
 		<view class="card summary-card">
-			<text class="tiny">{{ kind === 'expense' ? '本月支出' : '本月收入' }}</text>
-			<text class="summary-amount" :class="kind === 'expense' ? 'expense' : 'income'">{{ formatCents(total) }}</text>
+			<text class="tiny">{{ kind === 'expense' ? t('list.monthExpense') : t('stats.monthIncome') }}</text>
+			<text class="summary-amount">{{ formatCents(total) }}</text>
 			<view class="row-between summary-meta">
-				<text class="tiny">{{ items.length }} 个分类 · {{ itemCount }} 笔{{ kind === 'expense' ? '支出' : '收入' }}</text>
-				<text class="tiny">共 {{ overview.transaction_count }} 笔账单</text>
+				<text class="tiny">{{ t('stats.categoryMeta', { categories: items.length, entries: tn('stats.countEntries', itemCount), kind: kindLabel }) }}</text>
+				<text class="tiny">{{ t('stats.totalBills', { n: overview.transaction_count }) }}</text>
 			</view>
 
 			<view v-if="items.length > 0" class="allocation-bar">
@@ -25,55 +27,60 @@
 		</view>
 
 		<view class="card">
-			<text class="section-title">分类排行</text>
-			<view v-if="items.length === 0" class="empty">本月还没有{{ kind === 'expense' ? '支出' : '收入' }}记录</view>
+			<text class="section-title">{{ t('stats.ranking') }}</text>
+			<view v-if="items.length === 0" class="empty">{{ t('stats.emptyKind', { kind: kindLabel }) }}</view>
+			<login-hint></login-hint>
 			<view v-for="item in items" :key="item.category_id" class="rank-row">
 				<view class="icon-circle">
 					<text class="icon-emoji">{{ item.icon }}</text>
 				</view>
 				<view class="rank-main">
 					<view class="row-between">
-						<text class="rank-name">{{ item.name }}</text>
+						<text class="rank-name">{{ categoryLabel(item) }}</text>
 						<text class="amount" :class="kind === 'expense' ? 'expense' : 'income'">{{ formatCents(item.amount) }}</text>
 					</view>
 					<view class="bar-track">
 						<view class="bar-fill" :style="'width:' + item.percent + '%;background-color:' + item.color"></view>
 					</view>
-					<text class="tiny">{{ item.percent }}% · {{ item.count }} 笔</text>
+					<text class="tiny">{{ t('stats.itemMeta', { percent: item.percent, entries: tn('stats.countEntries', item.count) }) }}</text>
 				</view>
 			</view>
 		</view>
 
 		<view class="card">
 			<view class="row-between">
-				<text class="section-title">近 6 个月{{ kind === 'expense' ? '支出' : '收入' }}</text>
-				<text class="tiny">单位：元</text>
+				<text class="section-title">{{ t('stats.recentMonths', { kind: kindLabel }) }}</text>
+				<text class="tiny">{{ t('stats.unitYuan') }}</text>
 			</view>
 			<view class="trend">
 				<view v-for="item in trend" :key="item.month" class="trend-col">
 					<view class="trend-bars">
 						<view class="trend-bar" :class="kind === 'expense' ? 'trend-expense' : 'trend-income'" :style="'height:' + trendHeight(trendValue(item)) + 'rpx'"></view>
 					</view>
-					<text class="tiny">{{ item.month.slice(5) }}月</text>
+					<text class="tiny">{{ monthShort(item.month) }}</text>
 				</view>
 			</view>
 		</view>
 
 		<view class="card">
 			<view class="row-between">
-				<text class="section-title">本月预算</text>
-				<text class="tiny">已支出 {{ formatCents(overview.expense) }}</text>
+				<text class="section-title">{{ t('stats.budgetTitle') }}</text>
+				<text class="tiny">{{ t('stats.spent', { amount: formatCents(overview.expense) }) }}</text>
 			</view>
 			<view class="budget-track">
 				<view class="budget-fill" :style="'width:' + budgetPercent + '%'"></view>
 			</view>
 			<view class="row-between budget-meta">
-				<text class="tiny">{{ budget.amount > 0 ? '预算 ' + formatCents(budget.amount) : '还没有设置预算' }}</text>
-				<text class="tiny">{{ budget.amount > 0 ? '剩余 ' + formatCents(budgetLeft) : '' }}</text>
+				<text class="tiny">{{ budget.amount > 0 ? t('stats.budgetSet', { amount: formatCents(budget.amount) }) : t('stats.budgetUnset') }}</text>
+				<text class="tiny">{{ budget.amount > 0 ? t('stats.budgetLeft', { amount: formatCents(budgetLeft) }) : '' }}</text>
 			</view>
 			<view class="budget-edit">
-				<input class="budget-input" v-model="budgetInput" type="digit" placeholder="输入预算金额" />
-				<button class="btn-soft budget-save" @click="saveBudget">保存</button>
+				<input class="budget-input" v-model="budgetInput" type="digit" :placeholder="t('stats.budgetPlaceholder')" />
+				<button class="btn-soft budget-save" @click="saveBudget">{{ t('common.save') }}</button>
+			</view>
+			<view class="budget-links">
+				<text class="tiny link" @click="goBudgetPage">{{ t('stats.categoryBudgetLink') }} ›</text>
+				<text class="tiny link" @click="goAnnual">{{ t('stats.annualLink') }} ›</text>
 			</view>
 		</view>
 
@@ -82,19 +89,27 @@
 </template>
 
 <script setup lang="uts">
+	import NetBanner from '@/components/NetBanner.uvue'
+	import LoginHint from '@/components/LoginHint.uvue'
 	import { computed, ref } from 'vue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useStatsStore } from '@/stores/stats.uts'
 	import { useBudgetStore } from '@/stores/budget.uts'
 	import { formatCents, yuanToCents } from '@/utils/money.uts'
+	import { monthShort } from '@/utils/date.uts'
 	import { localMonth, monthTitle, shiftMonth } from '@/utils/date.uts'
+	import { categoryLabel } from '@/utils/category.uts'
 	import DangoTabBar from '@/components/DangoTabBar.uvue'
+	import { t, tn } from '@/i18n/index'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
 	const stats = useStatsStore()
 	const budget = useBudgetStore()
 	const month = ref(localMonth())
 	const kind = ref('expense')
+	const kindLabel = computed((): string => kind.value == 'expense' ? t('list.typeExpense') : t('list.typeIncome'))
 	const budgetInput = ref('')
 
 	const overview = computed((): any => {
@@ -133,6 +148,8 @@
 	const budgetLeft = computed((): number => budget.amount - overview.value.expense)
 
 	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.stats') })
 		load()
 	})
 
@@ -144,7 +161,7 @@
 			await budget.load(month.value)
 			budgetInput.value = budget.amount > 0 ? (budget.amount / 100).toFixed(2) : ''
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 
@@ -178,13 +195,21 @@
 		return height < 6 ? 6 : height
 	}
 
+	function goBudgetPage(): void {
+		uni.navigateTo({ url: '/pages/budget/budget' })
+	}
+
+	function goAnnual(): void {
+		uni.navigateTo({ url: '/pages/annual/annual' })
+	}
+
 	async function saveBudget(): Promise<void> {
 		try {
 			const cents = budgetInput.value.trim() === '' ? 0 : yuanToCents(budgetInput.value)
 			await budget.save(month.value, cents)
-			uni.showToast({ title: '预算已保存', icon: 'success' })
+			toast(t('stats.budgetSaved'), 'success')
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 </script>
@@ -195,110 +220,95 @@
 		flex-direction: row;
 		align-items: center;
 		justify-content: center;
-		margin-bottom: 18rpx;
-	}
-
-	.month-arrow {
-		width: 64rpx;
-		height: 64rpx;
-		border-radius: 32rpx;
-		background-color: #ffffff;
-		text-align: center;
-		line-height: 58rpx;
-		font-size: 40rpx;
-		color: #526762;
-		margin-left: 14rpx;
-		margin-right: 14rpx;
-	}
-
-	.month-title {
-		font-size: 32rpx;
-		font-weight: 600;
-		min-width: 220rpx;
-		text-align: center;
-	}
-
-	.tabs {
-		display: flex;
-		flex-direction: row;
-		background-color: #ffffff;
-		border-radius: 999rpx;
-		padding: 8rpx;
 		margin-bottom: 20rpx;
 	}
 
-	.tab {
-		flex: 1;
+	.month-arrow {
+		width: 60rpx;
+		height: 60rpx;
+		border-radius: 30rpx;
+		background-color: var(--surface-2);
 		text-align: center;
-		padding: 16rpx 0;
-		border-radius: 999rpx;
-		font-size: 26rpx;
-		color: #6c7766;
+		line-height: 54rpx;
+		font-size: 34rpx;
+		color: var(--ink-2);
+		margin-left: 16rpx;
+		margin-right: 16rpx;
 	}
 
-	.tab-active {
-		background-color: #2e9e8f;
-		color: #ffffff;
-		font-weight: 600;
+	.month-title {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: var(--ink);
+		min-width: 240rpx;
+		text-align: center;
+	}
+
+	.seg-block {
+		margin-bottom: 24rpx;
 	}
 
 	.summary-card {
-		padding-bottom: 24rpx;
+		padding: 36rpx 34rpx 30rpx;
 	}
 
 	.summary-amount {
-		display: block;
-		font-size: 54rpx;
+		font-size: 60rpx;
 		font-weight: 700;
-		margin-top: 6rpx;
+		color: var(--ink);
+		letter-spacing: -1rpx;
+		margin-top: 10rpx;
+		font-variant-numeric: tabular-nums;
 	}
 
 	.summary-meta {
-		margin-top: 12rpx;
+		margin-top: 14rpx;
 	}
 
 	.allocation-bar {
 		display: flex;
 		flex-direction: row;
-		height: 18rpx;
-		border-radius: 9rpx;
+		height: 20rpx;
+		border-radius: 10rpx;
 		overflow: hidden;
-		margin-top: 20rpx;
-		background-color: #e8f2ee;
+		margin-top: 24rpx;
+		background-color: var(--surface-2);
 	}
 
 	.allocation-seg {
-		height: 18rpx;
+		height: 20rpx;
 	}
 
 	.rank-row {
 		display: flex;
 		flex-direction: row;
 		align-items: flex-start;
-		margin-top: 22rpx;
+		margin-top: 26rpx;
 	}
 
 	.rank-main {
 		flex: 1;
-		margin-left: 16rpx;
+		margin-left: 20rpx;
 	}
 
 	.rank-name {
 		font-size: 28rpx;
+		font-weight: 500;
+		color: var(--ink);
 	}
 
 	.bar-track {
-		height: 10rpx;
-		background-color: #e8f2ee;
-		border-radius: 5rpx;
-		margin-top: 8rpx;
-		margin-bottom: 4rpx;
+		height: 12rpx;
+		background-color: var(--surface-2);
+		border-radius: 6rpx;
+		margin-top: 10rpx;
+		margin-bottom: 6rpx;
 		overflow: hidden;
 	}
 
 	.bar-fill {
-		height: 10rpx;
-		border-radius: 5rpx;
+		height: 12rpx;
+		border-radius: 6rpx;
 	}
 
 	.legend {
@@ -316,11 +326,11 @@
 	}
 
 	.legend-expense {
-		background-color: #d96b6b;
+		background-color: var(--expense);
 	}
 
 	.legend-income {
-		background-color: #2e9e8f;
+		background-color: var(--brand-deep);
 	}
 
 	.trend {
@@ -328,8 +338,8 @@
 		flex-direction: row;
 		align-items: flex-end;
 		justify-content: space-between;
-		height: 170rpx;
-		margin-top: 22rpx;
+		height: 190rpx;
+		margin-top: 26rpx;
 	}
 
 	.trend-col {
@@ -344,57 +354,73 @@
 		display: flex;
 		flex-direction: row;
 		align-items: flex-end;
-		height: 126rpx;
+		height: 140rpx;
 	}
 
 	.trend-bar {
-		width: 22rpx;
-		border-radius: 7rpx 7rpx 0 0;
+		width: 26rpx;
+		border-radius: 8rpx;
 	}
 
 	.trend-expense {
-		background-color: #d96b6b;
+		background-color: var(--expense);
+		background-image: linear-gradient(180deg, var(--expense-fill), var(--expense-fill-2));
 	}
 
 	.trend-income {
-		background-color: #2e9e8f;
+		background-color: var(--brand-deep);
+		background-image: linear-gradient(180deg, var(--brand), var(--brand-light));
 	}
 
 	.budget-track {
 		height: 16rpx;
-		background-color: #e8f2ee;
+		background-color: var(--surface-2);
 		border-radius: 8rpx;
-		margin-top: 20rpx;
+		margin-top: 24rpx;
 		overflow: hidden;
 	}
 
 	.budget-fill {
 		height: 16rpx;
-		background-color: #f2a6b7;
+		background-color: var(--brand-deep);
 		border-radius: 8rpx;
 	}
 
+	.budget-links {
+		display: flex;
+		flex-direction: row;
+		justify-content: space-between;
+		margin-top: 16rpx;
+	}
+
+	.link {
+		color: var(--brand-deep);
+	}
+
 	.budget-meta {
-		margin-top: 10rpx;
+		margin-top: 12rpx;
 	}
 
 	.budget-edit {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		margin-top: 18rpx;
+		margin-top: 22rpx;
 	}
 
 	.budget-input {
 		flex: 1;
-		height: 72rpx;
-		background-color: #edf6f2;
+		height: 76rpx;
+		background-color: var(--surface-2);
 		border-radius: 999rpx;
-		padding-left: 24rpx;
+		text-align: center;
 		font-size: 26rpx;
 	}
 
 	.budget-save {
-		margin-left: 14rpx;
+		margin-left: 16rpx;
+		height: 76rpx;
+		padding-left: 30rpx;
+		padding-right: 30rpx;
 	}
 </style>

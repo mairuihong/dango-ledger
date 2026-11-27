@@ -1,53 +1,60 @@
 <template>
-	<view class="page">
-		<view class="tabs">
-			<view class="tab" :class="{ 'tab-active': kind === 'expense' }" @click="kind = 'expense'">支出分类</view>
-			<view class="tab" :class="{ 'tab-active': kind === 'income' }" @click="kind = 'income'">收入分类</view>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+		<view class="seg seg-block">
+			<view class="seg-item" :class="{ 'seg-item-active': kind === 'expense' }" @click="kind = 'expense'">{{ t('categories.expenseTab') }}</view>
+			<view class="seg-item" :class="{ 'seg-item-active': kind === 'income' }" @click="kind = 'income'">{{ t('categories.incomeTab') }}</view>
 		</view>
 
 		<view class="card">
 			<view class="row-between">
-				<text class="section-title">{{ kind === 'expense' ? '支出分类' : '收入分类' }}</text>
-				<text class="tiny">{{ list.length }} 个 · 长按删除自定义</text>
+				<text class="section-title">{{ kind === 'expense' ? t('categories.expenseTab') : t('categories.incomeTab') }}</text>
+				<text class="tiny">{{ t('categories.countTip', { n: list.length }) }}</text>
 			</view>
-			<view v-if="list.length === 0" class="empty">还没有分类</view>
+			<view v-if="list.length === 0" class="empty">{{ t('categories.empty') }}</view>
+			<login-hint></login-hint>
 			<view class="cat-grid">
 				<view v-for="(item, index) in list" :key="item.id" class="cat-item" @longpress="confirmDelete(item)">
 					<view class="cat-icon" :class="toneClass(index)">
 						<text class="cat-emoji">{{ item.icon }}</text>
 						<view v-if="!item.is_system" class="cat-del" @click.stop="confirmDelete(item)">×</view>
 					</view>
-					<text class="cat-name">{{ item.name }}</text>
-					<text class="cat-flag">{{ item.is_system ? '系统' : '自定义' }}</text>
+					<text class="cat-name">{{ categoryLabel(item) }}</text>
+					<text class="cat-flag">{{ item.is_system ? t('categories.system') : t('categories.custom') }}</text>
 				</view>
 			</view>
 		</view>
 
 		<view class="card">
-			<text class="section-title">新增{{ kind === 'expense' ? '支出' : '收入' }}分类</text>
+			<text class="section-title">{{ kind === 'expense' ? t('categories.addExpense') : t('categories.addIncome') }}</text>
 			<view class="field">
-				<text class="field-label">名称</text>
-				<input class="field-input" v-model="name" placeholder="如 咖啡" maxlength="16" />
+				<text class="field-label">{{ t('categories.fieldName') }}</text>
+				<input class="field-input" v-model="name" :placeholder="t('categories.namePlaceholder')" maxlength="16" />
 			</view>
 			<view class="field">
-				<text class="field-label">图标</text>
-				<input class="field-input" v-model="icon" placeholder="emoji，如 ☕" maxlength="4" />
+				<text class="field-label">{{ t('categories.fieldIcon') }}</text>
+				<input class="field-input" v-model="icon" :placeholder="t('categories.iconPlaceholder')" maxlength="4" />
 			</view>
 			<view class="field">
-				<text class="field-label">颜色</text>
+				<text class="field-label">{{ t('categories.fieldColor') }}</text>
 				<view class="color-row">
 					<view v-for="color in colors" :key="color" class="color-dot" :class="{ 'color-active': selectedColor === color }" :style="'background-color:' + color" @click="selectedColor = color"></view>
 				</view>
 			</view>
-			<button class="btn-primary add-btn" @click="add">添加分类</button>
+			<button class="btn-primary add-btn" @click="add">{{ t('categories.addButton') }}</button>
 		</view>
 	</view>
 </template>
 
 <script setup lang="uts">
 	import { computed, ref } from 'vue'
+	import LoginHint from '@/components/LoginHint.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useLedgerStore } from '@/stores/ledger.uts'
+	import { t } from '@/i18n/index'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { categoryLabel } from '@/utils/category.uts'
+	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
 	const ledger = useLedgerStore()
@@ -67,6 +74,8 @@
 	})
 
 	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.categories') })
 		load()
 	})
 
@@ -75,7 +84,7 @@
 		try {
 			await ledger.loadCategories()
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 
@@ -85,24 +94,24 @@
 
 	async function add(): Promise<void> {
 		if (name.value.trim() === '') {
-			uni.showToast({ title: '请输入分类名称', icon: 'none' })
+			toast(t('categories.needName'))
 			return
 		}
 		try {
 			await ledger.createCategory(name.value.trim(), kind.value, icon.value.trim() === '' ? '🍡' : icon.value.trim(), selectedColor.value)
 			name.value = ''
 			icon.value = ''
-			uni.showToast({ title: '已添加', icon: 'success' })
+			toast(t('categories.added'), 'success')
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 
 	function confirmDelete(item: any): void {
 		if (item.is_system) return
 		uni.showModal({
-			title: '删除分类「' + item.name + '」？',
-			content: '使用该分类的账单会显示为未分类',
+			title: t('categories.deleteTitle', { name: categoryLabel(item) }),
+			content: t('categories.deleteContent'),
 			success: (result: any) => {
 				if (!result.confirm) return
 				removeCategory(item.id)
@@ -113,43 +122,23 @@
 	async function removeCategory(id: string): Promise<void> {
 		try {
 			await ledger.removeCategory(id)
-			uni.showToast({ title: '已删除', icon: 'success' })
+			toast(t('categories.deleted'), 'success')
 		} catch (error) {
-			uni.showToast({ title: (error as Error).message, icon: 'none' })
+			toast((error as Error).message)
 		}
 	}
 </script>
 
 <style>
-	.tabs {
-		display: flex;
-		flex-direction: row;
-		background-color: #ffffff;
-		border-radius: 999rpx;
-		padding: 8rpx;
-		margin-bottom: 20rpx;
-	}
-
-	.tab {
-		flex: 1;
-		text-align: center;
-		padding: 16rpx 0;
-		border-radius: 999rpx;
-		font-size: 26rpx;
-		color: #6c7766;
-	}
-
-	.tab-active {
-		background-color: #2e9e8f;
-		color: #ffffff;
-		font-weight: 600;
+	.seg-block {
+		margin-bottom: 24rpx;
 	}
 
 	.cat-grid {
 		display: flex;
 		flex-direction: row;
 		flex-wrap: wrap;
-		margin-top: 12rpx;
+		margin-top: 16rpx;
 	}
 
 	.cat-item {
@@ -157,86 +146,86 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		margin-top: 20rpx;
+		margin-top: 22rpx;
 	}
 
 	.cat-icon {
 		position: relative;
 		width: 88rpx;
 		height: 88rpx;
-		border-radius: 26rpx;
+		border-radius: 30rpx;
 		display: flex;
 		align-items: center;
 		justify-content: center;
 	}
 
 	.cat-emoji {
-		font-size: 40rpx;
+		font-size: 38rpx;
 	}
 
 	.cat-del {
 		position: absolute;
-		right: -4rpx;
-		top: -4rpx;
-		width: 34rpx;
-		height: 34rpx;
-		border-radius: 17rpx;
-		background-color: #d96b6b;
-		color: #ffffff;
+		right: -6rpx;
+		top: -6rpx;
+		width: 36rpx;
+		height: 36rpx;
+		border-radius: 18rpx;
+		background-color: var(--expense);
+		color: var(--on-brand);
 		font-size: 24rpx;
 		text-align: center;
-		line-height: 32rpx;
+		line-height: 34rpx;
 	}
 
 	.cat-name {
 		font-size: 21rpx;
-		color: #2a4540;
-		margin-top: 8rpx;
+		color: var(--ink);
+		margin-top: 10rpx;
 	}
 
 	.cat-flag {
 		font-size: 18rpx;
-		color: #93a49f;
-		margin-top: 2rpx;
+		color: var(--ink-3);
+		margin-top: 4rpx;
 	}
 
 	.tone-0 {
-		background-color: #fbe6ea;
+		background-color: var(--tone-red);
 	}
 
 	.tone-1 {
-		background-color: #f8efd9;
+		background-color: var(--tone-amber);
 	}
 
 	.tone-2 {
-		background-color: #e8f3e1;
+		background-color: var(--brand-tint);
 	}
 
 	.tone-3 {
-		background-color: #e6f0f7;
+		background-color: var(--tone-blue);
 	}
 
 	.tone-4 {
-		background-color: #efeaf7;
+		background-color: var(--tone-violet);
 	}
 
 	.tone-5 {
-		background-color: #f6f0e2;
+		background-color: var(--tone-cream);
 	}
 
 	.field {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		min-height: 88rpx;
+		min-height: 96rpx;
 		border-bottom-width: 1rpx;
 		border-bottom-style: solid;
-		border-bottom-color: #eef2e9;
+		border-bottom-color: var(--hairline);
 	}
 
 	.field-label {
-		width: 120rpx;
-		color: #6c7766;
+		width: 130rpx;
+		color: var(--ink-2);
 		font-size: 26rpx;
 	}
 
@@ -254,9 +243,9 @@
 	}
 
 	.color-dot {
-		width: 42rpx;
-		height: 42rpx;
-		border-radius: 21rpx;
+		width: 44rpx;
+		height: 44rpx;
+		border-radius: 22rpx;
 		margin-left: 14rpx;
 		border-width: 3rpx;
 		border-style: solid;
@@ -264,10 +253,12 @@
 	}
 
 	.color-active {
-		border-color: #1d2b28;
+		border-color: var(--ink);
 	}
 
 	.add-btn {
-		margin-top: 22rpx;
+		margin-top: 28rpx;
+		height: 92rpx;
+		line-height: 92rpx;
 	}
 </style>

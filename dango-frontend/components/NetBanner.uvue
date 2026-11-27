@@ -1,0 +1,50 @@
+<template>
+	<view v-if="offline" class="net-banner">
+		<view class="net-dot"></view>
+		<text class="net-text">{{ t('net.offline') }}</text>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { onUnmounted, ref } from 'vue'
+	import { isOnline, onNetworkChange } from '@/utils/net'
+	import { t } from '@/i18n/index'
+
+	const offline = ref(!isOnline())
+	const unsubscribe: () => void = onNetworkChange((value: boolean) => {
+		offline.value = !value
+	})
+
+	onUnmounted(() => {
+		unsubscribe()
+	})
+</script>
+
+<style>
+	.net-banner {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		z-index: 98;
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		padding: 12rpx 24rpx;
+		background-color: var(--expense);
+	}
+
+	.net-dot {
+		width: 12rpx;
+		height: 12rpx;
+		border-radius: 999rpx;
+		background-color: #FFFFFF;
+		margin-right: 12rpx;
+	}
+
+	.net-text {
+		font-size: 24rpx;
+		color: #FFFFFF;
+	}
+</style>

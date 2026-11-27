@@ -1,0 +1,122 @@
+<template>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+
+		<view class="card">
+			<view class="row-between">
+				<text class="section-title">{{ t('trash.title') }}</text>
+				<text class="tiny">{{ tn('trash.count', items.length) }}</text>
+			</view>
+			<text class="tiny">{{ t('trash.tip') }}</text>
+		</view>
+
+		<view class="card">
+			<view v-if="items.length === 0" class="empty">{{ t('trash.empty') }}</view>
+			<view v-for="item in items" :key="item.id" class="trash-row">
+				<view class="trash-main">
+					<text class="trash-note">{{ item.note === '' ? typeLabel(item.type) : item.note }}</text>
+					<text class="tiny">{{ item.occurred_at.slice(0, 10) }} · {{ deletedTip(item.deleted_at) }}</text>
+				</view>
+				<view class="trash-right">
+					<text class="amount" :class="item.type === 'expense' ? 'expense' : 'income'">{{ formatCents(item.amount) }}</text>
+					<text class="tiny link" @click="restore(item)">{{ restoring === item.id ? t('trash.restoring') : t('trash.restore') }}</text>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { ref } from 'vue'
+	import { useAuthStore } from '@/stores/auth.uts'
+	import { useLedgerStore } from '@/stores/ledger.uts'
+	import { api } from '@/services/api.uts'
+	import { formatCents } from '@/utils/money.uts'
+	import { t, tn } from '@/i18n/index'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { toast } from '@/utils/toast'
+
+	const auth = useAuthStore()
+	const ledger = useLedgerStore()
+	const items = ref<any[]>([])
+	const restoring = ref('')
+
+	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.trash') })
+		load()
+	})
+
+	async function load(): Promise<void> {
+		if (!auth.loggedIn) {
+			toast(t('mine.needLogin'))
+			return
+		}
+		try {
+			const data = await api.trash.list()
+			items.value = data.items
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function typeLabel(type: string): string {
+		if (type == 'expense') return t('list.typeExpense')
+		if (type == 'income') return t('list.typeIncome')
+		return t('list.typeTransfer')
+	}
+
+	function deletedTip(value: string): string {
+		if (value == null || value.length < 10) return t('trash.deletedRecently')
+		return t('trash.deletedAt', { date: value.slice(0, 10) })
+	}
+
+	async function restore(item: any): Promise<void> {
+		if (restoring.value !== '') return
+		restoring.value = item.id
+		try {
+			await api.trash.restore(item.id)
+			await load()
+			await ledger.loadAccounts()
+			toast(t('trash.restored'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			restoring.value = ''
+		}
+	}
+</script>
+
+<style>
+	.trash-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding: 20rpx 0;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline);
+	}
+
+	.trash-main {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+	}
+
+	.trash-note {
+		font-size: 27rpx;
+		color: var(--ink);
+	}
+
+	.trash-right {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+	}
+
+	.link {
+		color: var(--brand-deep);
+		margin-top: 8rpx;
+	}
+</style>
