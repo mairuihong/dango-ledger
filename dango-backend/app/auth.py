@@ -53,6 +53,8 @@ def create_access_token(user: dict[str, Any], settings: Settings) -> str:
         "iss": TOKEN_ISSUER,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=settings.token_expire_minutes)).timestamp()),
+        # 令牌代次：改密码 / 登出所有设备后 +1，旧 token 自动失效
+        "ver": int(user.get("token_version") or 0),
         "jti": uuid.uuid4().hex,
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)

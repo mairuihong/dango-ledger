@@ -6,7 +6,7 @@ import sqlite3
 import uuid
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 
 from ..db import (
     SYSTEM_USER_ID,
@@ -17,6 +17,7 @@ from ..db import (
     now_iso,
 )
 from ..deps import get_current_user, get_db
+from ..errors import AppError
 from ..schemas import (
     DATE_PATTERN,
     MAX_AMOUNT,
@@ -39,16 +40,17 @@ LEFT JOIN categories c
 
 _TX_COLUMNS = """
 t.id, t.type, t.amount, t.account_id, t.to_account_id, t.category_id,
-t.occurred_at, t.note, t.created_at, t.updated_at,
+t.occurred_at, t.note, t.source, t.receipt_path, t.created_at, t.updated_at,
 a.name AS account_name,
 ta.name AS to_account_name,
 c.name AS category_name,
+c.i18n_key AS category_i18n_key,
 c.icon AS category_icon,
 c.color AS category_color
 """
 
 
-def transaction_public(row: Any) -> dict[str, Any]:
+def transaction_public(row: Any, tags: list[str] | None = None) -> dict[str, Any]:
     return {
         "id": row["id"],
         "type": row["type"],
@@ -59,12 +61,16 @@ def transaction_public(row: Any) -> dict[str, Any]:
         "to_account_name": row["to_account_name"],
         "category_id": row["category_id"],
         "category_name": row["category_name"],
+        "category_i18n_key": row["category_i18n_key"] or "",
         "category_icon": row["category_icon"],
         "category_color": row["category_color"],
         "occurred_at": row["occurred_at"],
         "note": row["note"],
+        "source": row["source"],
+        "has_receipt": bool(row["receipt_path"]),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        "tags": tags or [],
     }
 
 
@@ -80,10 +86,7 @@ def _get_active_transaction(
         (transaction_id, user_id),
     ).fetchone()
     if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="流水不存在",
-        )
+        raise AppError("transaction.not_found", status.HTTP_404_NOT_FOUND, "流水不存在")
     return row
 
 
@@ -97,10 +100,7 @@ def _validate_account(conn: sqlite3.Connection, user_id: str, account_id: str) -
         (account_id, user_id),
     ).fetchone()
     if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="账户不存在",
-        )
+        raise AppError("transaction.account_not_found", status.HTTP_404_NOT_FOUND, "账户不存在")
     return row
 
 
@@ -118,14 +118,12 @@ def _validate_category(
         (category_id, user_id, SYSTEM_USER_ID),
     ).fetchone()
     if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="分类不存在",
-        )
+        raise AppError("transaction.category_not_found", status.HTTP_404_NOT_FOUND, "分类不存在")
     if row["kind"] != tx_type:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="分类类型与流水类型不一致",
+        raise AppError(
+            "transaction.category_kind_mismatch",
+            status.HTTP_400_BAD_REQUEST,
+            "分类类型与流水类型不一致",
         )
     return row
 
@@ -142,9 +140,10 @@ def _change_balance(conn: sqlite3.Connection, account_id: str, delta: int, times
         (delta, timestamp, account_id),
     )
     if cursor.rowcount == 0:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="账户不存在或已删除，无法更新余额",
+        raise AppError(
+            "transaction.account_unavailable",
+            status.HTTP_409_CONFLICT,
+            "账户不存在或已删除，无法更新余额",
         )
 
 
@@ -196,6 +195,66 @@ def _find_transfer_pair(
     ).fetchone()
 
 
+def _tags_for(db: Database, user_id: str, ids: list[str]) -> dict[str, list[str]]:
+    """批量取标签，避免列表页 N+1 查询。"""
+
+    if not ids:
+        return {}
+    placeholders = ",".join("?" * len(ids))
+    rows = db.fetchall(
+        f"""
+        SELECT transaction_id, tag
+        FROM transaction_tags
+        WHERE user_id = ? AND transaction_id IN ({placeholders})
+        ORDER BY tag ASC
+        """,
+        [user_id, *ids],
+    )
+    mapping: dict[str, list[str]] = {}
+    for row in rows:
+        mapping.setdefault(str(row["transaction_id"]), []).append(str(row["tag"]))
+    return mapping
+
+
+def _replace_tags(
+    conn: sqlite3.Connection, user_id: str, transaction_id: str, tags: list[str]
+) -> None:
+    conn.execute(
+        "DELETE FROM transaction_tags WHERE user_id = ? AND transaction_id = ?",
+        (user_id, transaction_id),
+    )
+    if not tags:
+        return
+    timestamp = now_iso()
+    conn.executemany(
+        "INSERT OR IGNORE INTO transaction_tags (user_id, transaction_id, tag, created_at) "
+        "VALUES (?, ?, ?, ?)",
+        [(user_id, transaction_id, tag, timestamp) for tag in tags],
+    )
+
+
+def _replay_transaction(db: Database, user_id: str, request_id: str) -> dict[str, Any] | None:
+    """B1 幂等回放：按 client_request_id 找回已经落库的流水。"""
+
+    row = db.fetchone(
+        """
+        SELECT id
+        FROM transactions
+        WHERE user_id = ? AND client_request_id = ? AND deleted_at IS NULL
+        ORDER BY created_at ASC
+        LIMIT 1
+        """,
+        (user_id, request_id),
+    )
+    if row is None:
+        return None
+    found = _fetch_joined(db, user_id, str(row["id"]))
+    if found is None:
+        return None
+    found["idempotent"] = True
+    return found
+
+
 def _fetch_joined(db: Database, user_id: str, transaction_id: str) -> dict[str, Any] | None:
     row = db.fetchone(
         f"""
@@ -205,7 +264,10 @@ def _fetch_joined(db: Database, user_id: str, transaction_id: str) -> dict[str, 
         """,
         (transaction_id, user_id),
     )
-    return transaction_public(row) if row is not None else None
+    if row is None:
+        return None
+    tags = _tags_for(db, user_id, [str(row["id"])]).get(str(row["id"]), [])
+    return transaction_public(row, tags)
 
 
 @router.get("", summary="流水列表（月份 / 关键字 / 多条件筛选 / 分页）")
@@ -219,6 +281,7 @@ def list_transactions(
     max_amount: int | None = Query(default=None, ge=0, le=MAX_AMOUNT),
     start_date: str | None = Query(default=None, pattern=DATE_PATTERN),
     end_date: str | None = Query(default=None, pattern=DATE_PATTERN),
+    tag: str | None = Query(default=None, max_length=16),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     user: dict[str, Any] = Depends(get_current_user),
@@ -229,13 +292,16 @@ def list_transactions(
     params: list[Any] = [user_id]
 
     if min_amount is not None and max_amount is not None and min_amount > max_amount:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="min_amount 不能大于 max_amount",
+        raise AppError(
+            "transaction.amount_range_invalid",
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "min_amount 不能大于 max_amount",
         )
     if start_date is not None and end_date is not None and start_date > end_date:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="start_date 不能晚于 end_date"
+        raise AppError(
+            "transaction.date_range_invalid",
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "start_date 不能晚于 end_date",
         )
 
     if month:
@@ -280,6 +346,13 @@ def list_transactions(
         conditions.append("substr(t.occurred_at, 1, 10) <= ?")
         params.append(end_date)
 
+    if tag and tag.strip():
+        conditions.append(
+            "EXISTS (SELECT 1 FROM transaction_tags tt "
+            "WHERE tt.transaction_id = t.id AND tt.user_id = t.user_id AND tt.tag = ?)"
+        )
+        params.append(tag.strip())
+
     where_sql = " AND ".join(conditions)
     total = db.scalar(
         f"SELECT COUNT(*) {_TX_FROM} WHERE {where_sql}",
@@ -298,119 +371,157 @@ def list_transactions(
         [*params, page_size, offset],
     )
 
+    page_ids = [str(row["id"]) for row in rows]
+    tag_map = _tags_for(db, user_id, page_ids)
+    items = [transaction_public(row, tag_map.get(str(row["id"]), [])) for row in rows]
+
     return {
-        "items": [transaction_public(row) for row in rows],
+        "items": items,
         "total": int(total or 0),
         "page": page,
         "page_size": page_size,
     }
 
 
-@router.post("", summary="新增流水（转账自动配对）")
+@router.post("", summary="新增流水（转账自动配对；支持 client_request_id 幂等）")
 def create_transaction(
     payload: TransactionCreate,
     user: dict[str, Any] = Depends(get_current_user),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
     user_id = str(user["id"])
+    request_id = payload.client_request_id
+
+    # B1 幂等：同一个 client_request_id 重放，直接返回首次落库的那条，不再重复记账
+    if request_id:
+        replay = _replay_transaction(db, user_id, request_id)
+        if replay is not None:
+            return replay
+
     transaction_id = str(uuid.uuid4())
     timestamp = now_iso()
     occurred_at = payload.occurred_at or local_now_iso()
 
-    with db.transaction() as conn:
-        # 转出/支出/收入账户必须属于当前用户
-        _validate_account(conn, user_id, payload.account_id)
+    # 只有转账强制要求账户；普通收支允许不绑定账户（account_id 为空）。
+    account_id = payload.account_id or None
 
-        if payload.type == "transfer":
-            if not payload.to_account_id:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="转账必须指定转入账户",
-                )
-            if payload.to_account_id == payload.account_id:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="转出账户和转入账户不能相同",
-                )
-            _validate_account(conn, user_id, payload.to_account_id)
+    try:
+        with db.transaction() as conn:
+            if payload.type == "transfer":
+                if not account_id:
+                    raise AppError(
+                        "transaction.transfer_account_required",
+                        status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        "转账必须指定转出账户",
+                    )
+                _validate_account(conn, user_id, account_id)
+                if not payload.to_account_id:
+                    raise AppError(
+                        "transaction.transfer_target_required",
+                        status.HTTP_400_BAD_REQUEST,
+                        "转账必须指定转入账户",
+                    )
+                if payload.to_account_id == payload.account_id:
+                    raise AppError(
+                        "transaction.transfer_same_account",
+                        status.HTTP_400_BAD_REQUEST,
+                        "转出账户和转入账户不能相同",
+                    )
+                _validate_account(conn, user_id, payload.to_account_id)
 
-            pair_id = str(uuid.uuid4())
-            # 转出记录
-            conn.execute(
-                """
-                INSERT INTO transactions (
-                    id, user_id, account_id, to_account_id, category_id,
-                    amount, type, occurred_at, note,
-                    created_at, updated_at, deleted_at
-                ) VALUES (?, ?, ?, ?, NULL, ?, 'transfer', ?, ?, ?, ?, NULL)
-                """,
-                (
-                    transaction_id,
-                    user_id,
-                    payload.account_id,
-                    payload.to_account_id,
-                    payload.amount,
-                    occurred_at,
-                    payload.note,
-                    timestamp,
-                    timestamp,
-                ),
-            )
-            # 转入配对记录：account_id / to_account_id 与转出记录互换
-            conn.execute(
-                """
-                INSERT INTO transactions (
-                    id, user_id, account_id, to_account_id, category_id,
-                    amount, type, occurred_at, note,
-                    created_at, updated_at, deleted_at
-                ) VALUES (?, ?, ?, ?, NULL, ?, 'transfer_in', ?, ?, ?, ?, NULL)
-                """,
-                (
-                    pair_id,
-                    user_id,
-                    payload.to_account_id,
-                    payload.account_id,
-                    payload.amount,
-                    occurred_at,
-                    payload.note,
-                    timestamp,
-                    timestamp,
-                ),
-            )
-            _change_balance(conn, payload.account_id, -payload.amount, timestamp)
-            _change_balance(conn, payload.to_account_id, payload.amount, timestamp)
-        else:
-            if payload.to_account_id:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="只有转账可以指定转入账户",
+                pair_id = str(uuid.uuid4())
+                # 转出记录
+                conn.execute(
+                    """
+                    INSERT INTO transactions (
+                        id, user_id, account_id, to_account_id, category_id,
+                        amount, type, occurred_at, note, client_request_id,
+                        created_at, updated_at, deleted_at
+                    ) VALUES (?, ?, ?, ?, NULL, ?, 'transfer', ?, ?, ?, ?, ?, NULL)
+                    """,
+                    (
+                        transaction_id,
+                        user_id,
+                        account_id,
+                        payload.to_account_id,
+                        payload.amount,
+                        occurred_at,
+                        payload.note,
+                        request_id,
+                        timestamp,
+                        timestamp,
+                    ),
                 )
-            if payload.category_id:
-                _validate_category(conn, user_id, payload.category_id, payload.type)
+                # 转入配对记录：account_id / to_account_id 与转出记录互换
+                conn.execute(
+                    """
+                    INSERT INTO transactions (
+                        id, user_id, account_id, to_account_id, category_id,
+                        amount, type, occurred_at, note, client_request_id,
+                        created_at, updated_at, deleted_at
+                    ) VALUES (?, ?, ?, ?, NULL, ?, 'transfer_in', ?, ?, ?, ?, ?, NULL)
+                    """,
+                    (
+                        pair_id,
+                        user_id,
+                        payload.to_account_id,
+                        payload.account_id,
+                        payload.amount,
+                        occurred_at,
+                        payload.note,
+                        request_id,
+                        timestamp,
+                        timestamp,
+                    ),
+                )
+                _change_balance(conn, account_id, -payload.amount, timestamp)
+                _change_balance(conn, payload.to_account_id, payload.amount, timestamp)
+            else:
+                if payload.to_account_id:
+                    raise AppError(
+                        "transaction.transfer_target_not_allowed",
+                        status.HTTP_400_BAD_REQUEST,
+                        "只有转账可以指定转入账户",
+                    )
+                if account_id:
+                    _validate_account(conn, user_id, account_id)
+                if payload.category_id:
+                    _validate_category(conn, user_id, payload.category_id, payload.type)
 
-            conn.execute(
-                """
-                INSERT INTO transactions (
-                    id, user_id, account_id, to_account_id, category_id,
-                    amount, type, occurred_at, note,
-                    created_at, updated_at, deleted_at
-                ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL)
-                """,
-                (
-                    transaction_id,
-                    user_id,
-                    payload.account_id,
-                    payload.category_id,
-                    payload.amount,
-                    payload.type,
-                    occurred_at,
-                    payload.note,
-                    timestamp,
-                    timestamp,
-                ),
-            )
-            delta = -payload.amount if payload.type == "expense" else payload.amount
-            _change_balance(conn, payload.account_id, delta, timestamp)
+                conn.execute(
+                    """
+                    INSERT INTO transactions (
+                        id, user_id, account_id, to_account_id, category_id,
+                        amount, type, occurred_at, note, client_request_id,
+                        created_at, updated_at, deleted_at
+                    ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                    """,
+                    (
+                        transaction_id,
+                        user_id,
+                        account_id,
+                        payload.category_id,
+                        payload.amount,
+                        payload.type,
+                        occurred_at,
+                        payload.note,
+                        request_id,
+                        timestamp,
+                        timestamp,
+                    ),
+                )
+                if account_id:
+                    delta = -payload.amount if payload.type == "expense" else payload.amount
+                    _change_balance(conn, account_id, delta, timestamp)
+                if payload.tags:
+                    _replace_tags(conn, user_id, transaction_id, payload.tags)
+    except sqlite3.IntegrityError:
+        # 并发重放撞上唯一索引：把已经成功落库的那条返回给客户端
+        if request_id:
+            replay = _replay_transaction(db, user_id, request_id)
+            if replay is not None:
+                return replay
+        raise
 
     created = _fetch_joined(db, user_id, transaction_id)
     assert created is not None
@@ -434,9 +545,10 @@ def update_transaction(
         if row["type"] in ("transfer", "transfer_in"):
             pair = _find_transfer_pair(conn, user_id, row)
             if pair is None:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="转账配对记录缺失，无法修改",
+                raise AppError(
+                    "transaction.transfer_pair_missing_update",
+                    status.HTTP_409_CONFLICT,
+                    "转账配对记录缺失，无法修改",
                 )
             # 统一以 type=transfer 的记录为主记录
             primary = row if row["type"] == "transfer" else pair
@@ -497,11 +609,13 @@ def update_transaction(
             new_note = (fields["note"] or "") if "note" in fields else row["note"]
 
             old_amount = int(row["amount"])
-            if row["type"] == "expense":
-                delta = -new_amount - (-old_amount)
-            else:
-                delta = new_amount - old_amount
-            _change_balance(conn, row["account_id"], delta, timestamp)
+            # 未绑定账户的流水不联动余额，编辑时直接跳过。
+            if row["account_id"]:
+                if row["type"] == "expense":
+                    delta = -new_amount - (-old_amount)
+                else:
+                    delta = new_amount - old_amount
+                _change_balance(conn, row["account_id"], delta, timestamp)
 
             conn.execute(
                 """
@@ -520,6 +634,8 @@ def update_transaction(
                     user_id,
                 ),
             )
+            if "tags" in fields and fields["tags"] is not None:
+                _replace_tags(conn, user_id, transaction_id, fields["tags"])
             result_id = transaction_id
 
     updated = _fetch_joined(db, user_id, result_id)
@@ -542,9 +658,10 @@ def delete_transaction(
         if row["type"] in ("transfer", "transfer_in"):
             pair = _find_transfer_pair(conn, user_id, row)
             if pair is None:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="转账配对记录缺失，无法删除",
+                raise AppError(
+                    "transaction.transfer_pair_missing_delete",
+                    status.HTTP_409_CONFLICT,
+                    "转账配对记录缺失，无法删除",
                 )
             primary = row if row["type"] == "transfer" else pair
 
@@ -566,9 +683,10 @@ def delete_transaction(
                 ),
             )
         else:
-            # 反向 delta：支出把钱加回，收入把钱扣回
-            reverse = int(row["amount"]) if row["type"] == "expense" else -int(row["amount"])
-            _change_balance(conn, row["account_id"], reverse, timestamp)
+            # 反向 delta：支出把钱加回，收入把钱扣回；未绑定账户的流水不动余额。
+            if row["account_id"]:
+                reverse = int(row["amount"]) if row["type"] == "expense" else -int(row["amount"])
+                _change_balance(conn, row["account_id"], reverse, timestamp)
             conn.execute(
                 """
                 UPDATE transactions
@@ -579,3 +697,105 @@ def delete_transaction(
             )
 
     return {"ok": True, "id": transaction_id}
+
+
+@router.get("/deleted", summary="回收站：已软删除的流水")
+def list_deleted_transactions(
+    user: dict[str, Any] = Depends(get_current_user),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    user_id = str(user["id"])
+    rows = db.fetchall(
+        f"""
+        SELECT {_TX_COLUMNS}, t.deleted_at
+        {_TX_FROM}
+        WHERE t.user_id = ?
+          AND t.deleted_at IS NOT NULL
+          AND t.type <> 'transfer_in'
+        ORDER BY t.deleted_at DESC
+        LIMIT 100
+        """,
+        (user_id,),
+    )
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        item = transaction_public(row)
+        item["deleted_at"] = row["deleted_at"]
+        items.append(item)
+    return {"items": items}
+
+
+@router.post("/{transaction_id}/restore", summary="恢复已删除的流水（回补余额）")
+def restore_transaction(
+    transaction_id: str,
+    user: dict[str, Any] = Depends(get_current_user),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    user_id = str(user["id"])
+    timestamp = now_iso()
+
+    with db.transaction() as conn:
+        row = conn.execute(
+            """
+            SELECT * FROM transactions
+            WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL
+            """,
+            (transaction_id, user_id),
+        ).fetchone()
+        if row is None:
+            raise AppError("transaction.not_found", status.HTTP_404_NOT_FOUND, "流水不存在或未删除")
+
+        if row["type"] in ("transfer", "transfer_in"):
+            primary = (
+                row
+                if row["type"] == "transfer"
+                else conn.execute(
+                    """
+                SELECT * FROM transactions
+                WHERE user_id = ? AND type = 'transfer' AND account_id = ? AND to_account_id = ?
+                  AND deleted_at IS NOT NULL AND id <> ?
+                ORDER BY deleted_at DESC LIMIT 1
+                """,
+                    (user_id, row["to_account_id"], row["account_id"], row["id"]),
+                ).fetchone()
+            )
+            if primary is None:
+                raise AppError(
+                    "transaction.transfer_pair_missing_restore",
+                    status.HTTP_409_CONFLICT,
+                    "转账配对记录缺失，无法恢复",
+                )
+            conn.execute(
+                """
+                UPDATE transactions SET deleted_at = NULL, updated_at = ?
+                WHERE user_id = ? AND (
+                    id = ? OR (type = 'transfer_in' AND account_id = ? AND to_account_id = ?)
+                ) AND deleted_at IS NOT NULL
+                """,
+                (
+                    timestamp,
+                    user_id,
+                    primary["id"],
+                    primary["to_account_id"],
+                    primary["account_id"],
+                ),
+            )
+            _change_balance(conn, primary["account_id"], -int(primary["amount"]), timestamp)
+            _change_balance(conn, primary["to_account_id"], int(primary["amount"]), timestamp)
+            restore_id = str(primary["id"])
+        else:
+            conn.execute(
+                """
+                UPDATE transactions SET deleted_at = NULL, updated_at = ?
+                WHERE id = ? AND user_id = ?
+                """,
+                (timestamp, transaction_id, user_id),
+            )
+            if row["account_id"]:
+                delta = -int(row["amount"]) if row["type"] == "expense" else int(row["amount"])
+                _change_balance(conn, row["account_id"], delta, timestamp)
+            restore_id = transaction_id
+
+    restored = _fetch_joined(db, user_id, restore_id)
+    assert restored is not None
+    return restored

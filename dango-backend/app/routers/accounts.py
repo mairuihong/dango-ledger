@@ -5,10 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 
 from ..db import Database, now_iso
 from ..deps import get_current_user, get_db
+from ..errors import AppError
 from ..schemas import AccountCreate, AccountPatch
 
 router = APIRouter(prefix="/accounts", tags=["账户"])
@@ -184,28 +185,27 @@ def update_account(
             (account_id, user_id),
         ).fetchone()
         if row is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="账户不存在",
-            )
+            raise AppError("account.not_found", status.HTTP_404_NOT_FOUND, "账户不存在")
 
         updates: list[str] = []
         params: list[Any] = []
 
         if "name" in fields:
             if fields["name"] is None:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail="账户名称不能为空",
+                raise AppError(
+                    "account.name_required",
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    "账户名称不能为空",
                 )
             updates.append("name = ?")
             params.append(fields["name"])
 
         if "initial_balance" in fields:
             if fields["initial_balance"] is None:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail="初始余额不能为空",
+                raise AppError(
+                    "account.initial_balance_required",
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    "初始余额不能为空",
                 )
             new_initial = int(fields["initial_balance"])
             delta = new_initial - int(row["initial_balance"])
@@ -215,9 +215,8 @@ def update_account(
 
         if "sort" in fields:
             if fields["sort"] is None:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail="排序值不能为空",
+                raise AppError(
+                    "account.sort_required", status.HTTP_422_UNPROCESSABLE_ENTITY, "排序值不能为空"
                 )
             updates.append("sort = ?")
             params.append(int(fields["sort"]))
@@ -258,10 +257,7 @@ def delete_account(
             (account_id, user_id),
         ).fetchone()
         if row is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="账户不存在",
-            )
+            raise AppError("account.not_found", status.HTTP_404_NOT_FOUND, "账户不存在")
 
         active_count = conn.execute(
             """
@@ -274,9 +270,10 @@ def delete_account(
             (user_id, account_id, account_id),
         ).fetchone()["cnt"]
         if int(active_count) > 0:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="该账户还有流水，请先删除相关流水",
+            raise AppError(
+                "account.has_transactions",
+                status.HTTP_409_CONFLICT,
+                "该账户还有流水，请先删除相关流水",
             )
 
         timestamp = now_iso()

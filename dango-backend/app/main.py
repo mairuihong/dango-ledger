@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,23 @@ from fastapi.responses import JSONResponse
 
 from .config import BASE_DIR, Settings
 from .db import Database
-from .routers import accounts, auth, budgets, categories, stats, transactions
+from .errors import AppError, app_error_handler
+from .hardening import REQUEST_ID_HEADER, request_context_middleware
+from .ratelimit import SlidingWindowLimiter
+from .routers import (
+    accounts,
+    auth,
+    budgets,
+    categories,
+    export,
+    imports,
+    privacy,
+    receipts,
+    recurring,
+    stats,
+    tags,
+    transactions,
+)
 from .seed import seed_system_categories
 
 
@@ -39,6 +56,20 @@ def create_app(
     if dev_token_enabled is not None:
         current = replace(current, dev_token_enabled=dev_token_enabled)
 
+    logging.basicConfig(
+        level=getattr(logging, current.log_level, logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    runtime_log = logging.getLogger("dango.startup")
+    is_prod = current.env in {"prod", "production"}
+    if is_prod and current.jwt_secret.endswith("change-me"):
+        # 生产环境沿用默认密钥 = 所有人共享同一签名密钥，等于没有鉴权：拒绝启动而不是给个警告
+        raise RuntimeError(
+            "DANGO_ENV=prod 但 JWT 密钥仍是默认值；请设置 DANGO_JWT_SECRET（建议 32 个字符以上）"
+        )
+    if current.dev_token_enabled and current.env in {"prod", "production"}:
+        runtime_log.warning("生产环境开启了调试 token（DANGO_DEV_TOKEN=1），确认这是有意为之")
+
     database = Database(current.database_path)
     database.initialize()
     seed_system_categories(database)
@@ -50,46 +81,71 @@ def create_app(
             "团子账本（Dango Ledger）在线账本后端："
             "认证、账户、分类、流水、预算与统计。所有金额单位均为「分」。"
         ),
+        # 生产默认不暴露 /docs、/redoc、/openapi.json（DANGO_DOCS=1 可显式打开）
+        docs_url="/docs" if current.docs_enabled else None,
+        redoc_url="/redoc" if current.docs_enabled else None,
+        openapi_url="/openapi.json" if current.docs_enabled else None,
     )
     application.state.settings = current
     application.state.db = database
+    # 认证接口的进程内限流器：每个应用实例独立计数，测试之间不会串
+    application.state.auth_limiter = SlidingWindowLimiter(current.auth_rate_limit_per_minute, 60.0)
 
+    # 请求 ID + 访问日志：日志里每行都带 rid，排查时能和客户端对得上
+    application.middleware("http")(request_context_middleware())
+
+    # CORS 收紧到明确的方法/头：不再用 "*" 放行一切
     application.add_middleware(
         CORSMiddleware,
         allow_origins=list(current.cors_origins),
         allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Accept",
+            "Accept-Language",
+            REQUEST_ID_HEADER,
+        ],
+        expose_headers=[REQUEST_ID_HEADER],
+        max_age=600,
     )
 
     @application.get("/api/health", tags=["系统"], summary="健康检查")
-    def health() -> dict[str, Any]:
+    def health(request: Request) -> dict[str, Any]:
         database.fetchone("SELECT 1")
         return {
             "status": "ok",
             "name": "团子账本",
             "version": current.version,
+            "request_id": getattr(request.state, "request_id", ""),
         }
+
+    application.add_exception_handler(AppError, app_error_handler)
 
     @application.exception_handler(RequestValidationError)
     async def validation_error_handler(
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
-        """把 Pydantic 校验错误统一成 {detail: "..."}，同时保留 errors 明细。"""
+        """把 Pydantic 校验错误统一成 {detail, code, params}，同时保留 errors 明细。"""
 
         errors = exc.errors()
         detail = "请求参数不合法"
+        field = ""
         if errors:
             first = errors[0]
             location = ".".join(
                 str(part) for part in first.get("loc", ()) if part not in ("body", "query", "path")
             )
+            field = location
             message = first.get("msg", "参数不合法")
             detail = f"参数校验失败：{location + ' ' if location else ''}{message}"
         return JSONResponse(
             status_code=422,
             content={
                 "detail": detail,
+                "code": "validation.invalid",
+                "params": {"field": field},
                 "errors": jsonable_encoder(errors),
             },
         )
@@ -100,6 +156,12 @@ def create_app(
     application.include_router(transactions.router, prefix="/api")
     application.include_router(budgets.router, prefix="/api")
     application.include_router(stats.router, prefix="/api")
+    application.include_router(imports.router, prefix="/api")
+    application.include_router(recurring.router, prefix="/api")
+    application.include_router(tags.router, prefix="/api")
+    application.include_router(export.router, prefix="/api")
+    application.include_router(privacy.router, prefix="/api")
+    application.include_router(receipts.router, prefix="/api")
 
     return application
 

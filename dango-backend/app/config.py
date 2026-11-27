@@ -91,6 +91,15 @@ class Settings:
     port: int = 8000
     reload: bool = False
     cors_origins: tuple[str, ...] = ("*",)
+    # 运行环境标记：prod/production 时调试 token 默认关闭、日志更严
+    env: str = "dev"
+    log_level: str = "INFO"
+    request_log: bool = True
+    # 认证类接口（登录/注册/调试 token）每 IP 每分钟允许次数
+    auth_rate_limit_per_minute: int = 20
+    # /docs /redoc /openapi.json：生产默认关闭，避免暴露接口结构
+    docs_enabled: bool = True
+    trust_forwarded_for: bool = False
     app_name: str = "团子账本 · Dango Ledger"
     version: str = "1.0.0"
 
@@ -115,6 +124,9 @@ class Settings:
         if not 1 <= port <= 65535:
             port = 8000
 
+        env_name = (os.getenv("DANGO_ENV") or "dev").strip().lower()
+        is_prod = env_name in {"prod", "production"}
+
         expire_minutes = _env_int("DANGO_TOKEN_EXPIRE_MINUTES", 0)
         if expire_minutes <= 0:
             # 兼容旧配置 DANGO_JWT_HOURS
@@ -125,9 +137,16 @@ class Settings:
             database_path=database_path,
             jwt_secret=jwt_secret,
             token_expire_minutes=expire_minutes,
-            dev_token_enabled=_env_bool("DANGO_DEV_TOKEN", True),
+            # 生产环境默认关闭调试 token：没显式打开就不会有这条后门
+            dev_token_enabled=_env_bool("DANGO_DEV_TOKEN", not is_prod),
+            env=env_name,
+            log_level=(os.getenv("DANGO_LOG_LEVEL") or "INFO").strip().upper() or "INFO",
+            request_log=_env_bool("DANGO_REQUEST_LOG", True),
+            auth_rate_limit_per_minute=max(1, _env_int("DANGO_AUTH_RATE_LIMIT", 20)),
+            trust_forwarded_for=_env_bool("DANGO_TRUST_PROXY", False),
             host=os.getenv("DANGO_HOST", "0.0.0.0").strip() or "0.0.0.0",
             port=port,
             reload=_env_bool("DANGO_RELOAD", False),
             cors_origins=cors_origins,
+            docs_enabled=_env_bool("DANGO_DOCS", not is_prod),
         )

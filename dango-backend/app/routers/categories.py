@@ -5,10 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 
 from ..db import SYSTEM_USER_ID, Database, now_iso
 from ..deps import get_current_user, get_db
+from ..errors import AppError
 from ..schemas import CategoryCreate
 
 router = APIRouter(prefix="/categories", tags=["分类"])
@@ -18,6 +19,8 @@ def category_public(row: Any) -> dict[str, Any]:
     return {
         "id": row["id"],
         "name": row["name"],
+        # 系统分类的稳定翻译键；自定义分类为空串，前端直接用 name
+        "i18n_key": row["i18n_key"],
         "kind": row["kind"],
         "icon": row["icon"],
         "color": row["color"],
@@ -34,7 +37,7 @@ def list_categories(
     user_id = str(user["id"])
     rows = db.fetchall(
         """
-        SELECT id, user_id, name, kind, icon, color, sort
+        SELECT id, user_id, name, i18n_key, kind, icon, color, sort
         FROM categories
         WHERE deleted_at IS NULL
           AND (user_id = ? OR user_id = ?)
@@ -68,9 +71,8 @@ def create_category(
             (user_id, payload.kind, payload.name),
         ).fetchone()
         if existing is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="同类型下已存在同名分类",
+            raise AppError(
+                "category.name_taken", status.HTTP_409_CONFLICT, "同类型下已存在同名分类"
             )
 
         row = conn.execute(
@@ -106,7 +108,7 @@ def create_category(
         )
         created = conn.execute(
             """
-            SELECT id, user_id, name, kind, icon, color, sort
+            SELECT id, user_id, name, i18n_key, kind, icon, color, sort
             FROM categories
             WHERE id = ?
             """,
@@ -135,21 +137,14 @@ def delete_category(
             (category_id,),
         ).fetchone()
         if row is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="分类不存在",
-            )
+            raise AppError("category.not_found", status.HTTP_404_NOT_FOUND, "分类不存在")
         if row["user_id"] == SYSTEM_USER_ID:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="系统分类只读，不能删除",
+            raise AppError(
+                "category.system_readonly", status.HTTP_403_FORBIDDEN, "系统分类只读，不能删除"
             )
         if row["user_id"] != user_id:
             # 不向其他用户暴露该分类是否存在
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="分类不存在",
-            )
+            raise AppError("category.not_found", status.HTTP_404_NOT_FOUND, "分类不存在")
 
         timestamp = now_iso()
         conn.execute(

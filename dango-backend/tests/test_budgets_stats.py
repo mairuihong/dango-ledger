@@ -36,7 +36,7 @@ def test_budget_default_is_zero(client: TestClient) -> None:
     token = register(client)["token"]
     response = client.get("/api/budgets", headers=auth_headers(token))
     assert response.status_code == 200
-    assert response.json() == {"month": month_key(0), "amount": 0}
+    assert response.json() == {"month": month_key(0), "amount": 0, "categories": []}
 
 
 def test_budget_put_and_get(client: TestClient) -> None:
@@ -47,7 +47,12 @@ def test_budget_put_and_get(client: TestClient) -> None:
         json={"month": "2024-04", "amount": 200000},
     )
     assert response.status_code == 200
-    assert response.json() == {"month": "2024-04", "amount": 200000}
+    assert response.json() == {
+        "month": "2024-04",
+        "amount": 200000,
+        "category_id": None,
+        "categories": [],
+    }
 
     fetched = client.get(
         "/api/budgets",
@@ -55,7 +60,7 @@ def test_budget_put_and_get(client: TestClient) -> None:
         params={"month": "2024-04"},
     )
     assert fetched.status_code == 200
-    assert fetched.json() == {"month": "2024-04", "amount": 200000}
+    assert fetched.json() == {"month": "2024-04", "amount": 200000, "categories": []}
 
 
 def test_budget_upsert(client: TestClient) -> None:
@@ -105,7 +110,7 @@ def test_budget_is_isolated(client: TestClient) -> None:
         headers=auth_headers(bob),
         params={"month": "2024-04"},
     )
-    assert bob_budget.json() == {"month": "2024-04", "amount": 0}
+    assert bob_budget.json() == {"month": "2024-04", "amount": 0, "categories": []}
     # 互不覆盖
     client.put(
         "/api/budgets",
@@ -130,6 +135,15 @@ def test_overview_empty_month(client: TestClient) -> None:
         "balance": 0,
         "transaction_count": 0,
         "categories": [],
+        "budget": {
+            "amount": 0,
+            "used": 0,
+            "remaining": 0,
+            "ratio": 0.0,
+            "overspent": False,
+            "configured": False,
+            "category_budgets": [],
+        },
         "daily": [],
     }
 
@@ -177,6 +191,7 @@ def test_overview_income_expense_balance_and_count(client: TestClient) -> None:
         "balance",
         "transaction_count",
         "categories",
+        "budget",
         "daily",
     }
     assert payload["income"] == 50000
@@ -193,12 +208,18 @@ def test_overview_income_expense_balance_and_count(client: TestClient) -> None:
     assert set(categories[0]) == {
         "category_id",
         "name",
+        "i18n_key",
         "icon",
         "color",
         "amount",
         "percent",
         "count",
+        "budget",
+        "budget_ratio",
+        "overspent",
     }
+    # 两个都是自定义分类，没有翻译键，前端直接用用户起的名字
+    assert [item["i18n_key"] for item in categories] == ["", ""]
 
     daily = payload["daily"]
     assert [item["date"] for item in daily] == ["2024-04-05", "2024-04-06"]
@@ -508,3 +529,51 @@ def test_category_breakdown_validation(client: TestClient) -> None:
         params={"month": "2024-04", "kind": "transfer"},
     )
     assert response.status_code == 422
+
+
+def test_category_items_carry_i18n_key(client: TestClient) -> None:
+    """系统分类带稳定 key，无分类归到 uncategorized，自定义分类为空串。"""
+
+    token = register(client)["token"]
+    account = create_account(client, token, initial_balance=100000)
+    system = find_category(client, token, "餐饮", "expense")
+    custom = create_category(client, token, "夜市", "expense")
+
+    create_transaction(
+        client,
+        token,
+        tx_type="expense",
+        amount=6000,
+        account_id=account["id"],
+        category_id=system["id"],
+        occurred_at="2024-05-02",
+    )
+    create_transaction(
+        client,
+        token,
+        tx_type="expense",
+        amount=3000,
+        account_id=account["id"],
+        category_id=custom["id"],
+        occurred_at="2024-05-03",
+    )
+    create_transaction(
+        client,
+        token,
+        tx_type="expense",
+        amount=1000,
+        account_id=account["id"],
+        occurred_at="2024-05-03",
+    )
+
+    response = client.get(
+        "/api/stats/categories",
+        headers=auth_headers(token),
+        params={"month": "2024-05", "kind": "expense"},
+    )
+    assert response.status_code == 200
+    items = response.json()["items"]
+    by_key = {item["name"]: item["i18n_key"] for item in items}
+    assert by_key["餐饮"] == "food"
+    assert by_key["夜市"] == ""
+    assert by_key["未分类"] == "uncategorized"

@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
     id            TEXT PRIMARY KEY,
     username      TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
+    token_version INTEGER NOT NULL DEFAULT 0,
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL,
     deleted_at    TEXT
@@ -48,6 +49,7 @@ CREATE TABLE IF NOT EXISTS categories (
     id         TEXT PRIMARY KEY,
     user_id    TEXT NOT NULL,
     name       TEXT NOT NULL,
+    i18n_key   TEXT NOT NULL DEFAULT '',
     kind       TEXT NOT NULL,
     icon       TEXT NOT NULL DEFAULT '',
     color      TEXT NOT NULL DEFAULT '',
@@ -61,13 +63,17 @@ CREATE TABLE IF NOT EXISTS categories (
 CREATE TABLE IF NOT EXISTS transactions (
     id            TEXT PRIMARY KEY,
     user_id       TEXT NOT NULL,
-    account_id    TEXT NOT NULL,
+    account_id    TEXT,
     to_account_id TEXT,
     category_id   TEXT,
     amount        INTEGER NOT NULL,
     type          TEXT NOT NULL,
     occurred_at   TEXT NOT NULL,
     note          TEXT NOT NULL DEFAULT '',
+    source        TEXT NOT NULL DEFAULT '',
+    fingerprint   TEXT,
+    client_request_id TEXT,
+    receipt_path  TEXT,
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL,
     deleted_at    TEXT,
@@ -78,11 +84,11 @@ CREATE TABLE IF NOT EXISTS transactions (
 );
 
 CREATE TABLE IF NOT EXISTS budgets (
-    user_id    TEXT NOT NULL,
-    month      TEXT NOT NULL,
-    amount     INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY (user_id, month),
+    user_id     TEXT NOT NULL,
+    month       TEXT NOT NULL,
+    category_id TEXT,
+    amount      INTEGER NOT NULL DEFAULT 0,
+    updated_at  TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users (id)
 );
 
@@ -98,9 +104,130 @@ CREATE INDEX IF NOT EXISTS idx_transactions_pair
     ON transactions (user_id, type, account_id, to_account_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_budgets_user
     ON budgets (user_id);
+CREATE TABLE IF NOT EXISTS transaction_tags (
+    user_id        TEXT NOT NULL,
+    transaction_id TEXT NOT NULL,
+    tag            TEXT NOT NULL,
+    created_at     TEXT NOT NULL,
+    PRIMARY KEY (transaction_id, tag)
+);
+
+-- 周期账单规则：只存规则本身，流水在「补齐」时按 month 幂等生成。
+CREATE TABLE IF NOT EXISTS recurring_rules (
+    id             TEXT PRIMARY KEY,
+    user_id        TEXT NOT NULL,
+    name           TEXT NOT NULL DEFAULT '',
+    type           TEXT NOT NULL,
+    amount         INTEGER NOT NULL,
+    account_id     TEXT,
+    to_account_id  TEXT,
+    category_id    TEXT,
+    note           TEXT NOT NULL DEFAULT '',
+    frequency      TEXT NOT NULL DEFAULT 'monthly',
+    day_of_month   INTEGER NOT NULL DEFAULT 1,
+    start_month    TEXT NOT NULL,
+    end_month      TEXT,
+    last_run_month TEXT,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    deleted_at     TEXT,
+    FOREIGN KEY (user_id) REFERENCES users (id)
+);
 """
 
 _MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+# 轻量迁移：(表, 列, 列定义)。建表语句已含新列，这里只补已有库。
+_COLUMN_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
+    # 系统分类的稳定翻译键，前端 t('category.' + i18n_key)；自定义分类为空串。
+    ("categories", "i18n_key", "TEXT NOT NULL DEFAULT ''"),
+    # 导入来源与去重指纹（fingerprint 为 sha256 前 16 位或外部订单号）
+    ("transactions", "source", "TEXT NOT NULL DEFAULT ''"),
+    ("transactions", "fingerprint", "TEXT"),
+    # B1 幂等提交：同一 client_request_id 重放只落一条流水
+    ("transactions", "client_request_id", "TEXT"),
+    # B4 小票图片：保存相对文件名，二进制放在 data/receipts 下
+    ("transactions", "receipt_path", "TEXT"),
+    # B3 令牌代次：改密码 / 登出所有设备后 +1，旧 token 全部失效
+    ("users", "token_version", "INTEGER NOT NULL DEFAULT 0"),
+)
+
+# 记账不绑定账户：SQLite 无法直接去掉 NOT NULL，只能重建表。
+# 旧库的 transactions.account_id 是 NOT NULL，这里复制数据到新表后替换。
+_REBUILD_TRANSACTIONS_SQL = """
+CREATE TABLE transactions_rebuild (
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL,
+    account_id    TEXT,
+    to_account_id TEXT,
+    category_id   TEXT,
+    amount        INTEGER NOT NULL,
+    type          TEXT NOT NULL,
+    occurred_at   TEXT NOT NULL,
+    note          TEXT NOT NULL DEFAULT '',
+    source        TEXT NOT NULL DEFAULT '',
+    fingerprint   TEXT,
+    client_request_id TEXT,
+    receipt_path  TEXT,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    deleted_at    TEXT,
+    FOREIGN KEY (user_id) REFERENCES users (id),
+    FOREIGN KEY (account_id) REFERENCES accounts (id),
+    FOREIGN KEY (to_account_id) REFERENCES accounts (id),
+    FOREIGN KEY (category_id) REFERENCES categories (id)
+);
+INSERT INTO transactions_rebuild (
+    id, user_id, account_id, to_account_id, category_id,
+    amount, type, occurred_at, note, source, fingerprint,
+    client_request_id, receipt_path, created_at, updated_at, deleted_at
+)
+SELECT
+    id, user_id, account_id, to_account_id, category_id,
+    amount, type, occurred_at, note, source, fingerprint,
+    client_request_id, receipt_path, created_at, updated_at, deleted_at
+FROM transactions;
+DROP TABLE transactions;
+ALTER TABLE transactions_rebuild RENAME TO transactions;
+"""
+
+
+_POST_MIGRATE_SQL = """
+-- 预算：month 维度 + 可选分类维度；SQLite 部分唯一索引允许 category_id 为空的行。
+CREATE UNIQUE INDEX IF NOT EXISTS uq_budgets_total
+    ON budgets (user_id, month) WHERE category_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_budgets_category
+    ON budgets (user_id, month, category_id) WHERE category_id IS NOT NULL;
+-- 导入去重：同一条外部账单只入一次；删除后允许重新导入，所以条件带 deleted_at IS NULL。
+CREATE UNIQUE INDEX IF NOT EXISTS uq_transactions_fingerprint
+    ON transactions (user_id, fingerprint)
+    WHERE fingerprint IS NOT NULL AND deleted_at IS NULL;
+-- 幂等提交：同一请求标识只允许一条有效流水（并发时由唯一索引兜底）
+CREATE UNIQUE INDEX IF NOT EXISTS uq_transactions_client_request
+    ON transactions (user_id, client_request_id)
+    WHERE client_request_id IS NOT NULL AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_transactions_user_source
+    ON transactions (user_id, source, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_transaction_tags_user
+    ON transaction_tags (user_id, tag);
+CREATE INDEX IF NOT EXISTS idx_recurring_user
+    ON recurring_rules (user_id, deleted_at, start_month);
+"""
+
+_REBUILD_BUDGETS_SQL = """
+CREATE TABLE budgets_rebuild (
+    user_id     TEXT NOT NULL,
+    month       TEXT NOT NULL,
+    category_id TEXT,
+    amount      INTEGER NOT NULL DEFAULT 0,
+    updated_at  TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users (id)
+);
+INSERT INTO budgets_rebuild (user_id, month, category_id, amount, updated_at)
+SELECT user_id, month, NULL, amount, updated_at FROM budgets;
+DROP TABLE budgets;
+ALTER TABLE budgets_rebuild RENAME TO budgets;
+"""
 
 
 def now_iso() -> str:
@@ -170,15 +297,47 @@ class Database:
         return conn
 
     def initialize(self) -> None:
-        """建表 + 开启 WAL。可重复执行。"""
+        """建表 + 轻量迁移 + 开启 WAL。可重复执行。"""
 
         conn = self.connect()
         try:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(SCHEMA_SQL)
+            rebuilt = self._migrate(conn)
+            if rebuilt:
+                # 重建表会连带删除索引，重跑幂等建表语句补回索引。
+                conn.executescript(SCHEMA_SQL)
+            conn.executescript(_POST_MIGRATE_SQL)
             conn.commit()
         finally:
             conn.close()
+
+    def _migrate(self, conn: sqlite3.Connection) -> bool:
+        """按需补列、按需重建表；返回是否重建了 transactions。"""
+
+        for table, column, definition in _COLUMN_MIGRATIONS:
+            existing = {
+                row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+            }
+            if column not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+        # 记账允许不绑定账户：旧库 account_id 仍是 NOT NULL 时重建表。
+        # 预算支持按分类：旧表主键是 (user_id, month)，加维度只能整表重建。
+        budget_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(budgets)").fetchall()
+        }
+        if "category_id" not in budget_columns:
+            conn.executescript(_REBUILD_BUDGETS_SQL)
+
+        columns = {
+            row["name"]: row for row in conn.execute("PRAGMA table_info(transactions)").fetchall()
+        }
+        account_column = columns.get("account_id")
+        if account_column is not None and account_column["notnull"]:
+            conn.executescript(_REBUILD_TRANSACTIONS_SQL)
+            return True
+        return False
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
