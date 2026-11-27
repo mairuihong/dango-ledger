@@ -1,0 +1,30 @@
+# systemd 单元：把后端跑成常驻服务（Linux 主机 / 云服务器）
+#   sudo cp deploy/dango-ledger.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now dango-ledger
+# 路径按实际部署目录调整；密钥写在 /etc/dango-ledger.env（权限 600）。
+[Unit]
+Description=团子账本 · Dango Ledger API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dango
+Group=dango
+WorkingDirectory=/opt/dango-ledger/dango-backend
+Environment="DANGO_ENV=prod"
+EnvironmentFile=-/etc/dango-ledger.env
+ExecStart=/opt/dango-ledger/.venv/bin/python run.py
+Restart=always
+RestartSec=5
+
+# 进程加固：不给提权、不写系统目录、只允许写数据目录
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/dango-ledger/dango-backend/data
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

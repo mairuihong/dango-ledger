@@ -9,6 +9,7 @@ dango-ledger/
 ├── dango-backend/       Python + FastAPI + SQLite（CRUD / 统计 / 预算）
 ├── dango-frontend/      uni-app x 蒸汽模式（HBuilderX 项目根目录）
 ├── design/icon/         三彩团子图标（SVG + 多尺寸 PNG）
+├── deploy/              部署样例（Docker Compose / systemd / Caddy）
 ├── scripts/check.ps1    后端格式/lint/测试 + 可选前端静态检查
 ├── CONTRIBUTING.md      代码规范 / 提交规范
 └── README.md
@@ -70,6 +71,8 @@ python -m pytest tests -v
 用 [HBuilderX](https://www.dcloud.io/hbuilderx.html) 打开 `dango-frontend/`（uni-app x 蒸汽模式），运行到 H5 / 微信小程序 / Android。
 
 > HBuilderX 提供 CLI：先启动 HBuilderX，再 `cli.exe launch web --project <项目目录> --compile true`；也可在「运行 / 发行」菜单中手动编译。微信小程序需另外安装微信开发者工具。
+>
+> 正式发行（生成 `unpackage/dist/build/` 产物）需要登录 DCloud 账号：`cd dango-ledger` 后跑 `.` + `scripts\publish.cmd`，三端一起发；只发一端用 `-Platforms web`。发行后 `node scripts\patch-dist.mjs --stamp` 建立漂移基线。
 
 ```bash
 cd dango-frontend
@@ -100,6 +103,9 @@ npm install
 | `DANGO_LOG_LEVEL` | `INFO` | `DEBUG` / `INFO` / `WARNING` |
 | `DANGO_CORS_ORIGINS` | `*` | 逗号分隔；方法/头已收紧到明确白名单 |
 | `DANGO_TRUST_PROXY` | `0` | 前面确有可信反代时才开，否则 XFF 可被伪造绕过限速 |
+| `DANGO_DOCS` | 跟随 `DANGO_ENV` | `0` 关闭 `/docs`、`/openapi.json`（生产默认关闭） |
+| `DANGO_RECURRING_SCHEDULER` | `1` | 后台按小时自动补齐周期账单，`0` 关闭 |
+| `DANGO_RECURRING_INTERVAL` | `21600` | 补齐间隔（秒），最小 60 |
 
 备份（服务不用停，备份后自动 `PRAGMA integrity_check`）：
 
@@ -110,7 +116,22 @@ cd dango-backend
 
 小票图片存放在 `dango-backend/data/receipts/<user_id>/`（单张 ≤ 4MB，只接受 JPEG / PNG / WebP，只有本人可读），和数据库一起备份即可。
 
+清理过期墓碑数据（默认只统计，加 `--apply` 才真删）：
+
+```powershell
+cd dango-backend
+.venv\Scripts\python.exe scripts\purge_deleted.py --keep-days 30           # 预览
+.venv\Scripts\python.exe scripts\purge_deleted.py --keep-days 30 --apply   # 真删
+```
+
+库结构由 `app/db.py` 里的 `MIGRATIONS` 管理，启动自动迁移，版本记在 `schema_migrations` 表。
+
 排障：客户端报错时先在日志里搜响应头带回的 `X-Request-Id`，一行日志即可定位方法、路径、状态与耗时。
+
+## 部署
+
+Docker Compose（api + nginx）、systemd 常驻服务、Caddy 自动 HTTPS 三套样例都在 [deploy/](deploy/README.md)，
+含生产环境变量清单、备份/清理命令、微信小程序上线（https + 备案域名）注意事项与排障表。
 
 ## 文档
 
@@ -118,6 +139,7 @@ cd dango-backend
 - [docs/dock-spec.md](docs/dock-spec.md) 底栏尺寸/材质/适配规范
 - [docs/i18n-plan.md](docs/i18n-plan.md) 多语言方案与分步实施
 - [docs/qa-p0-p1.md](docs/qa-p0-p1.md) P0/P1 整改与几何回归数据
+- [deploy/README.md](deploy/README.md) 部署与运维手册
 
 ## 开发规范
 

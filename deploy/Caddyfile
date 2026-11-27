@@ -1,0 +1,15 @@
+# Caddy：静态站 + /api 反代，证书自动申请，省掉 certbot
+#   caddy run --config deploy/Caddyfile
+# 换成本机端口预览：:8080 { ... }；换成线上域名：dango.example.com { ... }
+:8080 {
+    root * /srv/dango/web
+    encode gzip
+
+    @api path /api/*
+    handle @api {
+        reverse_proxy 127.0.0.1:8000
+    }
+
+    try_files {path} /index.html
+    file_server
+}

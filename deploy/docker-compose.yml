@@ -1,0 +1,40 @@
+# 一条命令起后端 + H5 静态站：
+#   cd deploy && docker compose up -d --build
+# 前端产物需要先用 HBuilderX 发行到 dango-frontend/unpackage/dist/build/web。
+name: dango-ledger
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: dango-ledger-api:latest
+    restart: unless-stopped
+    environment:
+      DANGO_ENV: prod
+      # 生产环境必须显式给一个 32 位以上的随机串，否则启动直接报错退出
+      DANGO_JWT_SECRET: ${DANGO_JWT_SECRET:?先设置 DANGO_JWT_SECRET（例如 openssl rand -hex 32）}
+      DANGO_DATABASE: /data/dango.db
+      # 同源反代时浏览器带的 Origin 是站点域名，按需改这里
+      DANGO_CORS_ORIGINS: ${DANGO_CORS_ORIGINS:-http://localhost:8080}
+      DANGO_DOCS: "0"
+      DANGO_TRUST_PROXY: "1"
+    volumes:
+      - dango-data:/data
+    ports:
+      # 只绑本机：对外统一走 web 容器的反向代理
+      - "127.0.0.1:8000:8000"
+
+  web:
+    image: nginx:alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../dango-frontend/unpackage/dist/build/web:/usr/share/nginx/html:ro
+    ports:
+      - "8080:80"
+
+volumes:
+  dango-data:

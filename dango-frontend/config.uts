@@ -1,10 +1,39 @@
-// 接口根地址。
-// H5：自动跟随浏览器当前访问的主机名，同一 WiFi 下用 192.168.x.x 打开也能直连后端。
-// 小程序 / App：浏览器里没有 location，必须手填电脑的局域网 IP，例如 http://192.168.0.6:8000
+// 接口根地址：整份前端只有这里需要按环境改。
+//
+// 默认规则
+//   H5：跟随浏览器当前主机名访问后端 8000 端口；如果页面本身已经跑在 80/443
+//       上由 nginx / Caddy 反代（同源部署），直接走相对路径 /api，交给反代。
+//   小程序 / App / 微信开发者工具：手机与电脑同一 WiFi，手填电脑局域网 IP（改 LAN_HOST）。
+//
+// 临时切后端：H5 在地址后面加 ?api=http://10.0.0.5:8000
+
+const API_PORT = '8000'
+
+// 真机 / 模拟器 / 微信开发者工具：电脑的局域网 IP（用 ipconfig 查 WLAN 的 IPv4）
+const LAN_HOST = '192.168.0.6'
+
 // #ifdef H5
-export const API_BASE = 'http://' + location.hostname + ':8000'
+let override = ''
+const query = location.search
+if (query.length > 1) {
+  const parts = query.substring(1).split('&')
+  for (let i = 0; i < parts.length; i++) {
+    const item = parts[i]
+    if (item.startsWith('api=')) {
+      const decoded = decodeURIComponent(item.substring(4))
+      if (decoded != null) {
+        override = decoded
+      }
+    }
+  }
+}
+const port = location.port
+// 空端口 / 80 / 443 都算同源部署，接口走相对路径
+const sameOrigin = port.length === 0 || port === '80' || port === '443'
+const fallback = sameOrigin ? '' : 'http://' + location.hostname + ':' + API_PORT
+export const API_BASE = override.length > 0 ? override : fallback
 // #endif
+
 // #ifndef H5
-// 真机 / 模拟器 / 微信开发者工具：改成电脑的局域网 IP（手机与电脑同一 WiFi）。
-export const API_BASE = 'http://192.168.0.6:8000'
+export const API_BASE = 'http://' + LAN_HOST + ':' + API_PORT
 // #endif
