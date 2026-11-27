@@ -9,8 +9,10 @@ from fastapi.testclient import TestClient
 
 from app.backup import backup_database
 from app.config import Settings
+from app.db import MIGRATIONS
 from app.main import create_app
 from app.ratelimit import SlidingWindowLimiter
+from app.recurring_service import apply_for_all_users
 
 
 def test_health_returns_request_id(client):
@@ -159,3 +161,62 @@ def test_dev_keeps_api_docs(tmp_path: Path):
     with TestClient(app) as client:
         assert client.get("/openapi.json").status_code == 200
         assert "openapi" in client.get("/openapi.json").json()
+
+
+def test_schema_version_table_records_migrations(db):
+    """建库后 schema_migrations 应记录全部迁移编号，便于排查线上库走到哪一步。"""
+
+    expected_max = max(version for version, _ in MIGRATIONS)
+    assert db.schema_version() == expected_max
+    rows = db.fetchall("SELECT version, name FROM schema_migrations ORDER BY version")
+    recorded = [(int(row["version"]), str(row["name"])) for row in rows]
+    assert recorded == list(MIGRATIONS)
+
+
+def test_schema_version_starts_at_zero_without_table(tmp_path: Path):
+    """从未初始化的库查版本号时返回 0，而不是抛异常。"""
+
+    from app.db import Database
+
+    fresh = Database(tmp_path / "empty.db")
+    assert fresh.schema_version() == 0
+
+
+def test_recurring_backfill_covers_all_users(db, client: TestClient):
+    """后台调度走的 apply_for_all_users 应该真的补出流水并更新账户余额。"""
+
+    register = client.post(
+        "/api/auth/register", json={"username": "loop_user", "password": "secret123"}
+    )
+    assert register.status_code == 200
+    token = register.json()["token"]
+    headers = {"Authorization": "Bearer " + token}
+
+    account = client.post(
+        "/api/accounts",
+        json={"name": "工资卡", "type": "bank", "initial_balance": 0},
+        headers=headers,
+    )
+    assert account.status_code == 200
+    account_id = account.json()["id"]
+
+    rule = client.post(
+        "/api/recurring",
+        json={
+            "name": "房租",
+            "type": "expense",
+            "amount": 200000,
+            "account_id": account_id,
+            "frequency": "monthly",
+            "day_of_month": 1,
+            "start_month": "2026-01",
+        },
+        headers=headers,
+    )
+    assert rule.status_code == 200
+
+    results = apply_for_all_users(db, "2026-03")
+    created = sum(item["created"] for _, item in results)
+    assert created == 3
+    balance = db.scalar("SELECT balance FROM accounts WHERE id = ?", (account_id,))
+    assert balance == -600000

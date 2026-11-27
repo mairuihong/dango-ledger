@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,7 @@ from .db import Database
 from .errors import AppError, app_error_handler
 from .hardening import REQUEST_ID_HEADER, request_context_middleware
 from .ratelimit import SlidingWindowLimiter
+from .recurring_service import apply_for_all_users
 from .routers import (
     accounts,
     auth,
@@ -42,11 +45,35 @@ def _resolve_path(path: str | Path) -> Path:
     return resolved
 
 
+async def _recurring_loop(application: FastAPI, interval: int) -> None:
+    """周期账单后台补齐：启动后先等一会儿，之后每 interval 秒跑一遍。
+
+    没人打开前端时也能自动记账；失败只记日志，不拖垮进程。
+    """
+
+    logger = logging.getLogger("dango.recurring")
+    await asyncio.sleep(min(30, interval))
+    while True:
+        try:
+            database: Database = application.state.db
+            # 同步 sqlite 操作放线程池，避免阻塞事件循环
+            results = await asyncio.to_thread(apply_for_all_users, database)
+            created = sum(item["created"] for _, item in results)
+            if created:
+                logger.info("周期账单自动补齐：%s 位用户，共 %s 笔", len(results), created)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - 后台任务不允许因为单次失败退出
+            logger.exception("周期账单自动补齐失败")
+        await asyncio.sleep(interval)
+
+
 def create_app(
     settings: Settings | None = None,
     *,
     database_path: str | Path | None = None,
     dev_token_enabled: bool | None = None,
+    recurring_scheduler: bool | None = None,
 ) -> FastAPI:
     """创建应用；测试可传入独立的临时 SQLite 路径。"""
 
@@ -55,6 +82,8 @@ def create_app(
         current = replace(current, database_path=_resolve_path(database_path))
     if dev_token_enabled is not None:
         current = replace(current, dev_token_enabled=dev_token_enabled)
+    if recurring_scheduler is not None:
+        current = replace(current, recurring_scheduler=recurring_scheduler)
 
     logging.basicConfig(
         level=getattr(logging, current.log_level, logging.INFO),
@@ -74,7 +103,23 @@ def create_app(
     database.initialize()
     seed_system_categories(database)
 
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        task: asyncio.Task[None] | None = None
+        if current.recurring_scheduler:
+            task = asyncio.create_task(
+                _recurring_loop(application, current.recurring_interval_seconds)
+            )
+        try:
+            yield
+        finally:
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
     application = FastAPI(
+        lifespan=lifespan,
         title=current.app_name,
         version=current.version,
         description=(

@@ -100,6 +100,9 @@ class Settings:
     # /docs /redoc /openapi.json：生产默认关闭，避免暴露接口结构
     docs_enabled: bool = True
     trust_forwarded_for: bool = False
+    # 周期账单后台调度：没人打开前端时也按小时级周期自动补记（测试里关掉）
+    recurring_scheduler: bool = True
+    recurring_interval_seconds: int = 6 * 60 * 60
     app_name: str = "团子账本 · Dango Ledger"
     version: str = "1.0.0"
 
@@ -149,4 +152,6 @@ class Settings:
             reload=_env_bool("DANGO_RELOAD", False),
             cors_origins=cors_origins,
             docs_enabled=_env_bool("DANGO_DOCS", not is_prod),
+            recurring_scheduler=_env_bool("DANGO_RECURRING_SCHEDULER", True),
+            recurring_interval_seconds=max(60, _env_int("DANGO_RECURRING_INTERVAL", 6 * 60 * 60)),
         )

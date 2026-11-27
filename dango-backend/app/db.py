@@ -135,6 +135,30 @@ CREATE TABLE IF NOT EXISTS recurring_rules (
 );
 """
 
+# schema 版本表：迁移本身仍是「探测 + 幂等」风格（每条自己判断要不要动手），
+# 这张表只负责记录「已经走到哪一步」，排查线上库和写升级脚本时有个确定答案。
+_SCHEMA_VERSION_SQL = """
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version    INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    applied_at TEXT NOT NULL
+);
+"""
+
+# 迁移编号与说明。新增迁移往后追加，历史编号不要改。
+MIGRATIONS: tuple[tuple[int, str], ...] = (
+    (1, "categories.i18n_key"),
+    (2, "transactions.source"),
+    (3, "transactions.fingerprint"),
+    (4, "transactions.client_request_id"),
+    (5, "transactions.receipt_path"),
+    (6, "users.token_version"),
+    (7, "budgets.add_category_dimension"),
+    (8, "transactions.account_id_nullable"),
+    (9, "transaction_tags"),
+    (10, "recurring_rules"),
+)
+
 _MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 # 轻量迁移：(表, 列, 列定义)。建表语句已含新列，这里只补已有库。
@@ -303,11 +327,13 @@ class Database:
         try:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(SCHEMA_SQL)
+            conn.executescript(_SCHEMA_VERSION_SQL)
             rebuilt = self._migrate(conn)
             if rebuilt:
                 # 重建表会连带删除索引，重跑幂等建表语句补回索引。
                 conn.executescript(SCHEMA_SQL)
             conn.executescript(_POST_MIGRATE_SQL)
+            self._record_migrations(conn)
             conn.commit()
         finally:
             conn.close()
@@ -338,6 +364,25 @@ class Database:
             conn.executescript(_REBUILD_TRANSACTIONS_SQL)
             return True
         return False
+
+    def _record_migrations(self, conn: sqlite3.Connection) -> None:
+        """把已执行的迁移登记进版本表；已记录的不覆盖（保留首次执行时间）。"""
+
+        stamp = now_iso()
+        for version, name in MIGRATIONS:
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+                (version, name, stamp),
+            )
+
+    def schema_version(self) -> int:
+        """当前 schema 版本（版本表里最大的编号）；空库或没有版本表时返回 0。"""
+
+        try:
+            value = self.scalar("SELECT MAX(version) FROM schema_migrations")
+        except sqlite3.OperationalError:
+            return 0
+        return int(value or 0)
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:

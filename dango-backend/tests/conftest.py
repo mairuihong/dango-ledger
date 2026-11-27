@@ -17,7 +17,12 @@ from app.main import create_app  # noqa: E402
 
 @pytest.fixture()
 def app(tmp_path: Path):
-    return create_app(database_path=tmp_path / "dango-test.db", dev_token_enabled=True)
+    # recurring_scheduler=False：测试里不需要后台补齐任务，避免留下悬挂协程
+    return create_app(
+        database_path=tmp_path / "dango-test.db",
+        dev_token_enabled=True,
+        recurring_scheduler=False,
+    )
 
 
 @pytest.fixture()
