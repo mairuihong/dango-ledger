@@ -119,6 +119,7 @@ def create_transaction(
     category_id: str | None = None,
     occurred_at: str | None = None,
     note: str = "",
+    tags: list[str] | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "type": tx_type,
@@ -128,6 +129,8 @@ def create_transaction(
         "category_id": category_id,
         "note": note,
     }
+    if tags is not None:
+        payload["tags"] = tags
     if occurred_at is not None:
         payload["occurred_at"] = occurred_at
     response = client.post(

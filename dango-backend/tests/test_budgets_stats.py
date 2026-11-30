@@ -36,7 +36,14 @@ def test_budget_default_is_zero(client: TestClient) -> None:
     token = register(client)["token"]
     response = client.get("/api/budgets", headers=auth_headers(token))
     assert response.status_code == 200
-    assert response.json() == {"month": month_key(0), "amount": 0, "categories": []}
+    body = response.json()
+    assert body["month"] == month_key(0)
+    assert body["amount"] == 0
+    assert body["rollover"] is False
+    assert body["carry_in"] == 0
+    assert body["spent"] == 0
+    assert body["available"] == 0
+    assert body["categories"] == []
 
 
 def test_budget_put_and_get(client: TestClient) -> None:
@@ -47,12 +54,14 @@ def test_budget_put_and_get(client: TestClient) -> None:
         json={"month": "2024-04", "amount": 200000},
     )
     assert response.status_code == 200
-    assert response.json() == {
-        "month": "2024-04",
-        "amount": 200000,
-        "category_id": None,
-        "categories": [],
-    }
+    body = response.json()
+    assert body["month"] == "2024-04"
+    assert body["amount"] == 200000
+    assert body["category_id"] is None
+    assert body["rollover"] is False
+    assert body["carry_in"] == 0
+    assert body["available"] == 200000
+    assert body["categories"] == []
 
     fetched = client.get(
         "/api/budgets",
@@ -60,7 +69,11 @@ def test_budget_put_and_get(client: TestClient) -> None:
         params={"month": "2024-04"},
     )
     assert fetched.status_code == 200
-    assert fetched.json() == {"month": "2024-04", "amount": 200000, "categories": []}
+    fetched_body = fetched.json()
+    assert fetched_body["month"] == "2024-04"
+    assert fetched_body["amount"] == 200000
+    assert fetched_body["carry_in"] == 0
+    assert fetched_body["categories"] == []
 
 
 def test_budget_upsert(client: TestClient) -> None:
@@ -110,7 +123,11 @@ def test_budget_is_isolated(client: TestClient) -> None:
         headers=auth_headers(bob),
         params={"month": "2024-04"},
     )
-    assert bob_budget.json() == {"month": "2024-04", "amount": 0, "categories": []}
+    bob_body = bob_budget.json()
+    assert bob_body["month"] == "2024-04"
+    assert bob_body["amount"] == 0
+    assert bob_body["carry_in"] == 0
+    assert bob_body["categories"] == []
     # 互不覆盖
     client.put(
         "/api/budgets",
@@ -138,9 +155,13 @@ def test_overview_empty_month(client: TestClient) -> None:
         "budget": {
             "amount": 0,
             "used": 0,
+            "rollover": False,
+            "carry_in": 0,
+            "available": 0,
             "remaining": 0,
             "ratio": 0.0,
             "overspent": False,
+            "alert": "none",
             "configured": False,
             "category_budgets": [],
         },
