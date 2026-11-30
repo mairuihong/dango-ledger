@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, status
 
 from ..db import Database, current_month, now_iso
-from ..deps import get_current_user, get_db
+from ..deps import get_current_user, get_db, get_ledger_id
 from ..errors import AppError
 from ..recurring_service import apply_for_user
 from ..schemas import RecurringApplyRequest, RecurringCreate, RecurringPatch
@@ -66,7 +66,7 @@ def _fetch_rule(db: Database, user_id: str, rule_id: str) -> dict[str, Any]:
         f"""
         SELECT {_RULE_COLUMNS}
         {_RULE_FROM}
-        WHERE r.id = ? AND r.user_id = ? AND r.deleted_at IS NULL
+        WHERE r.id = ? AND r.ledger_id = ? AND r.deleted_at IS NULL
         """,
         (rule_id, user_id),
     )
@@ -80,7 +80,7 @@ def _validate_refs(
 ) -> None:
     if account_id:
         row = conn.execute(
-            "SELECT id FROM accounts WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+            "SELECT id FROM accounts WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL",
             (account_id, user_id),
         ).fetchone()
         if row is None:
@@ -89,7 +89,7 @@ def _validate_refs(
         row = conn.execute(
             """
             SELECT id FROM categories
-            WHERE id = ? AND deleted_at IS NULL AND (user_id = ? OR user_id = '__system__')
+            WHERE id = ? AND deleted_at IS NULL AND (ledger_id = ? OR user_id = '__system__')
             """,
             (category_id, user_id),
         ).fetchone()
@@ -100,14 +100,15 @@ def _validate_refs(
 @router.get("", summary="周期规则列表")
 def list_rules(
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     rows = db.fetchall(
         f"""
         SELECT {_RULE_COLUMNS}
         {_RULE_FROM}
-        WHERE r.user_id = ? AND r.deleted_at IS NULL
+        WHERE r.ledger_id = ? AND r.deleted_at IS NULL
         ORDER BY r.start_month DESC, r.created_at DESC
         """,
         (user_id,),
@@ -119,9 +120,11 @@ def list_rules(
 def create_rule(
     payload: RecurringCreate,
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
+    actor_id = str(user["id"])
     if payload.end_month and payload.end_month < payload.start_month:
         raise AppError(
             "recurring.end_month_invalid",
@@ -135,13 +138,14 @@ def create_rule(
         conn.execute(
             """
             INSERT INTO recurring_rules (
-                id, user_id, name, type, amount, account_id, to_account_id,
+                id, user_id, ledger_id, name, type, amount, account_id, to_account_id,
                 category_id, note, frequency, day_of_month, start_month, end_month,
                 last_run_month, created_at, updated_at, deleted_at
-            ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL)
             """,
             (
                 rule_id,
+                actor_id,
                 user_id,
                 payload.name,
                 payload.type,
@@ -165,16 +169,17 @@ def update_rule(
     rule_id: str,
     payload: RecurringPatch,
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     fields = payload.model_dump(exclude_unset=True)
     timestamp = now_iso()
     with db.transaction() as conn:
         row = conn.execute(
             """
             SELECT * FROM recurring_rules
-            WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+            WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL
             """,
             (rule_id, user_id),
         ).fetchone()
@@ -209,7 +214,7 @@ def update_rule(
         params.append(timestamp)
         params.extend([rule_id, user_id])
         conn.execute(
-            f"UPDATE recurring_rules SET {', '.join(assignments)} WHERE id = ? AND user_id = ?",
+            f"UPDATE recurring_rules SET {', '.join(assignments)} WHERE id = ? AND ledger_id = ?",
             params,
         )
     return _fetch_rule(db, user_id, rule_id)
@@ -219,16 +224,17 @@ def update_rule(
 def delete_rule(
     rule_id: str,
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     timestamp = now_iso()
     with db.transaction() as conn:
         cursor = conn.execute(
             """
             UPDATE recurring_rules
             SET deleted_at = ?, updated_at = ?
-            WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+            WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL
             """,
             (timestamp, timestamp, rule_id, user_id),
         )
@@ -241,9 +247,10 @@ def delete_rule(
 def apply_rules(
     payload: RecurringApplyRequest | None = None,
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     target = (payload.until_month if payload else None) or current_month()
     with db.transaction() as conn:
         return apply_for_user(conn, user_id, target)

@@ -28,12 +28,12 @@ def days_in_month(month: str) -> int:
 
 def apply_for_user(
     conn: sqlite3.Connection,
-    user_id: str,
+    ledger_id: str,
     target_month: str,
     *,
     timestamp: str | None = None,
 ) -> dict[str, Any]:
-    """把某个用户的周期规则补齐到 target_month；调用方负责事务。"""
+    """把某个账本的周期规则补齐到 target_month；调用方负责事务。"""
 
     stamp = timestamp or now_iso()
     created = 0
@@ -43,9 +43,9 @@ def apply_for_user(
     rules = conn.execute(
         """
         SELECT * FROM recurring_rules
-        WHERE user_id = ? AND deleted_at IS NULL
+        WHERE ledger_id = ? AND deleted_at IS NULL
         """,
-        (user_id,),
+        (ledger_id,),
     ).fetchall()
 
     for rule in rules:
@@ -83,14 +83,15 @@ def apply_for_user(
             cursor = conn.execute(
                 """
                 INSERT OR IGNORE INTO transactions (
-                    id, user_id, account_id, to_account_id, category_id,
+                    id, user_id, ledger_id, account_id, to_account_id, category_id,
                     amount, type, occurred_at, note, source, fingerprint,
                     created_at, updated_at, deleted_at
-                ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 'recurring', ?, ?, ?, NULL)
+                ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 'recurring', ?, ?, ?, NULL)
                 """,
                 (
                     transaction_id,
-                    user_id,
+                    rule["user_id"] or ledger_id,
+                    ledger_id,
                     rule["account_id"],
                     rule["category_id"],
                     int(rule["amount"]),
@@ -121,9 +122,9 @@ def apply_for_user(
             """
             UPDATE recurring_rules
             SET last_run_month = ?, updated_at = ?
-            WHERE id = ? AND user_id = ?
+            WHERE id = ? AND ledger_id = ?
             """,
-            (months[-1], stamp, rule["id"], user_id),
+            (months[-1], stamp, rule["id"], ledger_id),
         )
 
     return {
@@ -137,13 +138,13 @@ def apply_for_user(
 def apply_for_all_users(
     db: Database, target_month: str | None = None
 ) -> list[tuple[str, dict[str, Any]]]:
-    """后台调度用：给所有未注销用户补齐到 target_month，返回 [(user_id, 结果)]。"""
+    """后台调度用：给所有未删除账本补齐到 target_month，返回 [(ledger_id, 结果)]。"""
 
     target = target_month or current_month()
-    rows = db.fetchall("SELECT id FROM users WHERE deleted_at IS NULL")
+    rows = db.fetchall("SELECT id FROM ledgers WHERE deleted_at IS NULL")
     results: list[tuple[str, dict[str, Any]]] = []
     for row in rows:
-        user_id = str(row["id"])
+        ledger_id = str(row["id"])
         with db.transaction() as conn:
-            results.append((user_id, apply_for_user(conn, user_id, target)))
+            results.append((ledger_id, apply_for_user(conn, ledger_id, target)))
     return results

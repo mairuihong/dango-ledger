@@ -6,7 +6,7 @@ import re
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
@@ -79,6 +79,12 @@ class AccountCreate(BaseModel):
     name: str = Field(min_length=1, max_length=32)
     type: str = Field(default="cash", min_length=1, max_length=20)
     initial_balance: int = Field(default=0, ge=-(10**12), le=10**12)
+    # 信用卡账户：额度、账单日、还款日；普通账户保持 0。
+    credit_limit: int = Field(default=0, ge=0, le=MAX_AMOUNT)
+    bill_day: int = Field(default=0, ge=0, le=31)
+    due_day: int = Field(default=0, ge=0, le=31)
+    # 多币种：账户余额与初始余额都按该币种的最小单位（分）存。
+    currency: str = Field(default="CNY", min_length=3, max_length=3, pattern="^[A-Z]{3}$")
 
     @field_validator("name")
     @classmethod
@@ -95,6 +101,10 @@ class AccountPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=32)
     initial_balance: int | None = Field(default=None, ge=-(10**12), le=10**12)
     sort: int | None = Field(default=None, ge=-(10**6), le=10**6)
+    credit_limit: int | None = Field(default=None, ge=0, le=MAX_AMOUNT)
+    bill_day: int | None = Field(default=None, ge=0, le=31)
+    due_day: int | None = Field(default=None, ge=0, le=31)
+    currency: str | None = Field(default=None, min_length=3, max_length=3, pattern="^[A-Z]{3}$")
 
     @field_validator("name")
     @classmethod
@@ -109,6 +119,16 @@ class CategoryCreate(BaseModel):
     kind: Literal["expense", "income"]
     icon: str = Field(default="🍡", max_length=16)
     color: str = Field(default="#FF8A65", max_length=32)
+    # 二级分类：指向同 kind 的父分类；为空表示一级分类
+    parent_id: str | None = Field(default=None, max_length=64)
+
+    @field_validator("parent_id", mode="before")
+    @classmethod
+    def _blank_parent_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
 
     @field_validator("name")
     @classmethod
@@ -130,6 +150,18 @@ class TransactionCreate(BaseModel):
     client_request_id: str | None = Field(
         default=None, max_length=64, pattern="^[A-Za-z0-9_-]{8,64}$"
     )
+    # 多币种：外币记账时 amount 仍是折算后的人民币分，另外记下原币金额与汇率。
+    currency: str = Field(default="CNY", min_length=3, max_length=3, pattern="^[A-Z]{3}$")
+    original_amount: int | None = Field(default=None, gt=0, le=MAX_AMOUNT)
+    rate: float | None = Field(default=None, gt=0, le=10**6)
+
+    @model_validator(mode="after")
+    def _require_fx_detail(self) -> TransactionCreate:
+        """外币必须带上原币金额与汇率，否则折算结果无从校验。"""
+
+        if self.currency != "CNY" and (self.original_amount is None or self.rate is None):
+            raise ValueError("外币记账需要同时给出原币金额与汇率")
+        return self
 
     @field_validator("tags")
     @classmethod
@@ -315,6 +347,8 @@ class BudgetSet(BaseModel):
     amount: int = Field(ge=0, le=MAX_AMOUNT)
     # 为空表示整月总预算；给出 category_id 时是分类预算。
     category_id: str | None = Field(default=None, max_length=64)
+    # 结转：上月没花完的额度滚到本月（只对总预算生效）。
+    rollover: bool = False
 
     @field_validator("category_id", mode="before")
     @classmethod
@@ -322,3 +356,239 @@ class BudgetSet(BaseModel):
         if isinstance(value, str):
             return value.strip() or None
         return value
+
+
+class TemplateCreate(BaseModel):
+    """记账模板：保存一套记账参数，记账页点一下就填好表单。"""
+
+    name: str = Field(min_length=1, max_length=32)
+    type: Literal["expense", "income", "transfer"] = "expense"
+    amount: int = Field(default=0, ge=0, le=MAX_AMOUNT)
+    account_id: str | None = Field(default=None, max_length=64)
+    to_account_id: str | None = Field(default=None, max_length=64)
+    category_id: str | None = Field(default=None, max_length=64)
+    note: str = Field(default="", max_length=MAX_NOTE_LENGTH)
+    tags: list[str] = Field(default_factory=list)
+
+    @field_validator("tags")
+    @classmethod
+    def _clean_tag_list(cls, value: list[str]) -> list[str]:
+        return clean_tags(value)
+
+    @field_validator("name", "note")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("account_id", "to_account_id", "category_id", mode="before")
+    @classmethod
+    def _blank_id_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+
+class TemplatePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=32)
+    type: Literal["expense", "income", "transfer"] | None = None
+    amount: int | None = Field(default=None, ge=0, le=MAX_AMOUNT)
+    account_id: str | None = Field(default=None, max_length=64)
+    to_account_id: str | None = Field(default=None, max_length=64)
+    category_id: str | None = Field(default=None, max_length=64)
+    note: str | None = Field(default=None, max_length=MAX_NOTE_LENGTH)
+    tags: list[str] | None = None
+
+    @field_validator("tags")
+    @classmethod
+    def _clean_tag_list(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else clean_tags(value)
+
+    @field_validator("name", "note")
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
+
+    @field_validator("account_id", "to_account_id", "category_id", mode="before")
+    @classmethod
+    def _blank_id_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+
+class DebtCreate(BaseModel):
+    """借入借出：lending 我借出去（应收），borrowing 我借进来（应付）。"""
+
+    direction: Literal["lending", "borrowing"]
+    counterparty: str = Field(min_length=1, max_length=32)
+    principal: int = Field(gt=0, le=MAX_AMOUNT)
+    account_id: str | None = Field(default=None, max_length=64)
+    occurred_at: str | None = None
+    due_date: str | None = Field(default=None, pattern=DATE_PATTERN)
+    note: str = Field(default="", max_length=MAX_NOTE_LENGTH)
+
+    @field_validator("counterparty", "note")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("due_date", "account_id", mode="before")
+    @classmethod
+    def _blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @field_validator("occurred_at")
+    @classmethod
+    def _validate_occurred_at(cls, value: str | None) -> str | None:
+        return None if value is None else normalize_occurred_at(value)
+
+
+class DebtPatch(BaseModel):
+    counterparty: str | None = Field(default=None, min_length=1, max_length=32)
+    principal: int | None = Field(default=None, gt=0, le=MAX_AMOUNT)
+    account_id: str | None = Field(default=None, max_length=64)
+    occurred_at: str | None = None
+    due_date: str | None = Field(default=None, pattern=DATE_PATTERN)
+    note: str | None = Field(default=None, max_length=MAX_NOTE_LENGTH)
+
+    @field_validator("counterparty", "note")
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
+
+    @field_validator("due_date", "account_id", mode="before")
+    @classmethod
+    def _blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @field_validator("occurred_at")
+    @classmethod
+    def _validate_occurred_at(cls, value: str | None) -> str | None:
+        return None if value is None else normalize_occurred_at(value)
+
+
+class DebtSettlement(BaseModel):
+    """还款 / 收回：只记账，不动流水；需要记成流水时由用户自己补一笔。"""
+
+    amount: int = Field(gt=0, le=MAX_AMOUNT)
+    occurred_at: str | None = None
+    note: str = Field(default="", max_length=MAX_NOTE_LENGTH)
+
+    @field_validator("occurred_at")
+    @classmethod
+    def _validate_occurred_at(cls, value: str | None) -> str | None:
+        return None if value is None else normalize_occurred_at(value)
+
+    @field_validator("note")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip()
+
+
+class GoalCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=32)
+    target_amount: int = Field(gt=0, le=MAX_AMOUNT)
+    saved_amount: int = Field(default=0, ge=0, le=MAX_AMOUNT)
+    account_id: str | None = Field(default=None, max_length=64)
+    due_date: str | None = Field(default=None, pattern=DATE_PATTERN)
+    note: str = Field(default="", max_length=MAX_NOTE_LENGTH)
+
+    @field_validator("name", "note")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("due_date", "account_id", mode="before")
+    @classmethod
+    def _blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+
+class GoalPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=32)
+    target_amount: int | None = Field(default=None, gt=0, le=MAX_AMOUNT)
+    account_id: str | None = Field(default=None, max_length=64)
+    due_date: str | None = Field(default=None, pattern=DATE_PATTERN)
+    note: str | None = Field(default=None, max_length=MAX_NOTE_LENGTH)
+    archived: bool | None = None
+
+    @field_validator("name", "note")
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
+
+    @field_validator("due_date", "account_id", mode="before")
+    @classmethod
+    def _blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+
+class GoalDeposit(BaseModel):
+    """存入（正数）或取出（负数）；取出后最低为 0。"""
+
+    amount: int = Field(ge=-MAX_AMOUNT, le=MAX_AMOUNT)
+    note: str = Field(default="", max_length=MAX_NOTE_LENGTH)
+
+    @field_validator("amount")
+    @classmethod
+    def _non_zero(cls, value: int) -> int:
+        if value == 0:
+            raise ValueError("存入金额不能为 0")
+        return value
+
+    @field_validator("note")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip()
+
+
+class FxRateSet(BaseModel):
+    rate: float = Field(gt=0, le=10**6)
+
+
+MAX_SPLITS_PER_TRANSACTION = 50
+MAX_PARTICIPANT_LENGTH = 32
+
+
+class SplitItem(BaseModel):
+    """AA 分账里的一位参与方：名字 + 应承担金额（分）。"""
+
+    participant: str = Field(min_length=1, max_length=MAX_PARTICIPANT_LENGTH)
+    member_id: str | None = Field(default=None, max_length=64)
+    amount: int = Field(gt=0, le=MAX_AMOUNT)
+
+    @field_validator("participant")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("参与方名称不能为空")
+        return cleaned
+
+    @field_validator("member_id")
+    @classmethod
+    def _blank_member(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class SplitReplace(BaseModel):
+    """整体替换一笔流水的分账方案。"""
+
+    items: list[SplitItem] = Field(default_factory=list, max_length=MAX_SPLITS_PER_TRANSACTION)
+
+
+class SplitSettle(BaseModel):
+    """结清 / 撤销结清。"""
+
+    settled: bool = True

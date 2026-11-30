@@ -4,14 +4,23 @@ from __future__ import annotations
 
 import sqlite3
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
+import jwt
 from fastapi import APIRouter, Depends, status
+from fastapi.security import HTTPAuthorizationCredentials
 
-from ..auth import create_access_token, hash_password, verify_password
+from ..auth import (
+    create_access_token,
+    decode_access_token_allow_expired,
+    hash_password,
+    token_expires_at,
+    verify_password,
+)
 from ..config import Settings
-from ..db import Database, now_iso
-from ..deps import get_current_user, get_db, get_settings, unauthorized
+from ..db import Database, ensure_default_ledger, now_iso
+from ..deps import bearer_scheme, get_current_user, get_db, get_settings, unauthorized
 from ..errors import AppError
 from ..hardening import auth_rate_limit
 from ..schemas import DevTokenRequest, LoginRequest, PasswordChange, RegisterRequest
@@ -71,6 +80,8 @@ def register(
                     timestamp,
                 ),
             )
+            # 每个新用户自带一个默认账本（id 复用 user_id）
+            ensure_default_ledger(conn, user_id, timestamp)
     except sqlite3.IntegrityError as exc:
         # 并发注册时由唯一索引兜底
         raise AppError("auth.username_taken", status.HTTP_409_CONFLICT, "用户名已被注册") from exc
@@ -153,6 +164,7 @@ def dev_token(
                         timestamp,
                     ),
                 )
+                ensure_default_ledger(conn, user_id, timestamp)
         except sqlite3.IntegrityError:
             pass
 
@@ -222,22 +234,46 @@ def change_password(
     return _token_response(dict(fresh), settings)
 
 
-@router.post("/refresh", summary="刷新令牌（同一代次内续期）")
+@router.post("/refresh", summary="刷新令牌（过期后仍可在宽限期内续期）")
 def refresh_token(
-    user: dict[str, Any] = Depends(get_current_user),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Database = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    """用旧令牌换新令牌。
+
+    这里不直接用 get_current_user：令牌刚过期（默认宽限 24 小时）也允许换新，
+    否则用户离线超过有效期就只能重新登录。宽限期外的令牌照旧 401，
+    令牌代次（token_version）校验与 /me 保持一致。
+    """
+
+    if credentials is None or not credentials.credentials:
+        raise unauthorized()
+    try:
+        payload = decode_access_token_allow_expired(credentials.credentials, settings)
+    except jwt.InvalidTokenError as exc:
+        raise unauthorized("无效的登录凭证", "auth.token_invalid") from exc
+
+    grace_seconds = max(0, settings.refresh_grace_minutes) * 60
+    now_seconds = int(datetime.now(timezone.utc).timestamp())
+    if now_seconds > token_expires_at(payload) + grace_seconds:
+        raise unauthorized("登录已过期，请重新登录", "auth.token_expired")
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise unauthorized()
     row = db.fetchone(
         """
         SELECT id, username, created_at, token_version
         FROM users
         WHERE id = ? AND deleted_at IS NULL
         """,
-        (str(user["id"]),),
+        (str(user_id),),
     )
     if row is None:
         raise unauthorized("用户不存在或已注销", "auth.user_not_found")
+    if int(payload.get("ver") or 0) != int(row["token_version"] or 0):
+        raise unauthorized("登录状态已失效，请重新登录", "auth.token_revoked")
     return _token_response(dict(row), settings)
 
 

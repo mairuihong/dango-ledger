@@ -16,7 +16,7 @@ from ..db import (
     month_range,
     now_iso,
 )
-from ..deps import get_current_user, get_db
+from ..deps import get_current_user, get_db, get_ledger_id
 from ..errors import AppError
 from ..schemas import (
     DATE_PATTERN,
@@ -25,6 +25,7 @@ from ..schemas import (
     TransactionCreate,
     TransactionPatch,
 )
+from .quick_notes import remember_note
 
 router = APIRouter(prefix="/transactions", tags=["流水"])
 
@@ -35,12 +36,13 @@ LEFT JOIN accounts a ON a.id = t.account_id
 LEFT JOIN accounts ta ON ta.id = t.to_account_id
 LEFT JOIN categories c
        ON c.id = t.category_id
-      AND (c.user_id = t.user_id OR c.user_id = '__system__')
+      AND (c.ledger_id = t.ledger_id OR c.user_id = '__system__')
 """
 
 _TX_COLUMNS = """
 t.id, t.type, t.amount, t.account_id, t.to_account_id, t.category_id,
-t.occurred_at, t.note, t.source, t.receipt_path, t.created_at, t.updated_at,
+t.occurred_at, t.note, t.source, t.receipt_path,
+t.currency, t.original_amount, t.rate, t.created_at, t.updated_at,
 a.name AS account_name,
 ta.name AS to_account_name,
 c.name AS category_name,
@@ -68,6 +70,10 @@ def transaction_public(row: Any, tags: list[str] | None = None) -> dict[str, Any
         "note": row["note"],
         "source": row["source"],
         "has_receipt": bool(row["receipt_path"]),
+        # 多币种：amount 是折算后的人民币分，original_amount 是原币分。
+        "currency": row["currency"] or "CNY",
+        "original_amount": row["original_amount"],
+        "rate": float(row["rate"] or 1.0),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "tags": tags or [],
@@ -81,7 +87,7 @@ def _get_active_transaction(
         """
         SELECT *
         FROM transactions
-        WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+        WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL
         """,
         (transaction_id, user_id),
     ).fetchone()
@@ -95,7 +101,7 @@ def _validate_account(conn: sqlite3.Connection, user_id: str, account_id: str) -
         """
         SELECT id, name, balance
         FROM accounts
-        WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+        WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL
         """,
         (account_id, user_id),
     ).fetchone()
@@ -113,7 +119,7 @@ def _validate_category(
         FROM categories
         WHERE id = ?
           AND deleted_at IS NULL
-          AND (user_id = ? OR user_id = ?)
+          AND (ledger_id = ? OR user_id = ?)
         """,
         (category_id, user_id, SYSTEM_USER_ID),
     ).fetchone()
@@ -170,7 +176,7 @@ def _find_transfer_pair(
         """
         SELECT *
         FROM transactions
-        WHERE user_id = ?
+        WHERE ledger_id = ?
           AND type = ?
           AND account_id = ?
           AND to_account_id = ?
@@ -205,7 +211,7 @@ def _tags_for(db: Database, user_id: str, ids: list[str]) -> dict[str, list[str]
         f"""
         SELECT transaction_id, tag
         FROM transaction_tags
-        WHERE user_id = ? AND transaction_id IN ({placeholders})
+        WHERE ledger_id = ? AND transaction_id IN ({placeholders})
         ORDER BY tag ASC
         """,
         [user_id, *ids],
@@ -220,16 +226,16 @@ def _replace_tags(
     conn: sqlite3.Connection, user_id: str, transaction_id: str, tags: list[str]
 ) -> None:
     conn.execute(
-        "DELETE FROM transaction_tags WHERE user_id = ? AND transaction_id = ?",
+        "DELETE FROM transaction_tags WHERE ledger_id = ? AND transaction_id = ?",
         (user_id, transaction_id),
     )
     if not tags:
         return
     timestamp = now_iso()
     conn.executemany(
-        "INSERT OR IGNORE INTO transaction_tags (user_id, transaction_id, tag, created_at) "
-        "VALUES (?, ?, ?, ?)",
-        [(user_id, transaction_id, tag, timestamp) for tag in tags],
+        "INSERT OR IGNORE INTO transaction_tags (user_id, ledger_id, transaction_id, tag, created_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        [(user_id, user_id, transaction_id, tag, timestamp) for tag in tags],
     )
 
 
@@ -240,7 +246,7 @@ def _replay_transaction(db: Database, user_id: str, request_id: str) -> dict[str
         """
         SELECT id
         FROM transactions
-        WHERE user_id = ? AND client_request_id = ? AND deleted_at IS NULL
+        WHERE ledger_id = ? AND client_request_id = ? AND deleted_at IS NULL
         ORDER BY created_at ASC
         LIMIT 1
         """,
@@ -255,12 +261,99 @@ def _replay_transaction(db: Database, user_id: str, request_id: str) -> dict[str
     return found
 
 
+def restore_transaction_rows(
+    conn: sqlite3.Connection, user_id: str, transaction_id: str, timestamp: str
+) -> str:
+    """把已软删的流水恢复成有效行，并回补账户余额；返回真正被恢复的那条 id。
+
+    转账是成对的两行（transfer + transfer_in），恢复其中任一都会把两条一起恢复，
+    返回值是主行（type=transfer）的 id，方便前端跳转到可编辑的那条。
+    调用方负责提供事务连接（回收站接口与 transactions 路由共用这段逻辑）。
+    """
+
+    row = conn.execute(
+        """
+        SELECT * FROM transactions
+        WHERE id = ? AND ledger_id = ? AND deleted_at IS NOT NULL
+        """,
+        (transaction_id, user_id),
+    ).fetchone()
+    if row is None:
+        raise AppError("transaction.not_found", status.HTTP_404_NOT_FOUND, "流水不存在或未删除")
+
+    if row["type"] in ("transfer", "transfer_in"):
+        primary = (
+            row
+            if row["type"] == "transfer"
+            else conn.execute(
+                """
+            SELECT * FROM transactions
+            WHERE ledger_id = ? AND type = 'transfer' AND account_id = ? AND to_account_id = ?
+              AND deleted_at IS NOT NULL AND id <> ?
+            ORDER BY deleted_at DESC LIMIT 1
+            """,
+                (user_id, row["to_account_id"], row["account_id"], row["id"]),
+            ).fetchone()
+        )
+        if primary is None:
+            raise AppError(
+                "transaction.transfer_pair_missing_restore",
+                status.HTTP_409_CONFLICT,
+                "转账配对记录缺失，无法恢复",
+            )
+        conn.execute(
+            """
+            UPDATE transactions SET deleted_at = NULL, updated_at = ?
+            WHERE ledger_id = ? AND (
+                id = ? OR (type = 'transfer_in' AND account_id = ? AND to_account_id = ?)
+            ) AND deleted_at IS NOT NULL
+            """,
+            (
+                timestamp,
+                user_id,
+                primary["id"],
+                primary["to_account_id"],
+                primary["account_id"],
+            ),
+        )
+        _change_balance(conn, primary["account_id"], -int(primary["amount"]), timestamp)
+        _change_balance(conn, primary["to_account_id"], int(primary["amount"]), timestamp)
+        # 分账跟着流水一起恢复，避免回收站里出现「活着但没人认领」的分摊。
+        conn.execute(
+            """
+            UPDATE transaction_splits SET deleted_at = NULL, updated_at = ?
+            WHERE ledger_id = ? AND transaction_id IN (?, ?) AND deleted_at IS NOT NULL
+            """,
+            (timestamp, user_id, primary["id"], row["id"]),
+        )
+        return str(primary["id"])
+
+    conn.execute(
+        """
+        UPDATE transactions SET deleted_at = NULL, updated_at = ?
+        WHERE id = ? AND ledger_id = ?
+        """,
+        (timestamp, transaction_id, user_id),
+    )
+    if row["account_id"]:
+        delta = -int(row["amount"]) if row["type"] == "expense" else int(row["amount"])
+        _change_balance(conn, row["account_id"], delta, timestamp)
+    conn.execute(
+        """
+        UPDATE transaction_splits SET deleted_at = NULL, updated_at = ?
+        WHERE ledger_id = ? AND transaction_id = ? AND deleted_at IS NOT NULL
+        """,
+        (timestamp, user_id, transaction_id),
+    )
+    return transaction_id
+
+
 def _fetch_joined(db: Database, user_id: str, transaction_id: str) -> dict[str, Any] | None:
     row = db.fetchone(
         f"""
         SELECT {_TX_COLUMNS}
         {_TX_FROM}
-        WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL
+        WHERE t.id = ? AND t.ledger_id = ? AND t.deleted_at IS NULL
         """,
         (transaction_id, user_id),
     )
@@ -285,10 +378,11 @@ def list_transactions(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
-    conditions = ["t.user_id = ?", "t.deleted_at IS NULL", "t.type <> 'transfer_in'"]
+    user_id = ledger_id
+    conditions = ["t.ledger_id = ?", "t.deleted_at IS NULL", "t.type <> 'transfer_in'"]
     params: list[Any] = [user_id]
 
     if min_amount is not None and max_amount is not None and min_amount > max_amount:
@@ -312,11 +406,14 @@ def list_transactions(
     cleaned_keyword = (keyword or "").strip()
     if cleaned_keyword:
         pattern = f"%{escape_like(cleaned_keyword)}%"
+        # 关键字同时搜备注、分类名、转出/转入账户名和账单标签
         conditions.append(
             "(t.note LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\' "
-            "OR a.name LIKE ? ESCAPE '\\' OR ta.name LIKE ? ESCAPE '\\')"
+            "OR a.name LIKE ? ESCAPE '\\' OR ta.name LIKE ? ESCAPE '\\' "
+            "OR t.id IN (SELECT tt.transaction_id FROM transaction_tags tt "
+            "WHERE tt.user_id = t.user_id AND tt.tag LIKE ? ESCAPE '\\'))"
         )
-        params.extend([pattern, pattern, pattern, pattern])
+        params.extend([pattern, pattern, pattern, pattern, pattern])
 
     if tx_type:
         conditions.append("t.type = ?")
@@ -387,9 +484,11 @@ def list_transactions(
 def create_transaction(
     payload: TransactionCreate,
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
+    actor_id = str(user["id"])
     request_id = payload.client_request_id
 
     # B1 幂等：同一个 client_request_id 重放，直接返回首次落库的那条，不再重复记账
@@ -404,6 +503,40 @@ def create_transaction(
 
     # 只有转账强制要求账户；普通收支允许不绑定账户（account_id 为空）。
     account_id = payload.account_id or None
+
+    # 多币种：amount 一律存折算后的人民币分；外币流水额外留存原币金额与汇率。
+    currency = (payload.currency or "CNY").upper()
+    if payload.type == "transfer":
+        if currency != "CNY":
+            raise AppError(
+                "transaction.fx_not_allowed",
+                status.HTTP_400_BAD_REQUEST,
+                "转账暂不支持外币，请按人民币金额记账",
+            )
+        amount = payload.amount
+        original_amount = None
+        rate = 1.0
+    elif currency == "CNY":
+        amount = payload.amount
+        original_amount = None
+        rate = 1.0
+    else:
+        if payload.original_amount is None or payload.rate is None:
+            raise AppError(
+                "transaction.fx_detail_required",
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "外币记账需要同时填写原币金额和汇率",
+            )
+        original_amount = int(payload.original_amount)
+        rate = float(payload.rate)
+        # 以原币 × 汇率 为准，避免前端传来自相矛盾的折算金额
+        amount = int(round(original_amount * rate))
+        if amount <= 0:
+            raise AppError(
+                "transaction.amount_invalid",
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "折算后金额必须大于 0",
+            )
 
     try:
         with db.transaction() as conn:
@@ -434,14 +567,15 @@ def create_transaction(
                 conn.execute(
                     """
                     INSERT INTO transactions (
-                        id, user_id, account_id, to_account_id, category_id,
+                        id, user_id, ledger_id, account_id, to_account_id, category_id,
                         amount, type, occurred_at, note, client_request_id,
                         created_at, updated_at, deleted_at
-                    ) VALUES (?, ?, ?, ?, NULL, ?, 'transfer', ?, ?, ?, ?, ?, NULL)
+                    ) VALUES (?, ?, ?, ?, ?, NULL, ?, 'transfer', ?, ?, ?, ?, ?, NULL)
                     """,
                     (
                         transaction_id,
-                        user_id,
+                        actor_id,
+                        ledger_id,
                         account_id,
                         payload.to_account_id,
                         payload.amount,
@@ -456,14 +590,15 @@ def create_transaction(
                 conn.execute(
                     """
                     INSERT INTO transactions (
-                        id, user_id, account_id, to_account_id, category_id,
+                        id, user_id, ledger_id, account_id, to_account_id, category_id,
                         amount, type, occurred_at, note, client_request_id,
                         created_at, updated_at, deleted_at
-                    ) VALUES (?, ?, ?, ?, NULL, ?, 'transfer_in', ?, ?, ?, ?, ?, NULL)
+                    ) VALUES (?, ?, ?, ?, ?, NULL, ?, 'transfer_in', ?, ?, ?, ?, ?, NULL)
                     """,
                     (
                         pair_id,
-                        user_id,
+                        actor_id,
+                        ledger_id,
                         payload.to_account_id,
                         payload.account_id,
                         payload.amount,
@@ -491,30 +626,38 @@ def create_transaction(
                 conn.execute(
                     """
                     INSERT INTO transactions (
-                        id, user_id, account_id, to_account_id, category_id,
+                        id, user_id, ledger_id, account_id, to_account_id, category_id,
                         amount, type, occurred_at, note, client_request_id,
+                        currency, original_amount, rate,
                         created_at, updated_at, deleted_at
-                    ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                    ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
                     """,
                     (
                         transaction_id,
-                        user_id,
+                        actor_id,
+                        ledger_id,
                         account_id,
                         payload.category_id,
-                        payload.amount,
+                        amount,
                         payload.type,
                         occurred_at,
                         payload.note,
                         request_id,
+                        currency,
+                        original_amount,
+                        rate,
                         timestamp,
                         timestamp,
                     ),
                 )
                 if account_id:
-                    delta = -payload.amount if payload.type == "expense" else payload.amount
+                    delta = -amount if payload.type == "expense" else amount
                     _change_balance(conn, account_id, delta, timestamp)
                 if payload.tags:
                     _replace_tags(conn, user_id, transaction_id, payload.tags)
+                # 收支备注顺手记进「常用备注」，下次记账一点就填
+                if payload.note:
+                    remember_note(conn, actor_id, user_id, payload.note, timestamp)
     except sqlite3.IntegrityError:
         # 并发重放撞上唯一索引：把已经成功落库的那条返回给客户端
         if request_id:
@@ -533,9 +676,10 @@ def update_transaction(
     transaction_id: str,
     payload: TransactionPatch,
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     fields = payload.model_dump(exclude_unset=True)
     timestamp = now_iso()
 
@@ -575,7 +719,7 @@ def update_transaction(
                 """
                 UPDATE transactions
                 SET amount = ?, occurred_at = ?, note = ?, updated_at = ?
-                WHERE id IN (?, ?) AND user_id = ? AND deleted_at IS NULL
+                WHERE id IN (?, ?) AND ledger_id = ? AND deleted_at IS NULL
                 """,
                 (
                     new_amount,
@@ -594,6 +738,25 @@ def update_transaction(
                 if "amount" in fields and fields["amount"] is not None
                 else int(row["amount"])
             )
+            # 已有分账时必须保持「分账合计 = 流水金额」，否则钱对不上。
+            split_row = conn.execute(
+                """
+                SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS cnt
+                FROM transaction_splits
+                WHERE ledger_id = ? AND transaction_id = ? AND deleted_at IS NULL
+                """,
+                (user_id, transaction_id),
+            ).fetchone()
+            if split_row is not None and int(split_row["cnt"]) > 0:
+                split_total = int(split_row["total"])
+                if split_total != new_amount:
+                    raise AppError(
+                        "split.amount_mismatch",
+                        status.HTTP_409_CONFLICT,
+                        "分账合计与流水金额不一致",
+                        {"expected": new_amount, "actual": split_total},
+                    )
+
             if "category_id" in fields:
                 new_category_id = fields["category_id"]
                 if new_category_id:
@@ -622,7 +785,7 @@ def update_transaction(
                 UPDATE transactions
                 SET amount = ?, category_id = ?, occurred_at = ?, note = ?,
                     updated_at = ?
-                WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+                WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL
                 """,
                 (
                     new_amount,
@@ -636,6 +799,8 @@ def update_transaction(
             )
             if "tags" in fields and fields["tags"] is not None:
                 _replace_tags(conn, user_id, transaction_id, fields["tags"])
+            if "note" in fields and new_note:
+                remember_note(conn, str(user["id"]), user_id, str(new_note), timestamp)
             result_id = transaction_id
 
     updated = _fetch_joined(db, user_id, result_id)
@@ -647,9 +812,10 @@ def update_transaction(
 def delete_transaction(
     transaction_id: str,
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     timestamp = now_iso()
 
     with db.transaction() as conn:
@@ -672,7 +838,7 @@ def delete_transaction(
                 """
                 UPDATE transactions
                 SET deleted_at = ?, updated_at = ?
-                WHERE id IN (?, ?) AND user_id = ? AND deleted_at IS NULL
+                WHERE id IN (?, ?) AND ledger_id = ? AND deleted_at IS NULL
                 """,
                 (
                     timestamp,
@@ -681,6 +847,13 @@ def delete_transaction(
                     pair["id"],
                     user_id,
                 ),
+            )
+            conn.execute(
+                """
+                UPDATE transaction_splits SET deleted_at = ?, updated_at = ?
+                WHERE ledger_id = ? AND transaction_id IN (?, ?) AND deleted_at IS NULL
+                """,
+                (timestamp, timestamp, user_id, row["id"], pair["id"]),
             )
         else:
             # 反向 delta：支出把钱加回，收入把钱扣回；未绑定账户的流水不动余额。
@@ -691,9 +864,16 @@ def delete_transaction(
                 """
                 UPDATE transactions
                 SET deleted_at = ?, updated_at = ?
-                WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+                WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL
                 """,
                 (timestamp, timestamp, transaction_id, user_id),
+            )
+            conn.execute(
+                """
+                UPDATE transaction_splits SET deleted_at = ?, updated_at = ?
+                WHERE ledger_id = ? AND transaction_id = ? AND deleted_at IS NULL
+                """,
+                (timestamp, timestamp, user_id, transaction_id),
             )
 
     return {"ok": True, "id": transaction_id}
@@ -702,14 +882,15 @@ def delete_transaction(
 @router.get("/deleted", summary="回收站：已软删除的流水")
 def list_deleted_transactions(
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     rows = db.fetchall(
         f"""
         SELECT {_TX_COLUMNS}, t.deleted_at
         {_TX_FROM}
-        WHERE t.user_id = ?
+        WHERE t.ledger_id = ?
           AND t.deleted_at IS NOT NULL
           AND t.type <> 'transfer_in'
         ORDER BY t.deleted_at DESC
@@ -729,72 +910,14 @@ def list_deleted_transactions(
 def restore_transaction(
     transaction_id: str,
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     timestamp = now_iso()
 
     with db.transaction() as conn:
-        row = conn.execute(
-            """
-            SELECT * FROM transactions
-            WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL
-            """,
-            (transaction_id, user_id),
-        ).fetchone()
-        if row is None:
-            raise AppError("transaction.not_found", status.HTTP_404_NOT_FOUND, "流水不存在或未删除")
-
-        if row["type"] in ("transfer", "transfer_in"):
-            primary = (
-                row
-                if row["type"] == "transfer"
-                else conn.execute(
-                    """
-                SELECT * FROM transactions
-                WHERE user_id = ? AND type = 'transfer' AND account_id = ? AND to_account_id = ?
-                  AND deleted_at IS NOT NULL AND id <> ?
-                ORDER BY deleted_at DESC LIMIT 1
-                """,
-                    (user_id, row["to_account_id"], row["account_id"], row["id"]),
-                ).fetchone()
-            )
-            if primary is None:
-                raise AppError(
-                    "transaction.transfer_pair_missing_restore",
-                    status.HTTP_409_CONFLICT,
-                    "转账配对记录缺失，无法恢复",
-                )
-            conn.execute(
-                """
-                UPDATE transactions SET deleted_at = NULL, updated_at = ?
-                WHERE user_id = ? AND (
-                    id = ? OR (type = 'transfer_in' AND account_id = ? AND to_account_id = ?)
-                ) AND deleted_at IS NOT NULL
-                """,
-                (
-                    timestamp,
-                    user_id,
-                    primary["id"],
-                    primary["to_account_id"],
-                    primary["account_id"],
-                ),
-            )
-            _change_balance(conn, primary["account_id"], -int(primary["amount"]), timestamp)
-            _change_balance(conn, primary["to_account_id"], int(primary["amount"]), timestamp)
-            restore_id = str(primary["id"])
-        else:
-            conn.execute(
-                """
-                UPDATE transactions SET deleted_at = NULL, updated_at = ?
-                WHERE id = ? AND user_id = ?
-                """,
-                (timestamp, transaction_id, user_id),
-            )
-            if row["account_id"]:
-                delta = -int(row["amount"]) if row["type"] == "expense" else int(row["amount"])
-                _change_balance(conn, row["account_id"], delta, timestamp)
-            restore_id = transaction_id
+        restore_id = restore_transaction_rows(conn, user_id, transaction_id, timestamp)
 
     restored = _fetch_joined(db, user_id, restore_id)
     assert restored is not None

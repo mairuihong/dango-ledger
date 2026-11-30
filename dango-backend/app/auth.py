@@ -70,3 +70,28 @@ def decode_access_token(token: str, settings: Settings) -> dict[str, Any]:
         issuer=TOKEN_ISSUER,
         options={"require": ["exp", "sub"]},
     )
+
+
+def decode_access_token_allow_expired(token: str, settings: Settings) -> dict[str, Any]:
+    """解析 token，但把过期（exp）当作合法。
+
+    只给「刷新令牌」用：是否可用由调用方按宽限期判断（见 refresh_grace_minutes），
+    其它接口仍然走 decode_access_token，过期即 401。
+    """
+
+    return jwt.decode(
+        token,
+        settings.jwt_secret,
+        algorithms=[settings.jwt_algorithm],
+        issuer=TOKEN_ISSUER,
+        options={"require": ["exp", "sub"], "verify_exp": False},
+    )
+
+
+def token_expires_at(payload: dict[str, Any]) -> int:
+    """payload 里的 exp 转成 UTC 时间戳（秒）；缺失返回 0。"""
+
+    try:
+        return int(payload.get("exp") or 0)
+    except (TypeError, ValueError):
+        return 0

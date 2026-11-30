@@ -26,14 +26,22 @@ from .routers import (
     auth,
     budgets,
     categories,
+    debts,
     export,
+    fx,
+    goals,
     imports,
+    ledgers,
     privacy,
+    quick_notes,
     receipts,
     recurring,
+    splits,
     stats,
     tags,
+    templates,
     transactions,
+    trash,
 )
 from .seed import seed_system_categories
 
@@ -74,6 +82,7 @@ def create_app(
     database_path: str | Path | None = None,
     dev_token_enabled: bool | None = None,
     recurring_scheduler: bool | None = None,
+    refresh_grace_minutes: int | None = None,
 ) -> FastAPI:
     """创建应用；测试可传入独立的临时 SQLite 路径。"""
 
@@ -84,6 +93,8 @@ def create_app(
         current = replace(current, dev_token_enabled=dev_token_enabled)
     if recurring_scheduler is not None:
         current = replace(current, recurring_scheduler=recurring_scheduler)
+    if refresh_grace_minutes is not None:
+        current = replace(current, refresh_grace_minutes=max(0, refresh_grace_minutes))
 
     logging.basicConfig(
         level=getattr(logging, current.log_level, logging.INFO),
@@ -98,6 +109,15 @@ def create_app(
         )
     if current.dev_token_enabled and current.env in {"prod", "production"}:
         runtime_log.warning("生产环境开启了调试 token（DANGO_DEV_TOKEN=1），确认这是有意为之")
+    elif current.dev_token_enabled:
+        # 生产默认是关的，这里只是提醒：开发态能拿到免密 token，搬到公网前记得切 env
+        runtime_log.info(
+            "调试 token 已启用（非生产默认）：公网部署前请设置 DANGO_ENV=prod 或 DANGO_DEV_TOKEN=0"
+        )
+    if is_prod and "*" in current.cors_origins:
+        runtime_log.warning(
+            "生产环境 CORS 允许任意来源（DANGO_CORS_ORIGINS=*），建议收紧到站点域名"
+        )
 
     database = Database(current.database_path)
     database.initialize()
@@ -196,17 +216,25 @@ def create_app(
         )
 
     application.include_router(auth.router, prefix="/api")
+    application.include_router(ledgers.router, prefix="/api")
     application.include_router(accounts.router, prefix="/api")
     application.include_router(categories.router, prefix="/api")
     application.include_router(transactions.router, prefix="/api")
+    application.include_router(splits.router, prefix="/api")
     application.include_router(budgets.router, prefix="/api")
     application.include_router(stats.router, prefix="/api")
     application.include_router(imports.router, prefix="/api")
     application.include_router(recurring.router, prefix="/api")
     application.include_router(tags.router, prefix="/api")
+    application.include_router(quick_notes.router, prefix="/api")
     application.include_router(export.router, prefix="/api")
     application.include_router(privacy.router, prefix="/api")
     application.include_router(receipts.router, prefix="/api")
+    application.include_router(trash.router, prefix="/api")
+    application.include_router(templates.router, prefix="/api")
+    application.include_router(debts.router, prefix="/api")
+    application.include_router(goals.router, prefix="/api")
+    application.include_router(fx.router, prefix="/api")
 
     return application
 

@@ -1,4 +1,4 @@
-"""统计接口：月度概览、分类占比、每日趋势、近 N 月趋势、年度报告。
+"""统计接口：月度概览、分类占比、每日趋势、近 N 月趋势、年度报告、多维度汇总。
 
 口径：只统计 type in ('income', 'expense') 且 deleted_at is null 的流水；
 转账（transfer / transfer_in）不计入收入或支出。
@@ -11,13 +11,14 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Query
 
 from ..db import Database, current_month, month_range, shift_month
-from ..deps import get_current_user, get_db
+from ..deps import get_current_user, get_db, get_ledger_id
 from ..schemas import MONTH_PATTERN
+from .budgets import _carry_in
 
 router = APIRouter(prefix="/stats", tags=["统计"])
 
 _STATS_FILTER = """
-    t.user_id = ?
+    t.ledger_id = ?
     AND t.deleted_at IS NULL
     AND t.type IN ('income', 'expense')
     AND t.occurred_at >= ?
@@ -35,23 +36,28 @@ def _category_items(
 ) -> list[dict[str, Any]]:
     """按分类汇总某一收支方向，返回前端图表直接可用的结构。"""
 
+    # 二级分类按父分类汇总：报表和图表的粒度保持在一级分类，
+    # 记账时选「奶茶」仍然归到「餐饮」那一栏。
     rows = db.fetchall(
         f"""
         SELECT
-            t.category_id AS category_id,
-            c.name AS name,
-            c.i18n_key AS i18n_key,
-            c.icon AS icon,
-            c.color AS color,
+            COALESCE(pc.id, t.category_id) AS category_id,
+            COALESCE(pc.name, c.name) AS name,
+            COALESCE(pc.i18n_key, c.i18n_key) AS i18n_key,
+            COALESCE(pc.icon, c.icon) AS icon,
+            COALESCE(pc.color, c.color) AS color,
             SUM(t.amount) AS amount,
             COUNT(*) AS count
         FROM transactions t
         LEFT JOIN categories c
                ON c.id = t.category_id
               AND (c.user_id = t.user_id OR c.user_id = '__system__')
+        LEFT JOIN categories pc
+               ON pc.id = c.parent_id
+              AND pc.deleted_at IS NULL
         WHERE {_STATS_FILTER}
           AND t.type = ?
-        GROUP BY t.category_id
+        GROUP BY COALESCE(pc.id, t.category_id)
         ORDER BY amount DESC, name ASC
         """,
         (user_id, start, end, kind),
@@ -89,22 +95,33 @@ def _budget_snapshot(
 
     total_row = db.fetchone(
         """
-        SELECT amount FROM budgets
-        WHERE user_id = ? AND month = ? AND category_id IS NULL
+        SELECT amount, rollover FROM budgets
+        WHERE ledger_id = ? AND month = ? AND category_id IS NULL
         """,
         (user_id, month),
     )
     category_rows = db.fetchall(
         """
         SELECT category_id, amount FROM budgets
-        WHERE user_id = ? AND month = ? AND category_id IS NOT NULL
+        WHERE ledger_id = ? AND month = ? AND category_id IS NOT NULL
         """,
         (user_id, month),
     )
     category_budget = {row["category_id"]: int(row["amount"]) for row in category_rows}
 
     total_budget = int(total_row["amount"]) if total_row is not None else 0
-    total_ratio = round(expense * 100 / total_budget, 2) if total_budget > 0 else 0.0
+    rollover = bool(int(total_row["rollover"] or 0)) if total_row is not None else False
+    carry_in = _carry_in(db, user_id, month)
+    total_available = total_budget + carry_in
+    total_ratio = round(expense * 100 / total_available, 2) if total_available > 0 else 0.0
+    if total_available <= 0:
+        alert = "none"
+    elif expense > total_available:
+        alert = "over"
+    elif total_ratio >= 80:
+        alert = "near"
+    else:
+        alert = "ok"
 
     items: list[dict[str, Any]] = []
     for item in categories:
@@ -123,9 +140,14 @@ def _budget_snapshot(
     return {
         "amount": total_budget,
         "used": expense,
-        "remaining": total_budget - expense,
+        "rollover": rollover,
+        "carry_in": carry_in,
+        # 可用额度 = 本月预算 + 上月结转；前端显示进度用这个
+        "available": total_available,
+        "remaining": total_available - expense,
         "ratio": total_ratio,
         "overspent": total_budget > 0 and expense > total_budget,
+        "alert": alert,
         "configured": total_budget > 0,
         "categories": items,
         "category_budgets": [
@@ -139,9 +161,10 @@ def _budget_snapshot(
 def overview(
     month: str | None = Query(default=None, pattern=MONTH_PATTERN),
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     target_month = month or current_month()
     start, end = month_range(target_month)
     params = (user_id, start, end)
@@ -220,9 +243,10 @@ def category_breakdown(
     month: str | None = Query(default=None, pattern=MONTH_PATTERN),
     kind: Literal["expense", "income"] = Query(default="expense"),
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     target_month = month or current_month()
     start, end = month_range(target_month)
     total_row = db.fetchone(
@@ -243,13 +267,122 @@ def category_breakdown(
     }
 
 
+# 维度汇总：把同一段区间内的流水按账户 / 标签 / 周 / 星期几之类的口径拆开。
+# 不同维度的「占比」基数算得不一样：账户维度不会重复计（一笔流水只有一账户，未绑定单独一栏），
+# 标签维度一笔流水挂多个标签时会各计一次，所以总额可能大于区间支出总额，前端只拿它排序与占比。
+_DIMENSION_SQL: dict[str, str] = {
+    "account": """
+        SELECT COALESCE(a.id, 'unbound') AS key,
+               COALESCE(a.name, '') AS label,
+               SUM(t.amount) AS amount,
+               COUNT(*) AS count
+        FROM transactions t
+        LEFT JOIN accounts a ON a.id = t.account_id
+        WHERE {filters} AND t.type = ?
+        GROUP BY COALESCE(a.id, 'unbound')
+        ORDER BY amount DESC
+    """,
+    "tag": """
+        SELECT tt.tag AS key,
+               tt.tag AS label,
+               SUM(t.amount) AS amount,
+               COUNT(*) AS count
+        FROM transactions t
+        JOIN transaction_tags tt
+          ON tt.transaction_id = t.id AND tt.user_id = t.user_id
+        WHERE {filters} AND t.type = ?
+        GROUP BY tt.tag
+        ORDER BY amount DESC
+    """,
+    "week": """
+        SELECT strftime('%W', t.occurred_at) AS key,
+               strftime('%W', t.occurred_at) AS label,
+               SUM(t.amount) AS amount,
+               COUNT(*) AS count
+        FROM transactions t
+        WHERE {filters} AND t.type = ?
+        GROUP BY key
+        ORDER BY key ASC
+    """,
+    "weekday": """
+        SELECT strftime('%w', t.occurred_at) AS key,
+               strftime('%w', t.occurred_at) AS label,
+               SUM(t.amount) AS amount,
+               COUNT(*) AS count
+        FROM transactions t
+        WHERE {filters} AND t.type = ?
+        GROUP BY key
+        ORDER BY key ASC
+    """,
+}
+
+
+@router.get("/dimensions", summary="按账户 / 标签 / 周 / 星期几拆解收支")
+def dimension_breakdown(
+    dimension: Literal["account", "tag", "week", "weekday"] = Query(default="account"),
+    kind: Literal["expense", "income"] = Query(default="expense"),
+    month: str | None = Query(default=None, pattern=MONTH_PATTERN),
+    months: int | None = Query(default=None, ge=1, le=36),
+    user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    """维度汇总：默认按当月，传 months=N 会覆盖 month，取最近 N 个月。"""
+
+    user_id = ledger_id
+    if months:
+        end_month = current_month()
+        start_month = shift_month(end_month, -(months - 1))
+        start = f"{start_month}-01"
+        end = f"{shift_month(end_month, 1)}-01"
+        label = f"{start_month}~{end_month}"
+    else:
+        target_month = month or current_month()
+        start, end = month_range(target_month)
+        label = target_month
+
+    filters = """t.ledger_id = ? AND t.deleted_at IS NULL
+        AND t.type IN ('income', 'expense')
+        AND t.occurred_at >= ? AND t.occurred_at < ?"""
+    rows = db.fetchall(
+        _DIMENSION_SQL[dimension].format(filters=filters),
+        (user_id, start, end, kind),
+    )
+
+    total = sum(int(row["amount"]) for row in rows)
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        amount = int(row["amount"])
+        key = str(row["key"] or "")
+        raw_label = str(row["label"] or "")
+        i18n_key = "unbound_account" if dimension == "account" and key == "unbound" else ""
+        items.append(
+            {
+                "key": key,
+                "label": "" if i18n_key else (raw_label or key),
+                "i18n_key": i18n_key,
+                "amount": amount,
+                "percent": round(amount * 100 / total, 2) if total > 0 else 0.0,
+                "count": int(row["count"]),
+            }
+        )
+    return {
+        "dimension": dimension,
+        "kind": kind,
+        "range": label,
+        "total": total,
+        "items": items,
+    }
+
+
 @router.get("/monthly-trend", summary="近 N 月收支趋势")
 def monthly_trend(
     months: int = Query(default=6, ge=1, le=36),
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     end_month = current_month()
     start_month = shift_month(end_month, -(months - 1))
 
@@ -301,11 +434,12 @@ def annual_report(
     year: int | None = Query(default=None, ge=1970, le=2999),
     detail_limit: int = Query(default=8, ge=1, le=30),
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
     """整年汇总：12 个月收支、分类排行、笔数与最大月份。"""
 
-    user_id = str(user["id"])
+    user_id = ledger_id
     target_year = year or int(current_month()[:4])
     start = f"{target_year}-01-01"
     end = f"{target_year + 1}-01-01"

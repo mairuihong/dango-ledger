@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import sqlite3
 import uuid
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 
 from ..db import Database, now_iso
-from ..deps import get_current_user, get_db
+from ..deps import get_current_user, get_db, get_ledger_id
 from ..errors import AppError
 from ..importer import parse_bill
 from ..schemas import ImportCommitRequest, ImportPreviewRequest
+
+# 上传文件限制：账单导出常见几 MB，超过这个量先拒绝，避免内存被撑爆
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+_ALLOWED_SUFFIXES = (".csv", ".txt", ".xlsx", ".xlsm")
 
 router = APIRouter(prefix="/imports", tags=["导入"])
 
@@ -29,7 +35,7 @@ def _existing_fingerprints(db: Database, user_id: str, values: list[str]) -> set
             f"""
             SELECT fingerprint
             FROM transactions
-            WHERE user_id = ?
+            WHERE ledger_id = ?
               AND deleted_at IS NULL
               AND fingerprint IS NOT NULL
               AND fingerprint IN ({placeholders})
@@ -44,9 +50,10 @@ def _existing_fingerprints(db: Database, user_id: str, values: list[str]) -> set
 def preview_import(
     payload: ImportPreviewRequest,
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     parsed = parse_bill(payload.content, payload.format)
     if parsed.header_index < 0:
         raise AppError(
@@ -97,11 +104,86 @@ def preview_import(
     }
 
 
+def _decode_text(raw: bytes) -> str:
+    """账单文件编码很杂：支付宝导出是 GBK，微信是 UTF-8 BOM，这里依次尝试。"""
+
+    for encoding in ("utf-8-sig", "utf-8", "gb18030", "utf-16"):
+        try:
+            return raw.decode(encoding)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    raise AppError(
+        "import.encoding_error",
+        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        "文件编码无法识别，请另存为 UTF-8 或 GBK 的 CSV",
+    )
+
+
+def _xlsx_to_csv(raw: bytes) -> str:
+    """把工作簿第一张工作表读成 CSV 文本，交给同一个解析器。"""
+
+    from openpyxl import load_workbook
+
+    try:
+        book = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+    except Exception as exc:  # noqa: BLE001 - 第三方库的异常类型不稳定
+        raise AppError(
+            "import.file_invalid",
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Excel 文件打不开，请确认没有加密或损坏",
+        ) from exc
+    sheet = book.active
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    for row in sheet.iter_rows(values_only=True):
+        writer.writerow(["" if cell is None else str(cell) for cell in row])
+    book.close()
+    return buffer.getvalue()
+
+
+@router.post("/file", summary="上传账单文件（CSV / Excel）并预览")
+async def preview_import_file(
+    file: UploadFile = File(...),
+    format: Literal["auto", "alipay", "wechat", "generic"] = Query(default="auto"),
+    user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    """前端选文件后直接上传：服务端识别编码 / Excel，再走同一套解析与去重。"""
+
+    filename = (file.filename or "").lower()
+    if filename and not filename.endswith(_ALLOWED_SUFFIXES):
+        raise AppError(
+            "import.file_type",
+            status.HTTP_400_BAD_REQUEST,
+            "只支持 CSV / TXT / Excel 账单文件",
+        )
+    raw = await file.read()
+    if not raw:
+        raise AppError("import.file_empty", status.HTTP_400_BAD_REQUEST, "文件是空的")
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise AppError(
+            "import.file_too_large",
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            "文件太大了，请拆分后再导入",
+        )
+
+    if filename.endswith((".xlsx", ".xlsm")):
+        content = _xlsx_to_csv(raw)
+    else:
+        content = _decode_text(raw)
+
+    payload = ImportPreviewRequest(content=content, format=format)
+    result = preview_import(payload, user=user, ledger_id=ledger_id, db=db)
+    result["filename"] = file.filename or ""
+    return result
+
+
 def _validate_account(conn: sqlite3.Connection, user_id: str, account_id: str) -> None:
     row = conn.execute(
         """
         SELECT id FROM accounts
-        WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+        WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL
         """,
         (account_id, user_id),
     ).fetchone()
@@ -113,9 +195,10 @@ def _validate_account(conn: sqlite3.Connection, user_id: str, account_id: str) -
 def commit_import(
     payload: ImportCommitRequest,
     user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    user_id = str(user["id"])
+    user_id = ledger_id
     timestamp = now_iso()
     account_id = payload.account_id
     inserted_ids: list[str] = []
@@ -136,13 +219,14 @@ def commit_import(
             cursor = conn.execute(
                 """
                 INSERT OR IGNORE INTO transactions (
-                    id, user_id, account_id, to_account_id, category_id,
+                    id, user_id, ledger_id, account_id, to_account_id, category_id,
                     amount, type, occurred_at, note, source, fingerprint,
                     created_at, updated_at, deleted_at
-                ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
                 """,
                 (
                     transaction_id,
+                    user_id,
                     user_id,
                     account_id if account_id else None,
                     row.category_id,

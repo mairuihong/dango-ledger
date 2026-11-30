@@ -86,6 +86,8 @@ class Settings:
     jwt_secret: str = "dango-ledger-dev-secret-change-me"
     jwt_algorithm: str = "HS256"
     token_expire_minutes: int = 60 * 24 * 7
+    # 令牌过期后仍能换新令牌的宽限期（分钟）；0 表示过期就必须重新登录
+    refresh_grace_minutes: int = 60 * 24
     dev_token_enabled: bool = True
     host: str = "0.0.0.0"
     port: int = 8000
@@ -140,6 +142,7 @@ class Settings:
             database_path=database_path,
             jwt_secret=jwt_secret,
             token_expire_minutes=expire_minutes,
+            refresh_grace_minutes=max(0, _env_int("DANGO_REFRESH_GRACE_MINUTES", 60 * 24)),
             # 生产环境默认关闭调试 token：没显式打开就不会有这条后门
             dev_token_enabled=_env_bool("DANGO_DEV_TOKEN", not is_prod),
             env=env_name,
