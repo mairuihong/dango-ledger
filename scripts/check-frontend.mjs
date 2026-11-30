@@ -378,15 +378,56 @@ for (const item of budgets) {
   else if (kb > item.limit * 0.8) warn(item.target + ' 接近预算', shown)
   else ok(item.target + ' 体积', shown)
 }
-// 语言包按语言统计：单语言超过 32KB 说明文案失控，需要拆分或懒加载
+// 语言包按语言统计：单语言超过 48KB 说明文案失控，需要拆分或懒加载。
+// 阈值取 48KB：864 key 的中文/英文在 30KB 左右，日语与韩语因为 JSON 里全是多字节字符、
+// 又没有压缩，天然要比英文大 8~10KB；50KB 以上才是真的该拆了。
+const MESSAGE_BUDGET_KB = 48
 const messageFiles = fs.readdirSync(path.join(frontend, 'i18n/messages')).filter((f) => f.endsWith('.json'))
 let messageTotal = 0
 for (const file of messageFiles) {
   const kb = fs.statSync(path.join(frontend, 'i18n/messages', file)).size / 1024
   messageTotal += kb
-  if (kb > 32) fail(file + ' 体积超标', kb.toFixed(1) + ' KB > 32 KB')
+  if (kb > MESSAGE_BUDGET_KB) fail(file + ' 体积超标', kb.toFixed(1) + ' KB > ' + MESSAGE_BUDGET_KB + ' KB')
+  else if (kb > MESSAGE_BUDGET_KB * 0.9) warn(file + ' 接近预算', kb.toFixed(1) + ' KB / ' + MESSAGE_BUDGET_KB + ' KB')
 }
-ok('语言包总量', messageFiles.length + ' 种语言 ' + messageTotal.toFixed(1) + ' KB（每语言 ≤ 32 KB）')
+ok('语言包总量', messageFiles.length + ' 种语言 ' + messageTotal.toFixed(1) + ' KB（每语言 ≤ ' + MESSAGE_BUDGET_KB + ' KB）')
+
+// ---------- 8. UTS 关键字与常见笔误 ----------
+// HBuilderX 只把这些当 warning，运行到对应页面才炸；这些坑都在 P1 开发中真实踩过：
+//   : bool → UTS 的布尔类型是 boolean（警告 Cannot find name 'bool'）
+//   oast(...) → 少打一个 t，页面一进来就 ReferenceError
+section('uts 关键字 / 笔误')
+function collectSources(dir, acc = []) {
+  if (!fs.existsSync(dir)) return acc
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'unpackage') continue
+      collectSources(full, acc)
+    } else if (/\.(uvue|uts|ts)$/.test(entry.name)) acc.push(full)
+  }
+  return acc
+}
+const typoRules = [
+  { re: /:\s*bool\b/, why: 'UTS 布尔类型写成 bool，应为 boolean' },
+  { re: /\boast\(/, why: '少打一个 t：oast(...) 应为 toast(...)' }
+]
+let typoCount = 0
+for (const file of collectSources(frontend)) {
+  const lines = fs.readFileSync(file, 'utf8').split('\n')
+  lines.forEach((line, index) => {
+    if (line.trim().startsWith('//')) return
+    for (const rule of typoRules) {
+      if (rule.re.test(line)) {
+        typoCount++
+        if (typoCount <= 8) {
+          fail('UTS 笔误', path.relative(root, file).replace(/\\/g, '/') + ':' + (index + 1) + '  ' + rule.why)
+        }
+      }
+    }
+  })
+}
+if (!typoCount) ok('没有 bool / oast 之类笔误')
 
 // ---------- 汇总 ----------
 console.log('')
