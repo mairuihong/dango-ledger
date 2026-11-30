@@ -10,7 +10,7 @@
 const API_PORT = '8000'
 
 // 真机 / 模拟器 / 微信开发者工具：电脑的局域网 IP（用 ipconfig 查 WLAN 的 IPv4）
-const LAN_HOST = '192.168.0.6'
+const LAN_HOST = '192.168.1.7'
 
 // #ifdef H5
 let override = ''

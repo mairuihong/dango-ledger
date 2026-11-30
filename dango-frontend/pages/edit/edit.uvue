@@ -1,5 +1,5 @@
 <template>
-	<view class="page edit-page" :class="themeClass">
+	<view class="page edit-page" :class="themeClass + (keypadOpen ? ' edit-keys' : '')">
 		<view class="page-fill"></view>
 		<net-banner></net-banner>
 		<view class="seg">
@@ -9,35 +9,65 @@
 		</view>
 
 		<view v-if="txType !== 'transfer'" class="card">
-				<view class="row-between">
-					<text class="section-title">{{ t('edit.selectCategory') }}</text>
-					<text class="tiny" @click="goCategories">{{ t('edit.manageCategories') }}</text>
-				</view>
-				<view v-if="categoryList.length === 0" class="empty">{{ t('edit.noCategories') }}</view>
-				<view class="cat-grid">
-					<view v-for="(cat, index) in visibleCategories" :key="cat.id" class="cat-item" @click="selectCategory(cat)">
-						<view class="cat-icon" :class="[toneClass(index), selectedCategoryId === cat.id ? 'cat-selected' : '']">
-							<text class="cat-emoji">{{ cat.icon }}</text>
-						</view>
-						<text class="cat-name">{{ categoryLabel(cat) }}</text>
+			<view class="row-between">
+				<text class="section-title">{{ t('edit.selectCategory') }}</text>
+				<text class="tiny" @click="goCategories">{{ t('edit.manageCategories') }}</text>
+			</view>
+			<view v-if="parentCategories.length === 0" class="empty">{{ t('edit.noCategories') }}</view>
+			<view v-else class="cat-grid">
+				<view v-for="(cat, index) in visibleParents" :key="cat.id" class="cat-item" @click="selectParent(cat)">
+					<view class="cat-icon" :class="[toneClass(index), activeParent != null && activeParent.id === cat.id ? 'cat-selected' : '']">
+						<text class="cat-emoji">{{ cat.icon }}</text>
 					</view>
-				</view>
-				<view v-if="categoryList.length > 8" class="cat-more" @click="showAllCategories = !showAllCategories">
-					{{ showAllCategories ? t('edit.collapseCategories') : t('edit.moreCategories', { n: categoryList.length - 8 }) }}
+					<text class="cat-name">{{ categoryLabel(cat) }}</text>
 				</view>
 			</view>
+			<view v-if="parentCategories.length > 8" class="cat-more" @click="showAllCategories = !showAllCategories">
+				{{ showAllCategories ? t('edit.collapseCategories') : t('edit.moreCategories', { n: parentCategories.length - 8 }) }}
+			</view>
+			<view v-if="activeParent != null" class="sub-block">
+				<view class="sub-head">
+					<text class="tiny">{{ t('edit.subCategoryOf', { name: activeParentLabel }) }}</text>
+					<text class="tiny sub-only" @click="selectParentOnly">{{ t('edit.onlyParent') }}</text>
+				</view>
+				<view v-if="activeSubCategories.length > 0" class="sub-chips">
+					<view v-for="item in activeSubCategories" :key="item.id" class="sub-chip" :class="{ 'sub-chip-active': selectedCategoryId === item.id }" @click="selectParent(item)">
+						<text class="sub-chip-text" :class="{ 'sub-chip-text-on': selectedCategoryId === item.id }">{{ categoryLabel(item) }}</text>
+					</view>
+				</view>
+			</view>
+		</view>
 
 			<view class="card">
 				<input class="note-input" v-model="note" :placeholder="t('edit.notePlaceholder')" maxlength="100" />
+			<view class="note-bar">
+				<text class="tiny">{{ t('edit.commonNotes') }}</text>
+				<text v-if="canSaveNote" class="note-save" @click="saveNote">{{ t('edit.saveNote') }} ＋</text>
+			</view>
+			<view v-if="quickNotes.length > 0" class="suggest-row">
+				<view v-for="item in quickNotes" :key="item.id" class="suggest-chip" @longpress="openNoteMenu(item)">
+					<text class="suggest-text" @click="useNote(item.text)">{{ item.pinned === true ? '📌 ' + item.text : item.text }}</text>
+					<view class="suggest-del" @click.stop="confirmRemoveNote(item)">×</view>
+				</view>
+			</view>
+			<view v-else class="tiny suggest-empty">{{ t('edit.commonNotesTip') }}</view>
 				<view class="tag-block">
-					<text class="tiny">{{ t('edit.tags') }}</text>
+					<view class="row-between">
+						<text class="tiny">{{ t('edit.tags') }}</text>
+						<text v-if="tagPresets.length > 8" class="tiny preset-toggle" @click="showAllPresets = !showAllPresets">{{ showAllPresets ? t('edit.showFewerTags') : t('edit.showMoreTags') }}</text>
+					</view>
 					<view class="tag-chips">
-						<view v-for="tag in tags" :key="tag" class="tag-chip" @click="removeTag(tag)">
-							<text class="tag-text">#{{ tag }}</text>
+						<view v-for="tag in tags" :key="'sel-' + tag" class="tag-chip tag-chip-on" @click="removeTag(tag)">
+							<text class="tag-text tag-text-on">{{ tagLabelOf(tag) }}</text>
 							<text class="tag-x">✕</text>
 						</view>
 						<input class="tag-input" v-model="tagInput" :placeholder="t('edit.tagPlaceholder')" maxlength="16" @confirm="addTag" />
 						<text v-if="tagInput !== ''" class="tag-add" @click="addTag">{{ t('edit.addTag') }}</text>
+					</view>
+					<view v-if="tagPresets.length > 0" class="preset-chips">
+						<view v-for="preset in visiblePresets" :key="preset.i18n_key" class="preset-chip" :class="{ 'preset-chip-on': hasTag(preset.tag) }" @click="togglePreset(preset)">
+							<text class="preset-text">{{ presetLabel(preset) }}</text>
+						</view>
 					</view>
 				</view>
 				<view class="chips">
@@ -57,51 +87,77 @@
 					</picker>
 				</view>
 
+				<!-- 币种：外币记账按填写的汇率折算成人民币入账，转账不支持外币 -->
+				<view v-if="txType !== 'transfer'" class="fx-block">
+					<picker :range="currencyCodes" :value="currencyIndex" @change="onCurrencyChange">
+						<view class="chip">{{ t('edit.currency') }} {{ currency }}</view>
+					</picker>
+					<view v-if="currency !== 'CNY'" class="fx-inputs">
+						<input class="fx-input" v-model="fxAmountText" type="digit" :placeholder="t('edit.fxAmount')" />
+						<input class="fx-input" v-model="fxRateText" type="digit" :placeholder="t('edit.fxRate')" />
+					</view>
+					<text v-if="currency !== 'CNY'" class="tiny fx-tip">{{ t('edit.currencyTip') }}</text>
+				</view>
+
 				<view class="date-quick">
 					<view class="quick-chip" hover-class="quick-chip-hover" hover-stay-time="70" @click="pickDate(0)">{{ t('edit.today') }}</view>
 					<view class="quick-chip" hover-class="quick-chip-hover" hover-stay-time="70" @click="pickDate(-1)">{{ t('edit.yesterday') }}</view>
 				</view>
 
 				<view class="receipt-block">
-					<view v-if="receiptPath !== ''" class="receipt-thumb-wrap">
-						<image class="receipt-thumb" :src="receiptPath" mode="aspectFill"></image>
+					<view v-for="(pending, pendingIndex) in pendingPaths" :key="'rp-' + pendingIndex" class="receipt-thumb-wrap">
+						<image class="receipt-thumb" :src="pending" mode="aspectFill"></image>
+						<text class="receipt-x" @click="removePending(pendingIndex)">✕</text>
 					</view>
-					<view v-else class="receipt-thumb receipt-empty">
+					<view v-for="item in serverReceipts" :key="item.id" class="receipt-thumb receipt-empty">
 						<text class="receipt-emoji">🧾</text>
+						<text class="receipt-x" @click="removeServerReceipt(item)">✕</text>
 					</view>
 					<view class="receipt-main">
-						<text class="receipt-title">{{ t('edit.receipt') }}</text>
-						<text class="tiny">{{ hasReceipt ? t('edit.changeReceipt') : t('edit.receiptTip') }}</text>
+						<text class="receipt-title">{{ t('edit.receipts') }}{{ receiptTotal > 0 ? ' (' + receiptTotal + '/9)' : '' }}</text>
+						<text class="tiny">{{ t('edit.receiptTip') }}</text>
 					</view>
-					<text class="receipt-action" @click="pickReceipt">{{ receiptPath === '' && !hasReceipt ? t('edit.addReceipt') : t('edit.changeReceipt') }}</text>
-					<text v-if="receiptPath !== '' || hasReceipt" class="receipt-remove" @click="removeReceipt">{{ t('edit.removeReceipt') }}</text>
+					<text v-if="receiptTotal < 9" class="receipt-action" @click="pickReceipt">{{ t('edit.addReceipt') }}</text>
 				</view>
 
-				<view v-if="recentNotes.length > 0" class="suggest-block">
-					<text class="tiny">{{ t('edit.recentNotes') }}</text>
-					<view class="suggest-row">
-						<view v-for="item in recentNotes" :key="item" class="suggest-chip" @click="useNote(item)">{{ item }}</view>
-					</view>
+				<view v-if="txId !== '' && txType == 'expense'" class="tx-split" hover-class="tx-split-hover" hover-stay-time="70" @click="goSplit">
+					<text class="tx-split-text">{{ t('edit.splitAction') }}</text>
 				</view>
+
+				<view v-if="txId !== ''" class="tx-danger" hover-class="tx-danger-hover" hover-stay-time="70" @click="confirmDeleteTx">
+					<text class="tx-danger-text">{{ t('edit.deleteTx') }}</text>
+				</view>
+
 			</view>
 
 			<view class="keypad">
 				<view class="keypad-head">
+					<view class="keypad-toggle" hover-class="keypad-capsule-hover" hover-stay-time="70" @click="toggleKeypad">
+						<view class="keypad-toggle-icon" :class="{ 'keypad-toggle-icon-up': !keypadOpen }">
+							<view class="keypad-toggle-line-a"></view>
+							<view class="keypad-toggle-line-b"></view>
+						</view>
+					</view>
 					<text class="keypad-label">{{ typeLabel }}</text>
 					<text v-if="pendingHint !== ''" class="keypad-hint">{{ pendingHint }}</text>
 					<text class="keypad-amount">¥ {{ amountDisplay }}</text>
-					<view class="keypad-pct" hover-class="keypad-capsule-hover" hover-stay-time="70" @click="press('%')">
+					<view v-if="keypadOpen" class="keypad-pct" hover-class="keypad-capsule-hover" hover-stay-time="70" @click="press('%')">
 						<text class="keypad-pct-text">%</text>
 					</view>
-					<view class="keypad-back" hover-class="keypad-capsule-hover" hover-stay-time="70" @click="press('⌫')">
-						<text class="keypad-back-text">⌫</text>
-					</view>
-					<view class="keypad-clear" hover-class="keypad-capsule-hover" hover-stay-time="70" @click="clearAmount">
+					<view v-if="keypadOpen" class="keypad-clear" hover-class="keypad-capsule-hover" hover-stay-time="70" @click="clearAmount">
 						<text class="keypad-clear-text">{{ t('edit.clear') }}</text>
+					</view>
+					<view v-if="keypadOpen" class="keypad-back" hover-class="keypad-capsule-hover" hover-stay-time="70" @click="press('⌫')">
+						<view class="keypad-del-frame">
+							<view class="keypad-del-icon">
+								<view class="keypad-del-line-a"></view>
+								<view class="keypad-del-line-b"></view>
+							</view>
+						</view>
 					</view>
 				</view>
 
-				<view class="key-grid">
+				<view v-if="keypadOpen" class="key-grid">
 					<view v-for="key in keys" :key="key" class="key" hover-class="key-hover" hover-stay-time="70" @click="press(key)">
 						<text class="key-label" :class="{ 'key-label-op': isOperator(key), 'key-label-eq': key === '=' }">{{ key }}</text>
 					</view>
@@ -135,6 +191,7 @@
 		refreshTheme()
 	})
 	import { categoryLabel } from '@/utils/category.uts'
+	import { tagLabel } from '@/utils/tag.uts'
 	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
@@ -150,9 +207,18 @@
 	const tags = ref<string[]>([])
 	const tagInput = ref('')
 	const saving = ref(false)
-	// 小票：receiptPath 是本次待上传的本地临时文件；hasReceipt 表示服务端已有小票
-	const receiptPath = ref('')
-	const hasReceipt = ref(false)
+	// 键盘 sheet 可收起：收起后保留金额行与「再记/保存」，只隐藏键盘网格，方便回看上方表单
+	const keypadOpen = ref(true)
+	// 小票：pendingPaths 是本次待上传的本地临时文件；serverReceipts 是服务端已有小票（最多 9 张）
+	const pendingPaths = ref<string[]>([])
+	const serverReceipts = ref<any[]>([])
+	// 币种：CNY 直接用金额；其它币种要用「原币金额 + 汇率」折算
+	const currencyCodes = ['CNY', 'USD', 'EUR', 'JPY', 'HKD', 'GBP', 'KRW', 'AUD', 'CAD', 'SGD']
+	const currencyIndex = ref(0)
+	const currency = ref('CNY')
+	const fxAmountText = ref('')
+	const fxRateText = ref('')
+	const templateId = ref('')
 	const showAllCategories = ref(false)
 	const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '.', '0', '=', '+']
 	// 计算器引擎：按运算符优先级求值；金额统一用「分」整数，避免浮点误差。
@@ -162,6 +228,8 @@
 	// 按过 '=' 之后记住「上次运算符 + 上次操作数」，再按 '=' 可以重复运算
 	const lastOperator = ref('')
 	const lastOperand = ref(0)
+
+	const receiptTotal = computed((): number => pendingPaths.value.length + serverReceipts.value.length)
 
 	const accounts = computed((): any[] => ledger.accounts)
 
@@ -258,27 +326,201 @@
 		return text
 	})
 
-	const visibleCategories = computed((): any[] => {
-		if (showAllCategories.value) return categoryList.value
+
+	// ---------- 二级分类 ----------
+	const parentCategories = computed((): any[] => {
 		const result: any[] = []
-		const limit = categoryList.value.length < 8 ? categoryList.value.length : 8
-		for (let index = 0; index < limit; index++) {
-			result.push(categoryList.value[index])
+		for (let index = 0; index < categoryList.value.length; index++) {
+			const item = categoryList.value[index]
+			if (item.parent_id == null || item.parent_id === '') result.push(item)
 		}
 		return result
 	})
 
-	const recentNotes = computed((): string[] => {
-		const result: string[] = []
-		for (let index = 0; index < ledger.transactions.length; index++) {
-			const text = ledger.transactions[index].note
-			if (text != null && text !== '' && result.indexOf(text) < 0) {
-				result.push(text)
-			}
-			if (result.length >= 4) break
+	const visibleParents = computed((): any[] => {
+		if (showAllCategories.value) return parentCategories.value
+		const result: any[] = []
+		const limit = parentCategories.value.length < 8 ? parentCategories.value.length : 8
+		for (let index = 0; index < limit; index++) result.push(parentCategories.value[index])
+		return result
+	})
+
+	const selectedCategory = computed((): any => {
+		let found: any = null
+		for (let index = 0; index < categoryList.value.length; index++) {
+			const item = categoryList.value[index]
+			if (item.id === selectedCategoryId.value) found = item
+		}
+		return found
+	})
+
+	// 当前选中的一级分类：选中子分类时回退到它的父分类
+	const activeParent = computed((): any => {
+		const selected = selectedCategory.value
+		if (selected == null) return null
+		const parentId = selected.parent_id
+		if (parentId == null || parentId === '') return selected
+		let found: any = null
+		for (let index = 0; index < categoryList.value.length; index++) {
+			const item = categoryList.value[index]
+			if (item.id === parentId) found = item
+		}
+		return found
+	})
+
+	const activeParentLabel = computed((): string => {
+		const parent = activeParent.value
+		if (parent == null) return ''
+		return categoryLabel(parent)
+	})
+
+	const activeSubCategories = computed((): any[] => {
+		const parent = activeParent.value
+		const result: any[] = []
+		if (parent == null) return result
+		for (let index = 0; index < categoryList.value.length; index++) {
+			const item = categoryList.value[index]
+			if (item.parent_id != null && item.parent_id !== '' && item.parent_id === parent.id) result.push(item)
 		}
 		return result
 	})
+
+	// ---------- 预设标签 / 常用备注 ----------
+	const tagPresets = computed((): any[] => ledger.tagPresets)
+	const quickNotes = computed((): any[] => ledger.quickNotes)
+	const showAllPresets = ref(false)
+	const canSaveNote = computed((): boolean => note.value.trim() !== '')
+
+	// 已选中的标签常驻显示，其余先给 12 个，点「更多」展开全部
+	const visiblePresets = computed((): any[] => {
+		const all = tagPresets.value
+		if (showAllPresets.value) return all
+		const result: any[] = []
+		for (let index = 0; index < all.length; index++) {
+			const item = all[index]
+			if (hasTag(item.tag) || result.length < 12) result.push(item)
+		}
+		return result
+	})
+
+	function hasTag(tag: string): boolean {
+		return tags.value.indexOf(tag) >= 0
+	}
+
+	function presetLabel(preset: any): string {
+		return tagLabel(preset.tag, tagPresets.value)
+	}
+
+	function tagLabelOf(tag: string): string {
+		return tagLabel(tag, tagPresets.value)
+	}
+
+	function togglePreset(preset: any): void {
+		if (hasTag(preset.tag)) {
+			removeTag(preset.tag)
+			return
+		}
+		addTagValue(preset.tag)
+	}
+
+	function selectParent(cat: any): void {
+		selectedCategoryId.value = cat.id
+	}
+
+	// 只记在一级分类上：选中子分类时点它可以退回父分类
+	function selectParentOnly(): void {
+		const parent = activeParent.value
+		if (parent != null) selectedCategoryId.value = parent.id
+	}
+
+	function useNote(text: string): void {
+		note.value = text
+	}
+
+	async function saveNote(): Promise<void> {
+		const text = note.value.trim()
+		if (text === '') {
+			toast(t('edit.noteRequired'))
+			return
+		}
+		try {
+			await ledger.addQuickNote(text)
+			toast(t('edit.noteSaved'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	// 长按备注：可以置顶（最多 5 条）或删除；桌面鼠标长按不生效，所以点 × 也能删
+	function openNoteMenu(item: any): void {
+		const pinned = item.pinned === true
+		const options: string[] = [pinned ? t('edit.noteUnpin') : t('edit.notePin'), t('common.delete')]
+		uni.showActionSheet({
+			itemList: options,
+			cancelText: t('common.cancel'),
+			success: (res: ShowActionSheetSuccess): void => {
+				if (res.tapIndex === 0) pinNote(item, !pinned)
+				if (res.tapIndex === 1) confirmRemoveNote(item)
+			}
+		})
+	}
+
+	async function pinNote(item: any, pinned: boolean): Promise<void> {
+		try {
+			await ledger.pinQuickNote(item.id, pinned)
+			toast(pinned ? t('edit.notePinned') : t('edit.noteUnpinned'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function confirmRemoveNote(item: any): void {
+		uni.showModal({
+			title: t('edit.deleteNoteTitle'),
+			content: item.text,
+			confirmText: t('common.confirm'),
+			cancelText: t('common.cancel'),
+			success: (res: any): void => {
+				if (res.confirm) removeNote(item.id)
+			}
+		})
+	}
+
+	async function removeNote(id: string): Promise<void> {
+		try {
+			await ledger.removeQuickNote(id)
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	// 编辑已有账单时给一个明确的删除入口：桌面 H5 的鼠标长按不触发 longpress，列表页删不掉
+	function confirmDeleteTx(): void {
+		uni.showModal({
+			title: t('edit.deleteTxTitle'),
+			content: t('edit.deleteTxContent'),
+			confirmText: t('common.delete'),
+			cancelText: t('common.cancel'),
+			confirmColor: '#E05A5A',
+			success: (res: any): void => {
+				if (res.confirm) deleteTx()
+			}
+		})
+	}
+
+	function goSplit(): void {
+		uni.navigateTo({ url: '/pages/splits/splits?tx=' + txId.value })
+	}
+
+	async function deleteTx(): Promise<void> {
+		try {
+			await api.transactions.remove(txId.value)
+			toast(t('edit.deleted'), 'success')
+			setTimeout(() => uni.reLaunch({ url: '/pages/list/list' }), 600)
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
 
 	const typeLabel = computed((): string => {
 		if (txType.value == 'income') return t('list.typeIncome')
@@ -291,6 +533,9 @@
 		if (options != null && options.id != null) {
 			txId.value = options.id.toString()
 		}
+		if (options != null && options.templateId != null) {
+			templateId.value = options.templateId.toString()
+		}
 		init()
 	})
 
@@ -302,6 +547,8 @@
 		try {
 			await ledger.loadAccounts()
 			await ledger.loadCategories()
+			await ledger.loadTags()
+			await ledger.loadQuickNotes()
 			await ledger.loadTransactions(localMonth(), '', 1)
 			if (txId.value !== '') {
 				await loadForEdit()
@@ -309,6 +556,7 @@
 				setDefaultCategory()
 				if (accounts.value.length > 1) toIndex.value = 1
 				if (accounts.value.length <= 1) toIndex.value = 0
+				if (templateId.value !== '') await applyTemplate()
 			}
 		} catch (error) {
 			toast((error as Error).message)
@@ -339,7 +587,7 @@
 		selectedCategoryId.value = found.category_id != null ? found.category_id : ''
 		date.value = found.occurred_at.slice(0, 10)
 		note.value = found.note
-		hasReceipt.value = found.has_receipt == true
+		if (found.has_receipt == true) await loadReceipts()
 		const loadedTags = found.tags as string[]
 			tags.value = loadedTags == null ? [] : loadedTags
 		for (let index = 0; index < categoryList.value.length; index++) {
@@ -358,9 +606,11 @@
 
 	function setDefaultCategory(): void {
 		if (selectedCategoryId.value !== '') return
-		if (categoryList.value.length > 0) {
-			selectedCategoryId.value = categoryList.value[0].id
+		if (parentCategories.value.length > 0) {
+			selectedCategoryId.value = parentCategories.value[0].id
+			return
 		}
+		if (categoryList.value.length > 0) selectedCategoryId.value = categoryList.value[0].id
 	}
 
 	function switchType(type: string): void {
@@ -466,6 +716,10 @@
 		}
 	}
 
+	function toggleKeypad(): void {
+		keypadOpen.value = !keypadOpen.value
+	}
+
 	function clearAmount(): void {
 		amountText.value = '0'
 		resetFormula()
@@ -487,17 +741,14 @@
 		})
 	}
 
-	function addTag(): void {
-		const value = tagInput.value.trim().replace('#', '')
+	// 预设标签和手输标签都走这里：去 '#', 限长 16 字、最多 8 个
+	function addTagValue(value: string): void {
 		if (value === '') return
 		if (value.length > 16) {
 			toast(t('edit.tagTooLong'))
 			return
 		}
-		if (tags.value.indexOf(value) >= 0) {
-			tagInput.value = ''
-			return
-		}
+		if (tags.value.indexOf(value) >= 0) return
 		if (tags.value.length >= 8) {
 			toast(t('edit.tooManyTags'))
 			return
@@ -506,6 +757,11 @@
 		for (let index = 0; index < tags.value.length; index++) next.push(tags.value[index])
 		next.push(value)
 		tags.value = next
+	}
+
+	function addTag(): void {
+		const value = tagInput.value.trim().replace('#', '')
+		addTagValue(value)
 		tagInput.value = ''
 	}
 
@@ -515,10 +771,6 @@
 			if (tags.value[index] !== tag) next.push(tags.value[index])
 		}
 		tags.value = next
-	}
-
-	function useNote(text: string): void {
-		note.value = text
 	}
 
 	function onAccountChange(event: any): void {
@@ -545,6 +797,14 @@
 			return
 		}
 		const cents = yuanToCents(amountText.value)
+		if (currency.value !== 'CNY' && txId.value === '') {
+			const fxCents = yuanToCents(fxAmountText.value)
+			const fxRate = fxRateOf()
+			if (fxCents <= 0 || fxRate <= 0) {
+				toast(t('edit.needFx'))
+				return
+			}
+		}
 		if (cents <= 0) {
 			toast(t('edit.needAmount'))
 			return
@@ -580,6 +840,9 @@
 					type: txType.value,
 					tags: tags.value,
 					amount: cents,
+					currency: currency.value,
+					original_amount: currency.value === 'CNY' ? null : yuanToCents(fxAmountText.value),
+					rate: currency.value === 'CNY' ? 1.0 : fxRateOf(),
 					account_id: selectedAccountId.value === '' ? null : selectedAccountId.value,
 					to_account_id: txType.value === 'transfer' ? accounts.value[toIndex.value].id : null,
 					category_id: txType.value === 'transfer' ? null : selectedCategoryId.value,
@@ -590,16 +853,19 @@
 				if (created != null && created.id != null) savedId = created.id.toString()
 			}
 			// 小票在流水保存成功后再上传：失败只提示，不影响这笔账
-			if (receiptPath.value !== '' && savedId !== '') {
-				try {
-					await api.receipts.upload(savedId, receiptPath.value)
-					hasReceipt.value = true
-					receiptPath.value = ''
-				} catch (error) {
-					receiptFailed = true
+			if (pendingPaths.value.length > 0 && savedId !== '') {
+				for (let index = 0; index < pendingPaths.value.length; index++) {
+					try {
+						await api.receipts.upload(savedId, pendingPaths.value[index])
+					} catch (error) {
+						receiptFailed = true
+					}
 				}
+				pendingPaths.value = []
+				await loadReceipts()
 			}
 			await ledger.loadAccounts()
+			await ledger.loadQuickNotes()
 			toast(t('edit.saved'), 'success')
 			if (receiptFailed) {
 				setTimeout(() => toast(t('edit.receiptFailed')), 800)
@@ -625,14 +891,77 @@
 		date.value = shiftDate(localDate(), delta)
 	}
 
+	function fxRateOf(): number {
+		const value = parseFloat(fxRateText.value)
+		return isNaN(value) ? 0 : value
+	}
+
+	function onCurrencyChange(event: any): void {
+		const index = (event as any).detail.value as number
+		currencyIndex.value = index
+		currency.value = currencyCodes[index]
+	}
+
+	async function loadReceipts(): Promise<void> {
+		if (txId.value === '') {
+			serverReceipts.value = []
+			return
+		}
+		try {
+			const data = await api.receipts.list(txId.value)
+			const items = data.items as any[]
+			serverReceipts.value = items == null ? [] : items
+		} catch (error) {
+			serverReceipts.value = []
+		}
+	}
+
+	async function applyTemplate(): Promise<void> {
+		try {
+			const data = await api.templates.list()
+			const items = data.items as any[]
+			if (items == null) return
+			let found: any = null
+			for (let index = 0; index < items.length; index++) {
+				if (items[index].id == templateId.value) {
+					found = items[index]
+					break
+				}
+			}
+			if (found == null) return
+			txType.value = found.type
+			amountText.value = centsToInput(found.amount)
+			if (found.category_id != null) selectedCategoryId.value = found.category_id
+			note.value = found.note == null ? '' : found.note
+			const loadedTags = found.tags as string[]
+			tags.value = loadedTags == null ? [] : loadedTags
+			for (let index = 0; index < accounts.value.length; index++) {
+				if (found.account_id != null && accounts.value[index].id == found.account_id) {
+					accountIndex.value = found.type === 'transfer' ? index : index + 1
+				}
+			}
+			if (found.type !== 'transfer') await api.templates.use(templateId.value)
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
 	function pickReceipt(): void {
 		try {
+			const remaining = 9 - receiptTotal.value
+			if (remaining <= 0) return
 			uni.chooseImage({
-				count: 1,
+				count: remaining,
 				sizeType: ['compressed'],
 				success: (res: any) => {
 					const paths = res.tempFilePaths as string[]
-					if (paths != null && paths.length > 0) receiptPath.value = paths[0]
+					if (paths == null) return
+					const next = pendingPaths.value.slice()
+					for (let index = 0; index < paths.length; index++) {
+						if (next.length >= 9) break
+						next.push(paths[index])
+					}
+					pendingPaths.value = next
 				}
 			})
 		} catch (error) {
@@ -640,16 +969,19 @@
 		}
 	}
 
-	async function removeReceipt(): Promise<void> {
-		receiptPath.value = ''
-		if (txId.value !== '' && hasReceipt.value) {
-			hasReceipt.value = false
-			try {
-				await api.receipts.remove(txId.value)
-			} catch (error) {
-				hasReceipt.value = true
-				toast((error as Error).message)
-			}
+	function removePending(index: number): void {
+		const next = pendingPaths.value.slice()
+		next.splice(index, 1)
+		pendingPaths.value = next
+	}
+
+	async function removeServerReceipt(item: any): Promise<void> {
+		if (txId.value === '') return
+		try {
+			await api.receipts.removeOne(txId.value, item.id)
+			await loadReceipts()
+		} catch (error) {
+			toast((error as Error).message)
 		}
 	}
 
@@ -663,8 +995,118 @@
 </script>
 
 <style>
+	/* ---------- 二级分类 ---------- */
+	.sub-block {
+		margin-top: 18rpx;
+		padding: 16rpx 20rpx 6rpx;
+		background-color: var(--brand-tint);
+		border-radius: 22rpx;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.sub-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.sub-only {
+		color: var(--brand-deep);
+		padding: 4rpx 8rpx;
+	}
+
+	.sub-chips {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		margin-top: 10rpx;
+	}
+
+	.sub-chip {
+		padding: 8rpx 20rpx;
+		margin-right: 12rpx;
+		margin-bottom: 10rpx;
+		border-radius: 999rpx;
+		background-color: var(--surface);
+	}
+
+	.sub-chip-active {
+		background-color: var(--brand);
+	}
+
+	.sub-chip-text {
+		font-size: 24rpx;
+		color: var(--ink-2);
+	}
+
+	.sub-chip-text-on {
+		color: var(--on-brand);
+		font-weight: 600;
+	}
+
+	/* ---------- 预设标签 ---------- */
+	.tag-chip-on {
+		background-color: var(--brand-tint);
+	}
+
+	.tag-text-on {
+		color: var(--brand-deep);
+	}
+
+	.preset-toggle {
+		color: var(--brand-deep);
+	}
+
+	.preset-chips {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		margin-top: 12rpx;
+	}
+
+	.preset-chip {
+		padding: 8rpx 20rpx;
+		margin-right: 12rpx;
+		margin-bottom: 10rpx;
+		border-radius: 999rpx;
+		background-color: var(--surface-2);
+	}
+
+	.preset-chip-on {
+		background-color: var(--brand-tint);
+	}
+
+	.preset-text {
+		font-size: 24rpx;
+		color: var(--ink-2);
+	}
+
+	/* ---------- 常用备注 ---------- */
+	.note-bar {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 14rpx;
+	}
+
+	.note-save {
+		color: var(--brand-deep);
+		font-size: 24rpx;
+		padding: 4rpx 10rpx;
+	}
+
+	.suggest-empty {
+		margin-top: 8rpx;
+	}
 	.edit-page {
-		padding-bottom: 540rpx;
+		padding-bottom: 260rpx;
+	}
+
+	.edit-keys {
+		padding-bottom: 560rpx;
 	}
 
 	.seg-row {
@@ -692,6 +1134,34 @@
 		color: var(--brand-deep);
 	}
 
+.fx-block {
+		display: flex;
+		flex-direction: column;
+		margin-top: 16rpx;
+	}
+
+	.fx-inputs {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-top: 12rpx;
+	}
+
+	.fx-input {
+		flex: 1;
+		height: 76rpx;
+		padding: 0 20rpx;
+		margin-right: 12rpx;
+		background-color: var(--surface-2);
+		border-radius: 20rpx;
+		font-size: 26rpx;
+		color: var(--ink);
+	}
+
+	.fx-tip {
+		margin-top: 8rpx;
+	}
+
 	.receipt-block {
 		display: flex;
 		flex-direction: row;
@@ -701,6 +1171,20 @@
 		border-top-width: 1rpx;
 		border-top-style: solid;
 		border-top-color: var(--hairline);
+	}
+
+.receipt-x {
+		position: absolute;
+		top: -6rpx;
+		right: -6rpx;
+		width: 34rpx;
+		height: 34rpx;
+		line-height: 34rpx;
+		text-align: center;
+		border-radius: 17rpx;
+		background-color: var(--expense);
+		color: #FFFFFF;
+		font-size: 20rpx;
 	}
 
 	.receipt-thumb-wrap {
@@ -802,6 +1286,48 @@
 		color: var(--brand-deep);
 		font-size: 23rpx;
 		font-weight: 600;
+	}
+
+	.tx-danger {
+		margin-top: 20rpx;
+		height: 76rpx;
+		border-radius: 20rpx;
+		background-color: var(--tone-red);
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.tx-danger-hover {
+		opacity: 0.72;
+	}
+
+	.tx-split {
+		margin-top: 20rpx;
+		height: 76rpx;
+		border-radius: 20rpx;
+		background-color: var(--brand-tint);
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.tx-split-hover {
+		opacity: 0.72;
+	}
+
+	.tx-split-text {
+		font-size: 25rpx;
+		font-weight: 600;
+		color: var(--brand-deep);
+	}
+
+	.tx-danger-text {
+		font-size: 25rpx;
+		font-weight: 600;
+		color: var(--expense);
 	}
 
 	.tone-0 {
@@ -925,16 +1451,33 @@
 	}
 
 	.suggest-chip {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
 		background-color: var(--tone-violet);
-		color: var(--violet-ink);
-		font-size: 22rpx;
 		height: 58rpx;
-		line-height: 58rpx;
 		padding-left: 20rpx;
-		padding-right: 20rpx;
+		padding-right: 8rpx;
 		border-radius: 999rpx;
 		margin-right: 12rpx;
 		margin-bottom: 8rpx;
+	}
+
+	.suggest-text {
+		font-size: 22rpx;
+		color: var(--violet-ink);
+	}
+
+	/* 鼠标/触摸都能用的删除按钮：H5 长按不可靠，必须给一个可点区域 */
+	.suggest-del {
+		width: 32rpx;
+		height: 58rpx;
+		line-height: 58rpx;
+		text-align: center;
+		font-size: 24rpx;
+		color: var(--violet-ink);
+		opacity: 0.65;
+		margin-left: 6rpx;
 	}
 
 	/* ---------- 键盘 sheet ---------- */
@@ -1001,7 +1544,52 @@
 		font-weight: 600;
 	}
 
-	/* 清空与退格做成胶囊按钮：明确可点，且命中区域不小于 56rpx */
+	/* 收起 / 展开键盘：胶囊按钮，放在「支出 / 收入」左侧，命中区域 56rpx */
+	.keypad-toggle {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		width: 56rpx;
+		height: 56rpx;
+		border-radius: 999rpx;
+		margin-right: 8rpx;
+	}
+
+	.keypad-toggle-icon {
+		position: relative;
+		width: 24rpx;
+		height: 12rpx;
+	}
+
+	/* 收起态把箭头翻上来，提示「点我可以展开」 */
+	.keypad-toggle-icon-up {
+		transform: rotate(180deg);
+	}
+
+	.keypad-toggle-line-a {
+		position: absolute;
+		left: 0;
+		top: 3rpx;
+		width: 14rpx;
+		height: 3rpx;
+		border-radius: 3rpx;
+		background-color: var(--brand-deep);
+		transform: rotate(35deg);
+	}
+
+	.keypad-toggle-line-b {
+		position: absolute;
+		right: 0;
+		top: 3rpx;
+		width: 14rpx;
+		height: 3rpx;
+		border-radius: 3rpx;
+		background-color: var(--brand-deep);
+		transform: rotate(-35deg);
+	}
+
+	/* 清空与删除做成胶囊按钮：明确可点，且命中区域不小于 56rpx */
 	.keypad-back {
 		display: flex;
 		flex-direction: row;
@@ -1010,16 +1598,53 @@
 		width: 78rpx;
 		height: 56rpx;
 		border-radius: 999rpx;
-		background-color: var(--surface-2);
+		background-color: var(--brand-tint);
 		margin-left: 10rpx;
 	}
 
-	.keypad-back-text {
-		color: var(--ink-2);
-		font-size: 28rpx;
+	/* 删除（退格）：箭头键帽轮廓 + 叉，绿色系，不依赖字体字形 */
+	.keypad-del-frame {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		width: 42rpx;
+		height: 28rpx;
+		border-width: 2rpx;
+		border-style: solid;
+		border-color: var(--brand-deep);
+		border-radius: 14rpx 8rpx 8rpx 14rpx;
 	}
 
-	.keypad-clear {
+	.keypad-del-icon {
+		position: relative;
+		width: 18rpx;
+		height: 18rpx;
+	}
+
+	.keypad-del-line-a {
+		position: absolute;
+		left: 0;
+		top: 8rpx;
+		width: 18rpx;
+		height: 3rpx;
+		border-radius: 3rpx;
+		background-color: var(--brand-deep);
+		transform: rotate(45deg);
+	}
+
+	.keypad-del-line-b {
+		position: absolute;
+		left: 0;
+		top: 8rpx;
+		width: 18rpx;
+		height: 3rpx;
+		border-radius: 3rpx;
+		background-color: var(--brand-deep);
+		transform: rotate(-45deg);
+	}
+
+		.keypad-clear {
 		display: flex;
 		flex-direction: row;
 		align-items: center;

@@ -9,8 +9,8 @@
 		</view>
 
 		<view class="seg seg-block">
-			<view class="seg-item" :class="{ 'seg-item-active': kind === 'expense' }" @click="kind = 'expense'">{{ t('stats.expenseReport') }}</view>
-			<view class="seg-item" :class="{ 'seg-item-active': kind === 'income' }" @click="kind = 'income'">{{ t('stats.incomeReport') }}</view>
+			<view class="seg-item" :class="{ 'seg-item-active': kind === 'expense' }" @click="switchKind('expense')">{{ t('stats.expenseReport') }}</view>
+			<view class="seg-item" :class="{ 'seg-item-active': kind === 'income' }" @click="switchKind('income')">{{ t('stats.incomeReport') }}</view>
 		</view>
 
 		<view class="card summary-card">
@@ -27,6 +27,15 @@
 		</view>
 
 		<view class="card">
+			<text class="section-title">{{ t('stats.dimensionTitle') }}</text>
+			<view class="dim-chips">
+				<view v-for="item in dimensions" :key="item.key" class="dim-chip" :class="dimension === item.key ? 'dim-chip-active' : ''" @click="switchDimension(item.key)">
+					<text class="dim-chip-text" :class="dimension === item.key ? 'dim-chip-text-active' : ''">{{ item.label }}</text>
+				</view>
+			</view>
+		</view>
+
+		<view v-if="dimension === 'category'" class="card">
 			<text class="section-title">{{ t('stats.ranking') }}</text>
 			<view v-if="items.length === 0" class="empty">{{ t('stats.emptyKind', { kind: kindLabel }) }}</view>
 			<login-hint></login-hint>
@@ -41,6 +50,27 @@
 					</view>
 					<view class="bar-track">
 						<view class="bar-fill" :style="'width:' + item.percent + '%;background-color:' + item.color"></view>
+					</view>
+					<text class="tiny">{{ t('stats.itemMeta', { percent: item.percent, entries: tn('stats.countEntries', item.count) }) }}</text>
+				</view>
+			</view>
+		</view>
+
+		<view v-else class="card">
+			<view class="row-between">
+				<text class="section-title">{{ currentDimensionLabel }}</text>
+				<text class="tiny">{{ formatCents(dimTotal) }}</text>
+			</view>
+			<login-hint></login-hint>
+			<view v-if="dimItems.length === 0" class="empty">{{ t('stats.dimensionsEmpty') }}</view>
+			<view v-for="item in dimItems" :key="item.key" class="rank-row">
+				<view class="rank-main">
+					<view class="row-between">
+						<text class="rank-name">{{ dimLabel(item) }}</text>
+						<text class="amount" :class="kind === 'expense' ? 'expense' : 'income'">{{ formatCents(item.amount) }}</text>
+					</view>
+					<view class="bar-track">
+						<view class="bar-fill dim-bar" :style="'width:' + item.percent + '%'"></view>
 					</view>
 					<text class="tiny">{{ t('stats.itemMeta', { percent: item.percent, entries: tn('stats.countEntries', item.count) }) }}</text>
 				</view>
@@ -95,6 +125,7 @@
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useStatsStore } from '@/stores/stats.uts'
 	import { useBudgetStore } from '@/stores/budget.uts'
+	import { api } from '@/services/api.uts'
 	import { formatCents, yuanToCents } from '@/utils/money.uts'
 	import { monthShort } from '@/utils/date.uts'
 	import { localMonth, monthTitle, shiftMonth } from '@/utils/date.uts'
@@ -111,6 +142,27 @@
 	const kind = ref('expense')
 	const kindLabel = computed((): string => kind.value == 'expense' ? t('list.typeExpense') : t('list.typeIncome'))
 	const budgetInput = ref('')
+	const dimension = ref('category')
+	const dimItems = ref<any[]>([])
+	const dimTotal = ref(0)
+
+	const dimensions = computed((): any[] => {
+		const result: any[] = []
+		result.push({ key: 'category', label: t('stats.dimCategory') })
+		result.push({ key: 'account', label: t('stats.dimAccount') })
+		result.push({ key: 'tag', label: t('stats.dimTag') })
+		result.push({ key: 'week', label: t('stats.dimWeek') })
+		result.push({ key: 'weekday', label: t('stats.dimWeekday') })
+		return result
+	})
+
+	const currentDimensionLabel = computed((): string => {
+		for (let index = 0; index < dimensions.value.length; index++) {
+			const entry = dimensions.value[index]
+			if (entry.key == dimension.value) return entry.label
+		}
+		return t('stats.ranking')
+	})
 
 	const overview = computed((): any => {
 		if (stats.overview == null) {
@@ -159,6 +211,7 @@
 			await stats.load(month.value)
 			await stats.loadIncome(month.value)
 			await budget.load(month.value)
+			await loadDimension()
 			budgetInput.value = budget.amount > 0 ? (budget.amount / 100).toFixed(2) : ''
 		} catch (error) {
 			toast((error as Error).message)
@@ -178,6 +231,49 @@
 	function switchMonth(target: string): void {
 		month.value = target
 		load()
+	}
+
+	function switchKind(value: string): void {
+		if (kind.value == value) return
+		kind.value = value
+		loadDimension()
+	}
+
+	function switchDimension(key: string): void {
+		if (dimension.value == key) return
+		dimension.value = key
+		dimItems.value = []
+		dimTotal.value = 0
+		loadDimension()
+	}
+
+	async function loadDimension(): Promise<void> {
+		if (dimension.value == 'category') return
+		if (!auth.loggedIn) return
+		try {
+			const data = await api.stats.dimensions(dimension.value, kind.value, month.value)
+			const rows = data.items as any[]
+			dimItems.value = rows == null ? [] : rows
+			dimTotal.value = data.total as number
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function dimLabel(item: any): string {
+		const i18nKey = item.i18n_key as string
+		if (i18nKey != null && i18nKey != '') return t('stats.unboundAccount')
+		if (dimension.value == 'weekday') return t('date.week' + weekdayIndex(item.key))
+		if (dimension.value == 'week') return t('stats.weekLabel', { n: item.key })
+		const label = item.label as string
+		if (label != null && label != '') return label
+		return item.key
+	}
+
+	function weekdayIndex(value: string): string {
+		if (value == '0') return '7'
+		if (value == '6') return '6'
+		return value
 	}
 
 	function trendValue(item: any): number {
@@ -277,6 +373,39 @@
 
 	.allocation-seg {
 		height: 20rpx;
+	}
+
+	.dim-chips {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		margin-top: 14rpx;
+	}
+
+	.dim-chip {
+		padding: 10rpx 24rpx;
+		margin-right: 12rpx;
+		margin-top: 10rpx;
+		background-color: var(--surface-2);
+		border-radius: 999rpx;
+	}
+
+	.dim-chip-active {
+		background-color: var(--brand);
+	}
+
+	.dim-chip-text {
+		font-size: 23rpx;
+		color: var(--ink-3);
+	}
+
+	.dim-chip-text-active {
+		color: #FFFFFF;
+		font-weight: 600;
+	}
+
+	.dim-bar {
+		background-color: var(--brand);
 	}
 
 	.rank-row {

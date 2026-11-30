@@ -25,6 +25,14 @@
 			"style": { "navigationBarTitleText": "资产" }
 		},
 		{
+			"path": "pages/ledgers/ledgers",
+			"style": { "navigationBarTitleText": "账本" }
+		},
+		{
+			"path": "pages/splits/splits",
+			"style": { "navigationBarTitleText": "AA 分账" }
+		},
+		{
 			"path": "pages/categories/categories",
 			"style": { "navigationBarTitleText": "分类" }
 		},
@@ -51,6 +59,26 @@
 		{
 			"path": "pages/trash/trash",
 			"style": { "navigationBarTitleText": "回收站" }
+		},
+		{
+			"path": "pages/tags/tags",
+			"style": { "navigationBarTitleText": "标签管理" }
+		},
+		{
+			"path": "pages/templates/templates",
+			"style": { "navigationBarTitleText": "记账模板" }
+		},
+		{
+			"path": "pages/debts/debts",
+			"style": { "navigationBarTitleText": "借入借出" }
+		},
+		{
+			"path": "pages/goals/goals",
+			"style": { "navigationBarTitleText": "储蓄目标" }
+		},
+		{
+			"path": "pages/fx/fx",
+			"style": { "navigationBarTitleText": "汇率设置" }
 		},
 		{
 			"path": "pages/security/security",

@@ -35,6 +35,19 @@
 				<text class="field-label">{{ t('accounts.initialBalance') }}</text>
 				<input class="field-input" v-model="initial" type="digit" :placeholder="t('accounts.initialPlaceholder')" />
 			</view>
+			<!-- 信用卡特有：额度 / 账单日 / 还款日 -->
+			<view v-if="isCreditForm" class="field">
+				<text class="field-label">{{ t('accounts.creditLimit') }}</text>
+				<input class="field-input" v-model="creditLimitText" type="digit" :placeholder="t('accounts.initialPlaceholder')" />
+			</view>
+			<view v-if="isCreditForm" class="field">
+				<text class="field-label">{{ t('accounts.billDay') }}</text>
+				<input class="field-input" v-model="billDayText" type="number" placeholder="1-28" />
+			</view>
+			<view v-if="isCreditForm" class="field">
+				<text class="field-label">{{ t('accounts.dueDay') }}</text>
+				<input class="field-input" v-model="dueDayText" type="number" placeholder="1-28" />
+			</view>
 			<view class="form-actions">
 				<button class="btn-soft form-btn" @click="cancelEdit">{{ t('common.cancel') }}</button>
 				<button class="btn-primary form-btn" @click="submitForm">{{ editingId === '' ? t('accounts.add') : t('common.save') }}</button>
@@ -55,7 +68,14 @@
 				</view>
 				<view class="account-main">
 					<text class="account-name">{{ account.name }}</text>
-					<text class="tiny">{{ typeLabel(account.type) }}</text>
+					<text class="tiny">{{ typeLabel(account.type) }}{{ account.currency != null && account.currency != 'CNY' ? ' · ' + account.currency : '' }}</text>
+					<text v-if="account.type == 'credit'" class="tiny">
+						{{ t('accounts.creditUsed') }} {{ formatCents(account.credit_used == null ? 0 : account.credit_used) }} ·
+						{{ t('accounts.creditAvailable') }} {{ formatCents(account.credit_available == null ? 0 : account.credit_available) }}
+					</text>
+					<text v-if="account.type == 'credit' && account.due_in_days != null" class="tiny due-tiny">
+						{{ account.due_in_days < 0 ? tn('accounts.overdueDays', 0 - account.due_in_days) : tn('accounts.dueInDays', account.due_in_days) }}
+					</text>
 				</view>
 				<view class="account-right">
 					<text class="amount" :class="account.balance < 0 ? 'expense' : ''">{{ formatCents(account.balance) }}</text>
@@ -96,6 +116,12 @@
 	const initial = ref('')
 	const showForm = ref(false)
 	const editingId = ref('')
+	// 信用卡字段（额度、账单日、还款日），非信用卡账户不显示
+	const creditLimitText = ref('')
+	const billDayText = ref('')
+	const dueDayText = ref('')
+
+	const isCreditForm = computed((): boolean => typeValues[typeIndex.value] == 'credit')
 
 	const assets = computed((): number => {
 		let total = 0
@@ -163,6 +189,9 @@
 		for (let index = 0; index < typeValues.length; index++) {
 			if (typeValues[index] == account.type) typeIndex.value = index
 		}
+		creditLimitText.value = account.credit_limit != null && account.credit_limit > 0 ? (account.credit_limit / 100).toFixed(2) : ''
+		billDayText.value = account.bill_day != null ? account.bill_day.toString() : ''
+		dueDayText.value = account.due_day != null ? account.due_day.toString() : ''
 		showForm.value = true
 	}
 
@@ -170,6 +199,9 @@
 		editingId.value = ''
 		name.value = ''
 		initial.value = ''
+		creditLimitText.value = ''
+		billDayText.value = ''
+		dueDayText.value = ''
 		showForm.value = false
 	}
 
@@ -180,11 +212,22 @@
 		}
 		try {
 			const cents = initial.value.trim() === '' ? 0 : yuanToCents(initial.value)
+			// 信用卡字段：只对 credit 类型下发，空值表示不设置
+			const extra: any = {}
+			if (isCreditForm.value) {
+				if (creditLimitText.value.trim() !== '') extra.credit_limit = yuanToCents(creditLimitText.value)
+				if (billDayText.value.trim() !== '') extra.bill_day = parseInt(billDayText.value)
+				if (dueDayText.value.trim() !== '') extra.due_day = parseInt(dueDayText.value)
+			}
 			if (editingId.value === '') {
-				await ledger.createAccount(name.value.trim(), typeValues[typeIndex.value], cents)
+				await ledger.createAccount(name.value.trim(), typeValues[typeIndex.value], cents, extra)
 				toast(t('accounts.added'), 'success')
 			} else {
-				await ledger.updateAccount(editingId.value, { name: name.value.trim(), initial_balance: cents })
+				const payload: any = { name: name.value.trim(), initial_balance: cents }
+				if (extra.credit_limit != null) payload.credit_limit = extra.credit_limit
+				if (extra.bill_day != null) payload.bill_day = extra.bill_day
+				if (extra.due_day != null) payload.due_day = extra.due_day
+				await ledger.updateAccount(editingId.value, payload)
 				toast(t('edit.saved'), 'success')
 			}
 			cancelEdit()
@@ -349,6 +392,10 @@
 	}
 
 	/* ---------- 账户列表 ---------- */
+	.due-tiny {
+		color: var(--expense);
+	}
+
 	.account-row {
 		display: flex;
 		flex-direction: row;

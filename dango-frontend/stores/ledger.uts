@@ -8,6 +8,8 @@ export const useLedgerStore = defineStore('ledger', () => {
 	const accounts = ref<any[]>([])
 	const totalBalance = ref(0)
 	const categories = ref<any[]>([])
+	const tagPresets = ref<any[]>([])
+	const quickNotes = ref<any[]>([])
 	const transactions = ref<any[]>([])
 	const monthTransactions = ref<any[]>([])
 	const total = ref(0)
@@ -24,6 +26,39 @@ export const useLedgerStore = defineStore('ledger', () => {
 	async function loadCategories(): Promise<void> {
 		const data = await api.categories.list()
 		categories.value = data as any[]
+	}
+
+	/**
+	 * 标签库：/api/tags/library 返回用户自己的标签（首次进入自动灌 20 条预设），
+	 * 元素形如 { id, tag, i18n_key, count }；i18n_key 用于把预设标签翻成当前语言。
+	 */
+	async function loadTags(): Promise<void> {
+		const data = await api.tags.library()
+		const items = data.items as any[]
+		tagPresets.value = items == null ? [] : items
+	}
+
+	/** 常用备注：记账时后端自动积累，也可以手动保存/删除 */
+	async function loadQuickNotes(): Promise<void> {
+		const data = await api.quickNotes.list()
+		const items = data.items as any[]
+		quickNotes.value = items == null ? [] : items
+	}
+
+	async function addQuickNote(text: string): Promise<void> {
+		await api.quickNotes.create(text)
+		await loadQuickNotes()
+	}
+
+	async function removeQuickNote(id: string): Promise<void> {
+		await api.quickNotes.remove(id)
+		await loadQuickNotes()
+	}
+
+	/** 置顶 / 取消置顶常用备注（列表里置顶的排在前面） */
+	async function pinQuickNote(id: string, pinned: boolean): Promise<void> {
+		await api.quickNotes.pin(id, pinned)
+		await loadQuickNotes()
 	}
 
 	async function loadTransactions(month: string = '', keyword: string = '', targetPage: number = 1, filters: any = null): Promise<void> {
@@ -80,8 +115,8 @@ export const useLedgerStore = defineStore('ledger', () => {
 		await loadAccounts()
 	}
 
-	async function createAccount(name: string, type: string, initialBalance: number): Promise<void> {
-		await api.accounts.create(name, type, initialBalance)
+	async function createAccount(name: string, type: string, initialBalance: number, extra: any = null): Promise<void> {
+		await api.accounts.create(name, type, initialBalance, extra)
 		await loadAccounts()
 	}
 
@@ -100,8 +135,8 @@ export const useLedgerStore = defineStore('ledger', () => {
 		await loadAccounts()
 	}
 
-	async function createCategory(name: string, kind: string, icon: string, color: string = '#FF8A65'): Promise<void> {
-		await api.categories.create(name, kind, icon, color)
+	async function createCategory(name: string, kind: string, icon: string, color: string = '#FF8A65', parentId: string = ''): Promise<void> {
+		await api.categories.create(name, kind, icon, color, parentId)
 		await loadCategories()
 	}
 
@@ -141,6 +176,9 @@ export const useLedgerStore = defineStore('ledger', () => {
 		accounts,
 		totalBalance,
 		categories,
+		tagPresets,
+		quickNotes,
+		pinQuickNote,
 		transactions,
 		monthTransactions,
 		total,
@@ -149,6 +187,10 @@ export const useLedgerStore = defineStore('ledger', () => {
 		loading,
 		loadAccounts,
 		loadCategories,
+		loadTags,
+		loadQuickNotes,
+		addQuickNote,
+		removeQuickNote,
 		loadTransactions,
 		loadMore,
 		loadMonthTransactions,

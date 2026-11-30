@@ -2,8 +2,8 @@
 	<view class="page" :class="themeClass">
 		<view class="page-fill"></view>
 		<view class="seg seg-block">
-			<view class="seg-item" :class="{ 'seg-item-active': kind === 'expense' }" @click="kind = 'expense'">{{ t('categories.expenseTab') }}</view>
-			<view class="seg-item" :class="{ 'seg-item-active': kind === 'income' }" @click="kind = 'income'">{{ t('categories.incomeTab') }}</view>
+			<view class="seg-item" :class="{ 'seg-item-active': kind === 'expense' }" @click="switchKind('expense')">{{ t('categories.expenseTab') }}</view>
+			<view class="seg-item" :class="{ 'seg-item-active': kind === 'income' }" @click="switchKind('income')">{{ t('categories.incomeTab') }}</view>
 		</view>
 
 		<view class="card">
@@ -13,20 +13,34 @@
 			</view>
 			<view v-if="list.length === 0" class="empty">{{ t('categories.empty') }}</view>
 			<login-hint></login-hint>
-			<view class="cat-grid">
-				<view v-for="(item, index) in list" :key="item.id" class="cat-item" @longpress="confirmDelete(item)">
-					<view class="cat-icon" :class="toneClass(index)">
-						<text class="cat-emoji">{{ item.icon }}</text>
-						<view v-if="!item.is_system" class="cat-del" @click.stop="confirmDelete(item)">×</view>
+			<view v-for="group in groups" :key="group.parent.id" class="group">
+				<view class="group-head" @longpress="confirmDelete(group.parent)">
+					<view class="cat-icon" :class="toneClass(group.tone)">
+						<text class="cat-emoji">{{ group.parent.icon }}</text>
+						<view v-if="!group.parent.is_system" class="cat-del" @click.stop="confirmDelete(group.parent)">×</view>
 					</view>
-					<text class="cat-name">{{ categoryLabel(item) }}</text>
-					<text class="cat-flag">{{ item.is_system ? t('categories.system') : t('categories.custom') }}</text>
+					<view class="group-main">
+						<text class="group-name">{{ categoryLabel(group.parent) }}</text>
+						<text class="cat-flag">{{ (group.parent.is_system ? t('categories.system') : t('categories.custom')) + (group.subs.length > 0 ? ' · ' + group.subs.length.toString() : '') }}</text>
+					</view>
+				</view>
+				<view v-if="group.subs.length > 0" class="sub-chips">
+					<view v-for="sub in group.subs" :key="sub.id" class="sub-chip" @longpress="confirmDelete(sub)">
+						<text class="sub-chip-text">{{ sub.icon + ' ' + categoryLabel(sub) }}</text>
+						<view v-if="!sub.is_system" class="sub-del" @click.stop="confirmDelete(sub)">×</view>
+					</view>
 				</view>
 			</view>
 		</view>
 
 		<view class="card">
 			<text class="section-title">{{ kind === 'expense' ? t('categories.addExpense') : t('categories.addIncome') }}</text>
+			<view class="field">
+				<text class="field-label">{{ t('categories.fieldParent') }}</text>
+				<picker class="field-picker" :range="parentLabels" :value="parentIndex" @change="onParentChange">
+					<view class="picker-value">{{ parentLabels[parentIndex] }} ▾</view>
+				</picker>
+			</view>
 			<view class="field">
 				<text class="field-label">{{ t('categories.fieldName') }}</text>
 				<input class="field-input" v-model="name" :placeholder="t('categories.namePlaceholder')" maxlength="16" />
@@ -73,6 +87,56 @@
 		return result
 	})
 
+	const parentIndex = ref(0)
+
+	// 一级分类（父分类）；列表按父分组展示，子分类挂在父下面
+	const parentsByKind = computed((): any[] => {
+		const result: any[] = []
+		for (let index = 0; index < list.value.length; index++) {
+			const item = list.value[index]
+			if (item.parent_id == null || item.parent_id === '') result.push(item)
+		}
+		return result
+	})
+
+	const groups = computed((): any[] => {
+		const result: any[] = []
+		const parents = parentsByKind.value
+		for (let index = 0; index < parents.length; index++) {
+			const parent = parents[index]
+			const subs: any[] = []
+			for (let i = 0; i < list.value.length; i++) {
+				const item = list.value[i]
+				if (item.parent_id != null && item.parent_id !== '' && item.parent_id === parent.id) subs.push(item)
+			}
+			result.push({ parent: parent, subs: subs, tone: index })
+		}
+		return result
+	})
+
+	const parentLabels = computed((): string[] => {
+		const result: string[] = [t('categories.parentNone')]
+		for (let index = 0; index < parentsByKind.value.length; index++) {
+			result.push(categoryLabel(parentsByKind.value[index]))
+		}
+		return result
+	})
+
+	// 选中「无（一级分类）」时创建一级分类，否则创建该父分类下的子分类
+	function currentParentId(): string {
+		const index = parentIndex.value - 1
+		if (index >= 0 && index < parentsByKind.value.length) return parentsByKind.value[index].id
+		return ''
+	}
+
+	function onParentChange(event: any): void {
+		parentIndex.value = Number(event.detail.value)
+	}
+
+	function switchKind(next: string): void {
+		kind.value = next
+		parentIndex.value = 0
+	}
 	onPageShow(() => {
 		refreshTheme()
 		uni.setNavigationBarTitle({ title: t('nav.categories') })
@@ -98,7 +162,7 @@
 			return
 		}
 		try {
-			await ledger.createCategory(name.value.trim(), kind.value, icon.value.trim() === '' ? '🍡' : icon.value.trim(), selectedColor.value)
+			await ledger.createCategory(name.value.trim(), kind.value, icon.value.trim() === '' ? '🍡' : icon.value.trim(), selectedColor.value, currentParentId())
 			name.value = ''
 			icon.value = ''
 			toast(t('categories.added'), 'success')
@@ -130,6 +194,74 @@
 </script>
 
 <style>
+	.group {
+		margin-top: 18rpx;
+		padding-bottom: 6rpx;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline-soft);
+	}
+
+	.group-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.group-main {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		margin-left: 18rpx;
+	}
+
+	.group-name {
+		font-size: 28rpx;
+		color: var(--ink);
+		font-weight: 600;
+	}
+
+	.sub-chips {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		margin-top: 12rpx;
+		margin-left: 106rpx;
+	}
+
+	.sub-chip {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding: 8rpx 18rpx;
+		margin-right: 12rpx;
+		margin-bottom: 10rpx;
+		border-radius: 999rpx;
+		background-color: var(--surface-2);
+	}
+
+	.sub-chip-text {
+		font-size: 22rpx;
+		color: var(--ink-2);
+	}
+
+	.sub-del {
+		width: 28rpx;
+		margin-left: 8rpx;
+		font-size: 22rpx;
+		color: var(--expense);
+		text-align: center;
+	}
+
+	.field-picker {
+		flex: 1;
+	}
+
+	.picker-value {
+		text-align: right;
+		font-size: 26rpx;
+		color: var(--ink);
+	}
 	.seg-block {
 		margin-bottom: 24rpx;
 	}

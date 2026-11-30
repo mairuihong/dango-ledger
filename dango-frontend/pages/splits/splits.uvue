@@ -1,0 +1,354 @@
+<template>
+	<view class="page">
+		<view class="page-fill"></view>
+		<net-banner></net-banner>
+
+		<!-- 单笔流水的分账编辑 -->
+		<view v-if="txId !== ''" class="card">
+			<view class="row-between">
+				<text class="section-title">{{ t('splits.editTitle') }}</text>
+				<text class="tiny">{{ t('splits.txAmount') }} {{ formatCents(txAmount) }}</text>
+			</view>
+			<view v-if="draft.length === 0" class="empty">{{ t('splits.editEmpty') }}</view>
+			<view v-for="(row, index) in draft" :key="'draft-' + index" class="split-row">
+				<input class="split-name" :value="row.participant" :placeholder="t('splits.participant')" maxlength="32" @input="onNameInput(index, $event)" />
+				<input class="split-amount" :value="row.amountText" type="digit" :placeholder="t('splits.amount')" @input="onAmountInput(index, $event)" />
+				<text class="split-x" @click="removeDraft(index)">✕</text>
+			</view>
+			<view class="split-actions">
+				<text class="btn-soft" @click="addDraft">{{ t('splits.addParticipant') }}</text>
+				<text class="btn-soft" @click="evenSplit">{{ t('splits.evenSplit') }}</text>
+			</view>
+			<text class="tiny split-tip">{{ t('splits.totalTip', { actual: formatCents(draftTotal), expected: formatCents(txAmount) }) }}</text>
+			<view class="form-actions">
+				<text class="btn-primary" @click="saveDraft">{{ t('splits.save') }}</text>
+				<text class="btn-soft" @click="clearDraft">{{ t('splits.clear') }}</text>
+			</view>
+		</view>
+
+		<!-- 总览：按人汇总 + 未结清记录 -->
+		<view v-else>
+			<view class="card hero-card">
+				<text class="tiny">{{ t('splits.openTotal') }}</text>
+				<text class="hero-amount">{{ formatCents(openTotal) }}</text>
+				<text class="tiny">{{ t('splits.openTip') }}</text>
+			</view>
+
+			<view class="card">
+				<text class="section-title">{{ t('splits.byPerson') }}</text>
+				<view v-if="summary.length === 0" class="empty">{{ t('splits.noSummary') }}</view>
+				<view v-for="person in summary" :key="'p-' + person.participant + person.member_id" class="person-row">
+					<text class="person-name">{{ person.participant }}</text>
+					<view class="person-right">
+						<text class="person-amount">{{ formatCents(person.open_amount) }}</text>
+						<text v-if="person.settled_amount > 0" class="tiny">{{ t('splits.settledOf', { amount: formatCents(person.settled_amount) }) }}</text>
+					</view>
+				</view>
+			</view>
+
+			<view class="card">
+				<view class="row-between">
+					<text class="section-title">{{ t('splits.records') }}</text>
+					<text class="tiny record-toggle" @click="toggleSettled">{{ showSettled ? t('splits.hideSettled') : t('splits.showSettled') }}</text>
+				</view>
+				<view v-if="records.length === 0" class="empty">{{ t('splits.noRecords') }}</view>
+				<view v-for="item in records" :key="item.id" class="record-row">
+					<view class="record-main">
+						<text class="record-name">{{ item.participant }}</text>
+						<text class="tiny">{{ recordSub(item) }}</text>
+					</view>
+					<text class="record-amount">{{ formatCents(item.amount) }}</text>
+					<text class="record-action" :class="item.settled ? 'record-done' : ''" @click="toggleSettle(item)">{{ item.settled ? t('splits.settled') : t('splits.settle') }}</text>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { computed, ref } from 'vue'
+	import { useAuthStore } from '@/stores/auth.uts'
+	import { t } from '@/i18n/index'
+	import { api } from '@/services/api.uts'
+	import { centsToInput, formatCents } from '@/utils/money.uts'
+	import { refreshTheme } from '@/utils/theme'
+	import { toast } from '@/utils/toast'
+
+	const auth = useAuthStore()
+
+	const txId = ref('')
+	const txAmount = ref(0)
+	const draft = ref<any[]>([])
+	const summary = ref<any[]>([])
+	const records = ref<any[]>([])
+	const openTotal = ref(0)
+	const showSettled = ref(false)
+
+	const draftTotal = computed((): number => {
+		let total = 0
+		for (let index = 0; index < draft.value.length; index++) {
+			total += parseAmount(draft.value[index].amountText)
+		}
+		return total
+	})
+
+	function parseAmount(text: string): number {
+		const value = parseFloat(text)
+		if (isNaN(value)) return 0
+		return Math.round(value * 100)
+	}
+
+	function onNameInput(index: number, event: any): void {
+		if (index < 0 || index >= draft.value.length) return
+		const detail = event.detail
+		if (detail == null || detail.value == null) return
+		draft.value[index].participant = detail.value.toString()
+	}
+
+	function onAmountInput(index: number, event: any): void {
+		if (index < 0 || index >= draft.value.length) return
+		const detail = event.detail
+		if (detail == null || detail.value == null) return
+		draft.value[index].amountText = detail.value.toString()
+	}
+
+	onLoad((options: any) => {
+		if (options != null && options.tx != null) {
+			txId.value = options.tx.toString()
+		}
+	})
+
+	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.splits') })
+		load()
+	})
+
+	async function load(): Promise<void> {
+		if (!auth.loggedIn) {
+			toast(t('splits.needLogin'))
+			return
+		}
+		try {
+			if (txId.value !== '') {
+				await loadTransaction()
+			} else {
+				await loadOverview()
+			}
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	async function loadTransaction(): Promise<void> {
+		const data = await api.splits.forTransaction(txId.value)
+		txAmount.value = parseInt(data.tx_amount.toString())
+		const items = data.items as any[]
+		const next: any[] = []
+		for (let index = 0; index < items.length; index++) {
+			next.push({
+				participant: items[index].participant.toString(),
+				amountText: centsToInput(parseInt(items[index].amount.toString())),
+				member_id: items[index].member_id.toString()
+			})
+		}
+		draft.value = next
+	}
+
+	async function loadOverview(): Promise<void> {
+		const sum = await api.splits.summary()
+		summary.value = sum.items as any[]
+		openTotal.value = parseInt(sum.total_open.toString())
+		const settled = showSettled.value ? 'all' : 'open'
+		const list = await api.splits.list(settled, '', 200)
+		records.value = list.items as any[]
+	}
+
+	function addDraft(): void {
+		const next: any[] = draft.value.slice()
+		next.push({ participant: '', amountText: '', member_id: '' })
+		draft.value = next
+	}
+
+	function removeDraft(index: number): void {
+		if (index < 0 || index >= draft.value.length) return
+		const next: any[] = []
+		for (let cursor = 0; cursor < draft.value.length; cursor++) {
+			if (cursor !== index) next.push(draft.value[cursor])
+		}
+		draft.value = next
+	}
+
+	// 均分：先按人数取整，余下的分给第一个人，保证合计与流水一致。
+	function evenSplit(): void {
+		const count = draft.value.length
+		if (count === 0 || txAmount.value <= 0) {
+			toast(t('splits.needPeople'))
+			return
+		}
+		const base = Math.floor(txAmount.value / count)
+		const rest = txAmount.value - base * count
+		for (let index = 0; index < count; index++) {
+			const amount = index === 0 ? base + rest : base
+			draft.value[index].amountText = centsToInput(amount)
+		}
+		const snapshot: any[] = draft.value.slice()
+		draft.value = snapshot
+	}
+
+	async function saveDraft(): Promise<void> {
+		if (draft.value.length === 0) {
+			toast(t('splits.needPeople'))
+			return
+		}
+		const items: any[] = []
+		for (let index = 0; index < draft.value.length; index++) {
+			const row = draft.value[index]
+			const name = row.participant.toString().trim()
+			if (name === '') {
+				toast(t('splits.needName'))
+				return
+			}
+			const amount = parseAmount(row.amountText)
+			if (amount <= 0) {
+				toast(t('splits.needAmount'))
+				return
+			}
+			const item: any = { participant: name, amount: amount }
+			if (row.member_id.toString() !== '') item.member_id = row.member_id
+			items.push(item)
+		}
+		try {
+			await api.splits.save(txId.value, items)
+			toast(t('splits.saved'))
+			await loadTransaction()
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	async function clearDraft(): Promise<void> {
+		try {
+			await api.splits.save(txId.value, [])
+			draft.value = []
+			toast(t('splits.cleared'))
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function toggleSettled(): void {
+		showSettled.value = !showSettled.value
+		loadOverview().catch((error: Error) => {
+			toast(error.message)
+		})
+	}
+
+	async function toggleSettle(item: any): Promise<void> {
+		try {
+			await api.splits.settle(item.id.toString(), !item.settled)
+			await loadOverview()
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function recordSub(item: any): string {
+		const note = item.tx_note == null ? '' : item.tx_note.toString()
+		const text = note === '' ? t('splits.noNote') : note
+		const day = item.occurred_at == null ? '' : item.occurred_at.toString().slice(0, 10)
+		return text + ' · ' + day
+	}
+</script>
+
+<style>
+	.page {
+		padding-bottom: 40px;
+	}
+
+	.hero-card {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.hero-amount {
+		font-size: 28px;
+		font-weight: 600;
+		margin: 6px 0;
+	}
+
+	.split-row,
+	.person-row,
+	.record-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding: 8px 0;
+		border-bottom: 1px solid var(--hairline);
+	}
+
+	.split-name {
+		flex: 1;
+		font-size: 14px;
+	}
+
+	.split-amount {
+		width: 96px;
+		text-align: right;
+		font-size: 14px;
+	}
+
+	.split-x {
+		margin-left: 10px;
+		color: var(--ink-3);
+		font-size: 14px;
+	}
+
+	.split-actions {
+		display: flex;
+		flex-direction: row;
+		margin-top: 10px;
+	}
+
+	.split-tip {
+		margin-top: 8px;
+	}
+
+	.person-name {
+		flex: 1;
+		font-size: 15px;
+	}
+
+	.person-right {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+	}
+
+	.person-amount,
+	.record-amount {
+		font-size: 15px;
+		font-weight: 600;
+		margin-left: 10px;
+	}
+
+	.record-main {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.record-name {
+		font-size: 15px;
+	}
+
+	.record-action {
+		margin-left: 12px;
+		font-size: 13px;
+		color: var(--brand);
+	}
+
+	.record-done {
+		color: var(--ink-3);
+	}
+</style>

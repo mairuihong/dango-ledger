@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { api } from '@/services/api.uts'
+import { api, setAuthToken, setCurrentLedgerId } from '@/services/api.uts'
 
 export const useAuthStore = defineStore('auth', () => {
 	const token = ref('')
@@ -28,6 +28,9 @@ export const useAuthStore = defineStore('auth', () => {
 	function logout(): void {
 		token.value = ''
 		user.value = null
+		// 同时清掉 api 层缓存的令牌与账本选择，避免登出后还带着旧身份发请求
+		setAuthToken('')
+		setCurrentLedgerId('')
 	}
 
 	return { token, user, loggedIn, login, register, devLogin, logout }

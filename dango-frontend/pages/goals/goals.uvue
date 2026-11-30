@@ -1,0 +1,373 @@
+<template>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+
+		<view class="card">
+			<view class="gl-summary">
+				<view class="gl-sum-item">
+					<text class="tiny">{{ t('goals.savedTotal') }}</text>
+					<text class="gl-sum-value">{{ formatCents(savedTotal) }}</text>
+				</view>
+				<view class="gl-sum-item">
+					<text class="tiny">{{ t('goals.targetTotal') }}</text>
+					<text class="gl-sum-value gl-target">{{ formatCents(targetTotal) }}</text>
+				</view>
+			</view>
+			<text class="tiny gl-tip">{{ t('goals.tip') }}</text>
+		</view>
+
+		<view class="card">
+			<text class="section-title">{{ t('goals.add') }}</text>
+			<input class="gl-input" v-model="newName" maxlength="32" :placeholder="t('goals.name')" />
+			<input class="gl-input" v-model="newTarget" type="digit" :placeholder="t('goals.target')" />
+			<input class="gl-input" v-model="newDueDate" maxlength="10" :placeholder="t('goals.dueDate')" />
+			<button class="btn-primary gl-add" :disabled="busy" @click="addGoal">{{ t('goals.save') }}</button>
+		</view>
+
+		<view class="card">
+			<view v-if="items.length === 0" class="empty">{{ t('goals.empty') }}</view>
+			<view v-for="item in items" :key="item.id" class="gl-row">
+				<view class="gl-main">
+					<view class="gl-line">
+						<text class="gl-name">{{ item.name }}</text>
+						<text v-if="item.archived === true" class="tiny gl-archived">{{ t('goals.archived') }}</text>
+						<text v-else-if="item.status === 'achieved'" class="tiny gl-done">{{ t('goals.achieved') }}</text>
+						<text v-else-if="item.status === 'overdue'" class="tiny gl-overdue">{{ t('goals.overdue') }}</text>
+					</view>
+					<view class="gl-bar">
+						<view class="gl-bar-fill" :style="'width:' + barWidth(item) + '%'"></view>
+					</view>
+					<text class="tiny gl-desc">{{ describe(item) }}</text>
+					<view v-if="depositId === item.id" class="gl-deposit">
+						<input class="gl-deposit-input" v-model="depositText" type="digit" :placeholder="t('goals.amountPlaceholder')" />
+						<text class="tiny link" @click="submitDeposit(item)">{{ depositMode === 'in' ? t('goals.deposit') : t('goals.withdraw') }}</text>
+						<text class="tiny gl-cancel" @click="cancelDeposit">{{ t('common.cancel') }}</text>
+					</view>
+				</view>
+				<view v-if="depositId !== item.id" class="gl-actions">
+					<view class="gl-buttons">
+						<text class="tiny link" @click="startDeposit(item, 'in')">{{ t('goals.deposit') }}</text>
+						<text class="tiny gl-withdraw" @click="startDeposit(item, 'out')">{{ t('goals.withdraw') }}</text>
+					</view>
+					<text class="tiny gl-delete" @click="confirmRemove(item)">{{ t('common.delete') }}</text>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { ref } from 'vue'
+	import { useAuthStore } from '@/stores/auth.uts'
+	import { api } from '@/services/api.uts'
+	import { t } from '@/i18n/index'
+	import { formatCents, yuanToCents } from '@/utils/money.uts'
+	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { toast } from '@/utils/toast'
+
+	const auth = useAuthStore()
+	const items = ref<any[]>([])
+	const targetTotal = ref(0)
+	const savedTotal = ref(0)
+	const newName = ref('')
+	const newTarget = ref('')
+	const newDueDate = ref('')
+	const depositId = ref('')
+	const depositText = ref('')
+	const depositMode = ref('in')
+	const busy = ref(false)
+
+	onPageShow(() => {
+		refreshTheme()
+		uni.setNavigationBarTitle({ title: t('nav.goals') })
+		load()
+	})
+
+	async function load(): Promise<void> {
+		if (!auth.loggedIn) {
+			toast(t('mine.needLogin'))
+			return
+		}
+		try {
+			const data = await api.goals.list(true)
+			const rows = data.items as any[]
+			items.value = rows == null ? [] : rows
+			targetTotal.value = data.target_total as number
+			savedTotal.value = data.saved_total as number
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function barWidth(item: any): string {
+		const progress = item.progress as number
+		if (progress <= 0) return '0'
+		if (progress >= 100) return '100'
+		return progress.toString()
+	}
+
+	function describe(item: any): string {
+		let text = formatCents(item.saved_amount as number) + ' / ' + formatCents(item.target_amount as number)
+		if (item.due_date != null && item.due_date.toString() != '') {
+			text = text + ' · ' + item.due_date.toString()
+		}
+		text = text + ' · ' + (item.progress as number).toString() + '%'
+		return text
+	}
+
+	async function addGoal(): Promise<void> {
+		if (busy.value) return
+		const name = newName.value.trim()
+		if (name === '') {
+			toast(t('goals.needName'))
+			return
+		}
+		let target = 0
+		try {
+			target = yuanToCents(newTarget.value)
+		} catch (error) {
+			toast((error as Error).message)
+			return
+		}
+		if (target <= 0) {
+			toast(t('goals.needTarget'))
+			return
+		}
+		busy.value = true
+		try {
+			const payload: any = { name: name, target_amount: target }
+			const due = newDueDate.value.trim()
+			if (due.length === 10) payload.due_date = due
+			await api.goals.create(payload)
+			newName.value = ''
+			newTarget.value = ''
+			newDueDate.value = ''
+			await load()
+			toast(t('goals.created'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	function startDeposit(item: any, mode: string): void {
+		depositId.value = item.id
+		depositMode.value = mode
+		depositText.value = ''
+	}
+
+	function cancelDeposit(): void {
+		depositId.value = ''
+		depositText.value = ''
+	}
+
+	async function submitDeposit(item: any): Promise<void> {
+		if (busy.value) return
+		let amount = 0
+		try {
+			amount = yuanToCents(depositText.value)
+		} catch (error) {
+			toast((error as Error).message)
+			return
+		}
+		if (amount <= 0) {
+			toast(t('goals.needAmount'))
+			return
+		}
+		if (depositMode.value === 'out') amount = -amount
+		busy.value = true
+		try {
+			await api.goals.deposit(item.id, amount)
+			cancelDeposit()
+			await load()
+			toast(t('goals.savedDone'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	function confirmRemove(item: any): void {
+		uni.showModal({
+			title: t('goals.deleteTitle'),
+			content: t('goals.deleteContent', { name: item.name }),
+			confirmText: t('common.delete'),
+			cancelText: t('common.cancel'),
+			confirmColor: '#E05A5A',
+			success: (res: any): void => {
+				if (res.confirm) removeGoal(item.id)
+			}
+		})
+	}
+
+	async function removeGoal(id: string): Promise<void> {
+		if (busy.value) return
+		busy.value = true
+		try {
+			await api.goals.remove(id)
+			await load()
+			toast(t('goals.deleted'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+</script>
+
+<style>
+	.gl-summary {
+		display: flex;
+		flex-direction: row;
+	}
+
+	.gl-sum-item {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.gl-sum-value {
+		margin-top: 8rpx;
+		font-size: 34rpx;
+		font-weight: 600;
+		color: var(--brand-deep);
+	}
+
+	.gl-target {
+		color: var(--ink-2);
+	}
+
+	.gl-tip {
+		margin-top: 12rpx;
+	}
+
+	.gl-input {
+		height: 76rpx;
+		margin-top: 14rpx;
+		padding-left: 26rpx;
+		padding-right: 26rpx;
+		background-color: var(--surface-2);
+		border-radius: 18rpx;
+		font-size: 26rpx;
+		color: var(--ink);
+	}
+
+	.gl-add {
+		margin-top: 20rpx;
+		height: 80rpx;
+		font-size: 27rpx;
+	}
+
+	.gl-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding: 20rpx 0;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline);
+	}
+
+	.gl-main {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.gl-line {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.gl-name {
+		font-size: 27rpx;
+		font-weight: 500;
+		color: var(--ink);
+	}
+
+	.gl-archived {
+		margin-left: 12rpx;
+		color: var(--ink-3);
+	}
+
+	.gl-done {
+		margin-left: 12rpx;
+		color: var(--income);
+	}
+
+	.gl-overdue {
+		margin-left: 12rpx;
+		color: var(--expense);
+	}
+
+	.gl-bar {
+		margin-top: 12rpx;
+		height: 12rpx;
+		border-radius: 999rpx;
+		background-color: var(--surface-2);
+		overflow: hidden;
+	}
+
+	.gl-bar-fill {
+		height: 12rpx;
+		border-radius: 999rpx;
+		background-color: var(--brand);
+	}
+
+	.gl-desc {
+		margin-top: 10rpx;
+	}
+
+	.gl-deposit {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-top: 12rpx;
+	}
+
+	.gl-deposit-input {
+		flex: 1;
+		height: 64rpx;
+		padding-left: 20rpx;
+		padding-right: 20rpx;
+		background-color: var(--surface-2);
+		border-radius: 16rpx;
+		font-size: 25rpx;
+		color: var(--ink);
+	}
+
+	.gl-cancel {
+		margin-left: 16rpx;
+		color: var(--ink-3);
+	}
+
+	.gl-actions {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+	}
+
+	.gl-buttons {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.gl-withdraw {
+		margin-left: 18rpx;
+		color: var(--ink-2);
+	}
+
+	.gl-delete {
+		margin-top: 10rpx;
+		color: var(--expense);
+	}
+
+	.link {
+		color: var(--brand-deep);
+	}
+</style>

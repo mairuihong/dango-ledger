@@ -20,6 +20,20 @@
 				<text class="tiny">{{ total > 0 ? t('budget.setTip', { amount: formatCents(total) }) : t('budget.unset') }}</text>
 				<text class="tiny" :class="overspent ? 'danger' : ''">{{ total > 0 ? t('budget.leftTip', { amount: formatCents(total - spent) }) : '' }}</text>
 			</view>
+			<view v-if="carryIn > 0 || available > 0" class="budget-meta">
+				<text class="tiny">{{ t('budget.carryIn', { amount: formatCents(carryIn) }) }}</text>
+				<text class="tiny">{{ t('budget.available', { amount: formatCents(available) }) }}</text>
+			</view>
+			<view v-if="alert === 'over' || alert === 'near'" class="budget-alert">
+				<text class="budget-alert-text">{{ alert === 'over' ? t('budget.alertOver') : t('budget.alertNear') }}</text>
+			</view>
+			<view class="rollover-row">
+				<view class="rollover-main">
+					<text class="menu-title">{{ t('budget.rollover') }}</text>
+					<text class="tiny">{{ t('budget.rolloverTip') }}</text>
+				</view>
+				<switch :checked="rollover" color="#4F8A6B" @change="toggleRollover" />
+			</view>
 			<view class="budget-edit">
 				<input class="budget-input" v-model="totalInput" type="digit" :placeholder="t('budget.placeholder')" />
 				<button class="btn-primary budget-save" :disabled="busy" @click="saveTotal">{{ t('common.save') }}</button>
@@ -64,13 +78,18 @@
 	const total = ref(0)
 	const spent = ref(0)
 	const overspent = ref(false)
+	const rollover = ref(false)
+	const carryIn = ref(0)
+	const available = ref(0)
+	const alert = ref('none')
 	const totalInput = ref('')
 	const rows = ref<any[]>([])
 	const editValues = reactive<Record<string, string>>({})
 
 	const totalPercent = computed((): number => {
-		if (total.value <= 0) return 0
-		const percent = Math.round((spent.value * 100) / total.value)
+		const base = available.value > 0 ? available.value : total.value
+		if (base <= 0) return 0
+		const percent = Math.round((spent.value * 100) / base)
 		return percent > 100 ? 100 : percent
 	})
 
@@ -94,6 +113,9 @@
 			const data = await api.budgets.get(month.value)
 			total.value = data.amount
 			totalInput.value = data.amount > 0 ? (data.amount / 100).toFixed(2) : ''
+			rollover.value = (data.rollover as boolean) === true
+			carryIn.value = (data.carry_in as number) == null ? 0 : (data.carry_in as number)
+			available.value = (data.available as number) == null ? data.amount : (data.available as number)
 			const saved = data.categories as any[]
 			const savedAmounts: Record<string, number> = {}
 			for (let index = 0; index < saved.length; index++) {
@@ -118,6 +140,8 @@
 			const overview = await api.stats.overview(month.value)
 			spent.value = overview.expense
 			overspent.value = data.amount > 0 && overview.expense > data.amount
+			const alertValue = (data.alert as string) == null ? '' : (data.alert as string)
+			alert.value = alertValue === '' ? 'none' : alertValue
 			for (let index = 0; index < rows.value.length; index++) {
 				const item = rows.value[index]
 				editValues[item.category_id] = item.amount > 0 ? (item.amount / 100).toFixed(2) : ''
@@ -137,7 +161,7 @@
 		if (busy.value) return
 		busy.value = true
 		try {
-			const data = await api.budgets.set(month.value, centsOf(totalInput.value))
+			const data = await api.budgets.set(month.value, centsOf(totalInput.value), '', rollover.value)
 			total.value = data.amount
 			await load()
 			toast(t('budget.saved'), 'success')
@@ -145,6 +169,17 @@
 			toast((error as Error).message)
 		} finally {
 			busy.value = false
+		}
+	}
+
+	async function toggleRollover(e: any): Promise<void> {
+		const next = (e as any).detail.value === true
+		try {
+			await api.budgets.set(month.value, total.value, '', next)
+			rollover.value = next
+			await load()
+		} catch (error) {
+			toast((error as Error).message)
 		}
 	}
 
@@ -273,6 +308,43 @@
 		line-height: 68rpx;
 		font-size: 24rpx;
 		margin-left: 10rpx;
+	}
+
+.budget-alert {
+		margin-top: 10rpx;
+		padding: 12rpx 18rpx;
+		border-radius: 16rpx;
+		background-color: var(--surface-2);
+	}
+
+	.budget-alert-text {
+		font-size: 23rpx;
+		color: var(--expense);
+		font-weight: 600;
+	}
+
+	.rollover-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 18rpx;
+		padding-top: 16rpx;
+		border-top-width: 1rpx;
+		border-top-style: solid;
+		border-top-color: var(--hairline);
+	}
+
+	.rollover-main {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		margin-right: 16rpx;
+	}
+
+	.menu-title {
+		font-size: 27rpx;
+		color: var(--ink);
 	}
 
 	.danger {

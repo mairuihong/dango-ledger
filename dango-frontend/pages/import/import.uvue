@@ -15,6 +15,10 @@
 					<view class="chip" :class="accountId === '' ? 'chip-soft' : ''">💳 {{ accountNames[accountIndex] }}</view>
 				</picker>
 			</view>
+			<view class="file-row">
+				<button class="btn-soft file-btn" :disabled="busy" @click="pickFile">📎 {{ t('import.pickFile') }}</button>
+				<text class="file-tip">{{ t('import.fileTip') }}</text>
+			</view>
 			<textarea class="paste-box" v-model="content" :placeholder="t('import.placeholder')" maxlength="200000"></textarea>
 			<view class="form-actions">
 				<button class="btn-soft form-btn" @click="clearAll">{{ t('import.clear') }}</button>
@@ -151,6 +155,86 @@
 		lastCommit.value = { inserted: -1, skipped: 0 }
 	}
 
+	function pickFile(): void {
+		// #ifdef H5
+		chooseH5File()
+		// #endif
+		// #ifdef MP-WEIXIN
+		chooseWxFile()
+		// #endif
+		// #ifdef APP
+		toast(t('import.pickAppTip'))
+		// #endif
+	}
+
+	function chooseH5File(): void {
+		const anyGlobal: any = globalThis
+		const doc: any = anyGlobal.document
+		if (doc == null) {
+			toast(t('import.pickAppTip'))
+			return
+		}
+		const input: any = doc.createElement('input')
+		input.type = 'file'
+		input.accept = '.csv,.txt,.xlsx,.xlsm'
+		input.onchange = (): void => {
+			onH5Pick(anyGlobal, input)
+		}
+		input.click()
+	}
+
+	function onH5Pick(anyGlobal: any, input: any): void {
+		const files: any = input.files
+		if (files == null || files.length == 0) return
+		const file: any = files[0]
+		const name: string = file.name == null ? '' : file.name.toString()
+		const lower: string = name.toLowerCase()
+		if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm')) {
+			// 表格走二进制上传，浏览器用 blob 地址交给 uni.uploadFile
+			const url: string = anyGlobal.URL.createObjectURL(file)
+			uploadPreview(name, url)
+			return
+		}
+		const task: any = file.text()
+		task.then((text: any): void => {
+			content.value = text.toString()
+			toast(t('import.fileLoaded', { name: name }), 'success')
+			runPreview()
+		})
+	}
+
+	function chooseWxFile(): void {
+		uni.chooseMessageFile({
+			count: 1,
+			type: 'file',
+			extension: ['csv', 'txt', 'xlsx', 'xlsm'],
+			success: (res: any): void => {
+				const files: any[] = res.tempFiles
+				if (files == null || files.length == 0) return
+				const file: any = files[0]
+				const name: string = file.name == null ? '' : file.name.toString()
+				uploadPreview(name, file.path)
+			},
+			fail: (): void => {}
+		} as any)
+	}
+
+	async function uploadPreview(name: string, filePath: string): Promise<void> {
+		if (busy.value) return
+		busy.value = true
+		committed.value = false
+		try {
+			const data: any = await api.imports.previewFile(filePath, formatValues[formatIndex.value])
+			preview.value = { data: data }
+			content.value = ''
+			toast(t('import.fileLoaded', { name: name }), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
 	async function runPreview(): Promise<void> {
 		if (busy.value) return
 		if (content.value.trim() === '') {
@@ -205,6 +289,28 @@
 </script>
 
 <style>
+	.file-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-top: 18rpx;
+	}
+
+	.file-btn {
+		height: 68rpx;
+		line-height: 68rpx;
+		padding-left: 26rpx;
+		padding-right: 26rpx;
+		font-size: 24rpx;
+	}
+
+	.file-tip {
+		flex: 1;
+		margin-left: 16rpx;
+		font-size: 20rpx;
+		color: var(--ink-3);
+	}
+
 	.paste-box {
 		width: 100%;
 		height: 260rpx;

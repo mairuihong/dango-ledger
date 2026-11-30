@@ -3,9 +3,40 @@ import { t } from '@/i18n/index'
 
 // token 只放内存，应用重启后需要重新登录（按「不用本地储存」的约束）
 let authToken = ''
+// 当前账本：空串 = 后端的默认账本（默认账本 id 就等于 user_id）
+let currentLedgerId = ''
+// 令牌到期时刻（毫秒）：后端登录响应带 expires_in，用来在过期前主动续期
+let tokenExpiresAt = 0
 
 export function setAuthToken(token: string): void {
 	authToken = token
+	if (token == '') {
+		tokenExpiresAt = 0
+		currentLedgerId = ''
+	}
+}
+
+/**
+ * 切换账本：之后的每个业务请求都带 X-Ledger-Id。
+ * 传空串表示回到默认账本（后端按 user_id 兜底）。
+ */
+export function setCurrentLedgerId(id: string): void {
+	currentLedgerId = id
+}
+
+export function getCurrentLedgerId(): string {
+	return currentLedgerId
+}
+
+/** 记住登录响应里的令牌与有效期（expires_in 单位是秒）。 */
+function rememberToken(data: any): void {
+	authToken = data != null && data.token != null ? data.token.toString() : ''
+	// 换了账号/重新登录：账本选择回到默认，避免拿旧账本 id 打新会话
+	if (authToken != '' && currentLedgerId != '') {
+		currentLedgerId = ''
+	}
+	const seconds = data != null && data.expires_in != null ? Number(data.expires_in) : 0
+	tokenExpiresAt = seconds > 0 ? Date.now() + seconds * 1000 : 0
 }
 
 export function getAuthToken(): string {
@@ -56,11 +87,17 @@ function describeError(status: number, body: any): string {
 	return t('error.requestFailed', { status: status.toString() })
 }
 
-function request(method: string, path: string, data: any = null): Promise<any> {
+/**
+ * 原始请求：不做 401 自动续期。刷新令牌本身、以及「续期后重放」都走这里，避免递归。
+ */
+function rawRequest(method: string, path: string, data: any = null): Promise<any> {
 	return new Promise((resolve, reject) => {
 		const header: any = { 'Content-Type': 'application/json' }
 		if (authToken != '') {
 			header.Authorization = 'Bearer ' + authToken
+		}
+		if (currentLedgerId != '') {
+			header['X-Ledger-Id'] = currentLedgerId
 		}
 		uni.request({
 			url: API_BASE + path,
@@ -73,6 +110,110 @@ function request(method: string, path: string, data: any = null): Promise<any> {
 				const status = res.statusCode
 				if (status >= 200 && status < 300) {
 					resolve(res.data)
+					return
+				}
+				reject(new Error(describeError(status, res.data)))
+			},
+			fail: (error: any) => {
+				const message = error != null && error.errMsg != null ? error.errMsg : t('error.network')
+				reject(new Error(message))
+			}
+		})
+	})
+}
+
+// 令牌续期：同一时刻只发一次刷新，多个并发 401 共用同一个 Promise（single-flight）
+let refreshTask: Promise<string> | null = null
+// 上次续期时刻：有效期异常短（如开发态 2 分钟）时避免每个请求都刷新
+let lastRefreshAt = 0
+
+function refreshAccessToken(): Promise<string> {
+	if (refreshTask != null) {
+		return refreshTask
+	}
+	lastRefreshAt = Date.now()
+	const task: Promise<string> = new Promise((resolve, reject) => {
+		rawRequest('POST', '/api/auth/refresh', {}).then((data: any) => {
+			const token = data != null && data.token != null ? data.token.toString() : ''
+			if (token == '') {
+				reject(new Error(t('error.auth.unauthorized')))
+				return
+			}
+			rememberToken(data)
+			resolve(token)
+		}).catch((error: any) => {
+			reject(error)
+		})
+	})
+	refreshTask = task
+	// 无论成功失败，结束后都允许下一次刷新；期间到达的请求复用同一个 task
+	task.then((_token: string) => {
+		refreshTask = null
+	}).catch((_error: any) => {
+		refreshTask = null
+	})
+	return task
+}
+
+/**
+ * 过期前主动续期：剩余有效期不足 1 天就后台刷一次，用户不会在用着用着突然掉登录。
+ * 失败不打扰界面（真正的失败会由下一次请求的 401 分支兜住）。
+ */
+function maybeRefreshAccessToken(): void {
+	if (authToken == '' || tokenExpiresAt == 0) {
+		return
+	}
+	const now = Date.now()
+	// 已经过期就别刷了（刷也过不了服务端校验），交给 401 分支让用户重新登录
+	if (tokenExpiresAt <= now) {
+		return
+	}
+	if (now - lastRefreshAt < 60 * 1000) {
+		return
+	}
+	if (now < tokenExpiresAt - 24 * 60 * 60 * 1000) {
+		return
+	}
+	refreshAccessToken().then((_token: string) => {}).catch((_error: any) => {})
+}
+
+function request(method: string, path: string, data: any = null, retried: boolean = false): Promise<any> {
+	maybeRefreshAccessToken()
+	return new Promise((resolve, reject) => {
+		const header: any = { 'Content-Type': 'application/json' }
+		if (authToken != '') {
+			header.Authorization = 'Bearer ' + authToken
+		}
+		if (currentLedgerId != '') {
+			header['X-Ledger-Id'] = currentLedgerId
+		}
+		uni.request({
+			url: API_BASE + path,
+			method: method as any,
+			data: data,
+			header: header,
+			// 网络不通时不要无限等待：超时后按失败处理，避免按钮卡在「请稍候…」
+			timeout: 15000,
+			success: (res: any) => {
+				const status = res.statusCode
+				if (status >= 200 && status < 300) {
+					resolve(res.data)
+					return
+				}
+				// 令牌过期（默认 7 天）：自动续期一次并重放原请求，用户不必手动去「账号安全」刷新
+				if (status == 401 && !retried && authToken != '' && path.indexOf('/api/auth/') != 0) {
+					// 只有幂等安全的请求才重放：GET 天然安全；写请求必须自带 client_request_id，否则服务端无法去重
+					const replayable = method == 'GET' || (data != null && data.client_request_id != null)
+					refreshAccessToken().then((_token: string) => {
+						if (!replayable) {
+							reject(new Error(describeError(status, res.data)))
+							return
+						}
+						request(method, path, data, true).then(resolve).catch(reject)
+					}).catch((_error: any) => {
+						authToken = ''
+						reject(new Error(describeError(status, res.data)))
+					})
 					return
 				}
 				if (status == 401) {
@@ -92,12 +233,14 @@ export const api: any = {
 	auth: {
 		async register(username: string, password: string): Promise<any> {
 			const data = await request('POST', '/api/auth/register', { username: username, password: password })
-			setAuthToken(data.token.toString())
+			setCurrentLedgerId('')
+			rememberToken(data)
 			return data
 		},
 		async login(username: string, password: string): Promise<any> {
 			const data = await request('POST', '/api/auth/login', { username: username, password: password })
-			setAuthToken(data.token.toString())
+			setCurrentLedgerId('')
+			rememberToken(data)
 			return data
 		},
 		async me(): Promise<any> {
@@ -105,7 +248,8 @@ export const api: any = {
 		},
 		async devToken(username: string = 'dango'): Promise<any> {
 			const data = await request('POST', '/api/auth/dev-token', { username: username })
-			setAuthToken(data.token.toString())
+			setCurrentLedgerId('')
+			rememberToken(data)
 			return data
 		},
 		async password(oldPassword: string, newPassword: string): Promise<any> {
@@ -113,30 +257,64 @@ export const api: any = {
 				old_password: oldPassword,
 				new_password: newPassword
 			})
-			setAuthToken(data.token.toString())
+			rememberToken(data)
 			return data
 		},
 		async refresh(): Promise<any> {
 			const data = await request('POST', '/api/auth/refresh', {})
-			setAuthToken(data.token.toString())
+			rememberToken(data)
 			return data
 		},
 		async logoutAll(): Promise<any> {
 			const data = await request('POST', '/api/auth/logout-all', {})
 			authToken = ''
+			currentLedgerId = ''
 			return data
+		}
+	},
+	ledgers: {
+		async list(): Promise<any> {
+			return await request('GET', '/api/ledgers')
+		},
+		async create(name: string, icon: string = ''): Promise<any> {
+			const payload: any = { name: name }
+			if (icon != '') payload.icon = icon
+			return await request('POST', '/api/ledgers', payload)
+		},
+		async update(id: string, payload: any): Promise<any> {
+			// 用 PUT：微信小程序 wx.request 不支持 PATCH，后端已加同义路由
+			return await request('PUT', '/api/ledgers/' + id, payload)
+		},
+		async remove(id: string): Promise<any> {
+			return await request('DELETE', '/api/ledgers/' + id)
+		},
+		async members(id: string): Promise<any> {
+			return await request('GET', '/api/ledgers/' + id + '/members')
+		},
+		async invite(id: string): Promise<any> {
+			return await request('POST', '/api/ledgers/' + id + '/invites', {})
+		},
+		async join(code: string): Promise<any> {
+			return await request('POST', '/api/ledgers/join', { code: code })
+		},
+		async removeMember(id: string, memberId: string): Promise<any> {
+			return await request('DELETE', '/api/ledgers/' + id + '/members/' + memberId)
 		}
 	},
 	accounts: {
 		async list(): Promise<any> {
 			return await request('GET', '/api/accounts')
 		},
-		async create(name: string, type: string, initialBalance: number): Promise<any> {
-			return await request('POST', '/api/accounts', {
-				name: name,
-				type: type,
-				initial_balance: initialBalance
-			})
+		async create(name: string, type: string, initialBalance: number, extra: any = null): Promise<any> {
+			const payload: any = { name: name, type: type, initial_balance: initialBalance }
+			// 信用卡额度/账单日/还款日与币种都是可选项，只有传了才下发
+			if (extra != null) {
+				if (extra.credit_limit != null) payload.credit_limit = extra.credit_limit
+				if (extra.bill_day != null) payload.bill_day = extra.bill_day
+				if (extra.due_day != null) payload.due_day = extra.due_day
+				if (extra.currency != null) payload.currency = extra.currency
+			}
+			return await request('POST', '/api/accounts', payload)
 		},
 		async update(id: string, payload: any): Promise<any> {
 			return await request('PUT', '/api/accounts/' + id, payload)
@@ -152,13 +330,10 @@ export const api: any = {
 		async list(): Promise<any> {
 			return await request('GET', '/api/categories')
 		},
-		async create(name: string, kind: string, icon: string, color: string = '#FF8A65'): Promise<any> {
-			return await request('POST', '/api/categories', {
-				name: name,
-				kind: kind,
-				icon: icon,
-				color: color
-			})
+		async create(name: string, kind: string, icon: string, color: string = '#FF8A65', parentId: string = ''): Promise<any> {
+			const payload: any = { name: name, kind: kind, icon: icon, color: color }
+			if (parentId !== '') payload.parent_id = parentId
+			return await request('POST', '/api/categories', payload)
 		},
 		async remove(id: string): Promise<any> {
 			return await request('DELETE', '/api/categories/' + id)
@@ -196,13 +371,37 @@ export const api: any = {
 			return await request('DELETE', '/api/transactions/' + id)
 		}
 	},
+	splits: {
+		async list(settled: string = 'all', participant: string = '', limit: number = 100): Promise<any> {
+			const params: any = { settled: settled, limit: limit }
+			if (participant !== '') params.participant = participant
+			return await request('GET', '/api/splits' + buildQuery(params))
+		},
+		async summary(): Promise<any> {
+			return await request('GET', '/api/splits/summary')
+		},
+		async forTransaction(id: string): Promise<any> {
+			return await request('GET', '/api/splits/transaction/' + id)
+		},
+		async save(id: string, items: any[]): Promise<any> {
+			return await request('PUT', '/api/splits/transaction/' + id, { items: items })
+		},
+		async settle(id: string, settled: boolean): Promise<any> {
+			return await request('POST', '/api/splits/' + id + '/settle', { settled: settled })
+		},
+		async remove(id: string): Promise<any> {
+			return await request('DELETE', '/api/splits/' + id)
+		}
+	},
 	budgets: {
 		async get(month: string): Promise<any> {
 			return await request('GET', '/api/budgets?month=' + month)
 		},
-		async set(month: string, amount: number, categoryId: string = ''): Promise<any> {
+		async set(month: string, amount: number, categoryId: string = '', rollover: any = null): Promise<any> {
 			const payload: any = { month: month, amount: amount }
 			if (categoryId != '') payload.category_id = categoryId
+			// rollover 传 null 表示沿用服务端默认（false），只在明确设置时才下发
+			if (rollover != null) payload.rollover = rollover
 			return await request('PUT', '/api/budgets', payload)
 		}
 	},
@@ -218,11 +417,20 @@ export const api: any = {
 		},
 		async annual(year: string): Promise<any> {
 			return await request('GET', '/api/stats/annual?year=' + year)
+		},
+		async dimensions(dimension: string, kind: string, month: string, months: number = 0): Promise<any> {
+			const params: any = { dimension: dimension, kind: kind }
+			if (month != '') params.month = month
+			if (months > 0) params.months = months
+			return await request('GET', '/api/stats/dimensions' + buildQuery(params))
 		}
 	},
 	imports: {
 		async preview(content: string, format: string = 'auto'): Promise<any> {
 			return await request('POST', '/api/imports/preview', { content: content, format: format })
+		},
+		async previewFile(filePath: string, format: string = 'auto'): Promise<any> {
+			return await uploadFile('/api/imports/file' + buildQuery({ format: format }), filePath)
 		},
 		async commit(rows: any[], accountId: string): Promise<any> {
 			return await request('POST', '/api/imports/commit', { rows: rows, account_id: accountId, source: 'import' })
@@ -248,14 +456,44 @@ export const api: any = {
 	tags: {
 		async list(): Promise<any> {
 			return await request('GET', '/api/tags')
+		},
+		async library(): Promise<any> {
+			return await request('GET', '/api/tags/library')
+		},
+		async create(tag: string): Promise<any> {
+			return await request('POST', '/api/tags', { tag: tag })
+		},
+		async rename(id: string, tag: string): Promise<any> {
+			return await request('PATCH', '/api/tags/' + id, { tag: tag })
+		},
+		async remove(id: string): Promise<any> {
+			return await request('DELETE', '/api/tags/' + id)
+		}
+	},
+	quickNotes: {
+		async list(): Promise<any> {
+			return await request('GET', '/api/quick-notes')
+		},
+		async create(text: string): Promise<any> {
+			return await request('POST', '/api/quick-notes', { text: text })
+		},
+		async remove(id: string): Promise<any> {
+			return await request('DELETE', '/api/quick-notes/' + id)
+		},
+		async pin(id: string, pinned: boolean): Promise<any> {
+			return await request('PATCH', '/api/quick-notes/' + id + '/pin', { pinned: pinned })
 		}
 	},
 	trash: {
-		async list(): Promise<any> {
-			return await request('GET', '/api/transactions/deleted')
+		// kind: all | transaction | account | category | recurring
+		async list(kind: string = 'all'): Promise<any> {
+			return await request('GET', '/api/trash' + buildQuery({ kind: kind }))
 		},
-		async restore(id: string): Promise<any> {
-			return await request('POST', '/api/transactions/' + id + '/restore')
+		async restore(kind: string, id: string): Promise<any> {
+			return await request('POST', '/api/trash/' + kind + '/' + id + '/restore')
+		},
+		async purge(kind: string, id: string): Promise<any> {
+			return await request('DELETE', '/api/trash/' + kind + '/' + id)
 		}
 	},
 	privacy: {
@@ -263,12 +501,89 @@ export const api: any = {
 			return await request('DELETE', '/api/me', { confirm: 'delete' })
 		}
 	},
+	templates: {
+		async list(): Promise<any> {
+			return await request('GET', '/api/templates')
+		},
+		async create(payload: any): Promise<any> {
+			return await request('POST', '/api/templates', payload)
+		},
+		async update(id: string, payload: any): Promise<any> {
+			return await request('PUT', '/api/templates/' + id, payload)
+		},
+		async use(id: string): Promise<any> {
+			return await request('POST', '/api/templates/' + id + '/use', {})
+		},
+		async remove(id: string): Promise<any> {
+			return await request('DELETE', '/api/templates/' + id)
+		}
+	},
+	debts: {
+		// direction: all | lending | borrowing；status: all | open | settled | overdue
+		async list(direction: string = 'all', status: string = 'all'): Promise<any> {
+			return await request('GET', '/api/debts' + buildQuery({ direction: direction, status: status }))
+		},
+		async create(payload: any): Promise<any> {
+			return await request('POST', '/api/debts', payload)
+		},
+		async update(id: string, payload: any): Promise<any> {
+			return await request('PUT', '/api/debts/' + id, payload)
+		},
+		async settle(id: string, amount: number, note: string = ''): Promise<any> {
+			return await request('POST', '/api/debts/' + id + '/settlements', { amount: amount, note: note })
+		},
+		async remove(id: string): Promise<any> {
+			return await request('DELETE', '/api/debts/' + id)
+		}
+	},
+	goals: {
+		async list(includeArchived: boolean = false): Promise<any> {
+			return await request('GET', '/api/goals' + buildQuery({ include_archived: includeArchived ? 'true' : '' }))
+		},
+		async create(payload: any): Promise<any> {
+			return await request('POST', '/api/goals', payload)
+		},
+		async update(id: string, payload: any): Promise<any> {
+			return await request('PUT', '/api/goals/' + id, payload)
+		},
+		async deposit(id: string, amount: number, note: string = ''): Promise<any> {
+			return await request('POST', '/api/goals/' + id + '/deposit', { amount: amount, note: note })
+		},
+		async remove(id: string): Promise<any> {
+			return await request('DELETE', '/api/goals/' + id)
+		}
+	},
+	fx: {
+		async list(): Promise<any> {
+			return await request('GET', '/api/fx')
+		},
+		async set(code: string, rate: number): Promise<any> {
+			return await request('PUT', '/api/fx/' + code, { rate: rate })
+		}
+	},
 	receipts: {
+		async list(transactionId: string): Promise<any> {
+			return await request('GET', '/api/transactions/' + transactionId + '/receipts')
+		},
+		// 多张上传：每张都存进 receipts 表，第一张自动当列表封面
 		async upload(transactionId: string, filePath: string): Promise<any> {
+			return await uploadFile('/api/transactions/' + transactionId + '/receipts', filePath)
+		},
+		// 旧的单张端点：上传会覆盖当前封面，保留给老入口
+		async uploadCover(transactionId: string, filePath: string): Promise<any> {
 			return await uploadFile('/api/transactions/' + transactionId + '/receipt', filePath)
 		},
 		async remove(transactionId: string): Promise<any> {
 			return await request('DELETE', '/api/transactions/' + transactionId + '/receipt')
+		},
+		async removeOne(transactionId: string, receiptId: string): Promise<any> {
+			return await request('DELETE', '/api/transactions/' + transactionId + '/receipts/' + receiptId)
+		},
+		fileUrl(transactionId: string, receiptId: string): string {
+			return API_BASE + '/api/transactions/' + transactionId + '/receipts/' + receiptId + '/file'
+		},
+		coverUrl(transactionId: string): string {
+			return API_BASE + '/api/transactions/' + transactionId + '/receipt'
 		}
 	}
 }
