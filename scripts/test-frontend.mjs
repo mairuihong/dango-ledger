@@ -11,7 +11,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { stripTypeScriptTypes } from 'node:module'
+// 与 check-frontend.mjs 一样动态探测：Node 22.13+ 才有 stripTypeScriptTypes。
+let stripTypeScriptTypes = null
+try {
+  const nodeModule = await import('node:module')
+  if (typeof nodeModule.stripTypeScriptTypes === 'function') stripTypeScriptTypes = nodeModule.stripTypeScriptTypes
+} catch {
+  stripTypeScriptTypes = null
+}
+if (!stripTypeScriptTypes) {
+  console.log('Node ' + process.version + ' 不支持 stripTypeScriptTypes，需要 22.13+ 才能跑前端单测')
+  process.exit(1)
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')

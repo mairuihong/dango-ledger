@@ -19,8 +19,8 @@ jobs:
       run:
         working-directory: dango-backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: pip
@@ -40,10 +40,12 @@ jobs:
     name: frontend (static + i18n)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          # 静态检查与单测都依赖 node:module 的 stripTypeScriptTypes（Node 22.13+ 内置），
+          # Node 20 上这个导出不存在，会在 7 秒内直接失败，所以固定到 24。
+          node-version: '24'
       # 前端静态检查不依赖 node_modules（uni-app x 编译器只在 HBuilderX 里），
       # 因此这里不跑 npm install，保持流水线几秒内完成。
       - name: static checks

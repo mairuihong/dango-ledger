@@ -14,8 +14,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { stripTypeScriptTypes } from 'node:module'
 import { execFileSync } from 'node:child_process'
+
+// stripTypeScriptTypes 是 Node 22.13+ / 23 才有的内置能力，Node 20 上直接 import 会
+// 抛 "does not provide an export named"。这里动态探测：拿不到就跳过 uvue 语法检查，
+// 让流水线给出可读提示，而不是一行 SyntaxError 直接挂掉。
+let stripTypeScriptTypes = null
+try {
+  const nodeModule = await import('node:module')
+  if (typeof nodeModule.stripTypeScriptTypes === 'function') stripTypeScriptTypes = nodeModule.stripTypeScriptTypes
+} catch {
+  stripTypeScriptTypes = null
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
@@ -178,7 +188,11 @@ function uvueFiles(dir, acc = []) {
 const uvues = fs.existsSync(frontend) ? uvueFiles(frontend) : []
 let scriptChecked = 0
 const tmpFiles = []
+if (uvues.length && !stripTypeScriptTypes) {
+  warn('跳过 uvue script 语法检查', 'Node ' + process.version + ' 没有 stripTypeScriptTypes（需要 22.13+）')
+}
 for (const file of uvues) {
+  if (!stripTypeScriptTypes) break
   const source = fs.readFileSync(file, 'utf8')
   const m = /<script[^>]*>([\s\S]*?)<\/script>/.exec(source)
   if (!m) continue
@@ -203,7 +217,9 @@ for (const file of uvues) {
   }
 }
 for (const tmp of tmpFiles) fs.rmSync(tmp, { force: true })
-if (!errors.length || scriptChecked) ok('script 语法可解析', scriptChecked + ' 个 .uvue')
+if (!stripTypeScriptTypes) {
+  // 上面已经 warn 过，这里不再输出一条看似通过的 ok。
+} else if (!errors.length || scriptChecked) ok('script 语法可解析', scriptChecked + ' 个 .uvue')
 
 // ---------- 5. 模板硬编码中文（告警） ----------
 section('模板硬编码')
