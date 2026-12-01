@@ -1,6 +1,19 @@
 # P0 / P1 整改验收记录
 
-记录本轮「补齐工程短板」的改动、验证方式与遗留项。所有数字都是在当前工作区实测得到的，不是估算。
+记录本轮「补齐工程短板」的改动、验证方式与遗留项。所有数字都是在当时工作区实测得到的，不是估算。
+
+> **历史快照（P0 / P1 阶段，2026-11-2x）**：本文记录的是 8 页时代的整改过程，页面数、key 数、测试数已过时。当前状态见 [optimization-log.md](optimization-log.md)。
+>
+> | 项 | 本文当时 | 现状（2026-12-01） |
+> | --- | --- | --- |
+> | 页面 | 8 | 22 |
+> | 语言包 | 305 key × 5 | 880 key × 5（188.1KB） |
+> | 后端测试 | 110 passed | 223 passed（覆盖率 89%） |
+> | 前端单测 | 19 checks | 71 checks |
+> | 前端契约 | 14 条 CSS | 14 条 CSS + 8 条交互 + toast 3 条 |
+> | CI Node | 20 | 24（`stripTypeScriptTypes` 需 22.13+） |
+>
+> 底栏几何 9 条判定、P1-5 热区与 aria 结论、P1-6 算式实现仍然有效。
 
 ## P0-1 主题持久化
 
@@ -28,6 +41,7 @@
 - `backend`：ubuntu + python 3.12 → `ruff format --check` / `ruff check` / `pytest -q`（110 passed）。
 - `frontend`：node 20，不装 `node_modules`（静态检查零依赖）→ `node --no-warnings scripts/check-frontend.mjs` + `node --no-warnings scripts/test-frontend.mjs`。
 - 触发：push / PR 到 main + 手工 `workflow_dispatch`，`concurrency` 取消同分支旧跑。
+- 后续修正（2026-11-28）：`node-version` 固定 24（`node:module` 的 `stripTypeScriptTypes` 需 Node 22.13+，Node 20 会在 import 阶段直接抛错），actions 升到 `checkout@v5` / `setup-python@v6` / `setup-node@v5`；两个前端脚本改为 `await import('node:module')` 动态探测，缺能力时 check 侧跳过 uvue 语法检查、test 侧打印所需版本。当前 CI 全绿。
 
 ## P1-4 底栏机型边界
 
@@ -85,7 +99,9 @@ cd dango-ledger
 .\scripts\check.cmd -Frontend
 ```
 
-当前输出：`ruff` 28 files formatted / `All checks passed` / **110 passed** / 前端静态检查（manifest、8 页面、305 key × 5 语言、10 个 uvue script 语法、模板无中文字面量、14 条 CSS 契约）/ 前端单测 19 checks / `patch-dist --check` 仅 drift 告警 / `All checks passed`。
+当时输出：`ruff` 28 files formatted / `All checks passed` / **110 passed** / 前端静态检查（manifest、8 页面、305 key × 5 语言、10 个 uvue script 语法、模板无中文字面量、14 条 CSS 契约）/ 前端单测 19 checks / `patch-dist --check` 仅 drift 告警 / `All checks passed`。
+
+当前输出（2026-12-01）：`ruff format --check` + `ruff check` 全绿 / **223 passed（覆盖率 89.22%，门槛 87%）** / 前端静态检查（manifest、**22 页面**、**880 key × 5 语言**、29 个 `.uvue` script 语法、模板无中文字面量、**14 条 CSS 契约 + 8 条交互契约**、包体预算）/ 前端单测 **71 checks** / `patch-dist --check` 仅 drift 告警 / `All checks passed`。
 
 底栏几何另跑：`node _tools\dock-mock.mjs; node _tools\dock-verify.mjs`（9 checks）。
 

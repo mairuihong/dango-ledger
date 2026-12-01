@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Query, status
 from ..db import Database, local_now_iso, now_iso
 from ..deps import get_current_user, get_db, get_ledger_id
 from ..errors import AppError
+from ..notify import push_ledger_notification
 from ..schemas import DebtCreate, DebtPatch, DebtSettlement
 
 router = APIRouter(prefix="/debts", tags=["借入借出"])
@@ -117,6 +118,29 @@ def list_debts(
     items = [debt_public(row) for row in rows]
     if status_filter in ("open", "settled", "overdue"):
         items = [item for item in items if item["status"] == status_filter]
+
+    # 逾期提醒是惰性的：打开列表时才落通知，不额外养一个定时任务
+    overdue = [item for item in items if item["status"] == "overdue"]
+    if overdue:
+        timestamp = now_iso()
+        with db.transaction() as conn:
+            for item in overdue:
+                push_ledger_notification(
+                    conn,
+                    ledger_id=ledger_id,
+                    kind="debt.overdue",
+                    title="借还有一笔已逾期",
+                    body=f"{item['counterparty']} 的 {item['remaining']} 分已逾期",
+                    payload={
+                        "debt_id": item["id"],
+                        "direction": item["direction"],
+                        "counterparty": item["counterparty"],
+                        "remaining": item["remaining"],
+                        "due_date": item["due_date"],
+                    },
+                    timestamp=timestamp,
+                    dedupe_key=f"debt.overdue:{item['id']}:{item['due_date']}",
+                )
 
     receivable = sum(item["remaining"] for item in items if item["direction"] == "lending")
     payable = sum(item["remaining"] for item in items if item["direction"] == "borrowing")

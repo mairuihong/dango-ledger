@@ -1,4 +1,4 @@
-﻿# 后端检查脚本。
+# 后端检查脚本。
 # 前端编译/运行在 HBuilderX 中完成（HBuilderX 自带 cli.exe，需先启动 HBuilderX）；
 # -Frontend 只做前端静态检查（manifest / pages.json / 页面文件），不代表已编译。
 
@@ -31,8 +31,9 @@ try {
     & $python -m ruff check .
     if ($LASTEXITCODE -ne 0) { throw 'ruff check failed' }
 
-    Write-Host '== pytest ==' -ForegroundColor Cyan
-    & $python -m pytest -q
+    # 覆盖率门禁：阈值在 dango-backend/pyproject.toml 的 [tool.coverage.report] fail_under
+    Write-Host '== pytest (coverage gate) ==' -ForegroundColor Cyan
+    & $python -m pytest -q --cov=app --cov-report=term-missing
     if ($LASTEXITCODE -ne 0) { throw 'pytest failed' }
 }
 finally {

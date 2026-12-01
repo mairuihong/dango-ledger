@@ -582,6 +582,24 @@ CREATE INDEX IF NOT EXISTS idx_transactions_ledger
     ON transactions (ledger_id, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_budgets_ledger
     ON budgets (ledger_id, month);
+-- 其余账本隔离表的 ledger_id 索引：原来只有 user_id 索引，多账本切换后
+-- 按账本过滤会退化成扫全表
+CREATE INDEX IF NOT EXISTS idx_recurring_ledger
+    ON recurring_rules (ledger_id, deleted_at, start_month);
+CREATE INDEX IF NOT EXISTS idx_quick_notes_ledger
+    ON quick_notes (ledger_id, deleted_at, sort);
+CREATE INDEX IF NOT EXISTS idx_templates_ledger
+    ON templates (ledger_id, deleted_at, sort);
+CREATE INDEX IF NOT EXISTS idx_debts_ledger
+    ON debts (ledger_id, deleted_at, direction);
+CREATE INDEX IF NOT EXISTS idx_goals_ledger
+    ON goals (ledger_id, deleted_at, archived);
+CREATE INDEX IF NOT EXISTS idx_receipts_ledger
+    ON receipts (ledger_id, transaction_id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_transaction_tags_ledger
+    ON transaction_tags (ledger_id, tag);
+CREATE INDEX IF NOT EXISTS idx_user_tags_ledger
+    ON user_tags (ledger_id, deleted_at, sort);
 """
 
 _REBUILD_BUDGETS_SQL = """

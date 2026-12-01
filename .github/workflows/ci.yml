@@ -33,8 +33,9 @@ jobs:
         run: python -m ruff format --check .
       - name: ruff check
         run: python -m ruff check .
-      - name: pytest
-        run: python -m pytest -q
+      # 覆盖率门禁：阈值在 dango-backend/pyproject.toml 的 [tool.coverage.report] fail_under
+      - name: pytest (with coverage gate)
+        run: python -m pytest -q --cov=app --cov-report=term-missing --cov-report=xml
 
   frontend:
     name: frontend (static + i18n)

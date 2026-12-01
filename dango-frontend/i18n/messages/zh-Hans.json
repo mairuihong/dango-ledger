@@ -4,6 +4,7 @@
     "slogan": "一口团子，一笔生活"
   },
   "nav": {
+    "notifications": "消息",
     "accounts": "资产",
     "annual": "年度报告",
     "app": "团子账本",
@@ -41,9 +42,7 @@
     "confirm": "确定",
     "save": "保存",
     "delete": "删除",
-    "loading": "加载中…",
-    "empty": "暂无数据",
-    "retry": "重试", "edit": "编辑"
+    "edit": "编辑"
   },
   "theme": {
     "auto": "跟随系统",
@@ -51,6 +50,8 @@
     "dark": "深色"
   },
   "mine": {
+    "notifications": "消息中心",
+    "notificationsTip": "分账、预算、借还、目标和成员的提醒都收在这里",
     "loginTitle": "登录 / 注册",
     "loginTip": "数据保存在服务端，换设备登录也能看到同一本账。",
     "username": "用户名",
@@ -129,7 +130,6 @@
   },
   "index": {
     "monthExpense": "本月支出",
-    "heroEyebrow": "{greeting} · {month} 支出",
     "details": "明细 ›",
     "income": "收入",
     "balance": "结余",
@@ -237,14 +237,12 @@
     "collapseCategories": "收起分类",
     "moreCategories": "更多分类（{n}）",
     "notePlaceholder": "写点备注，比如「午餐」",
-    "recentNotes": "最近备注",
     "clear": "清空",
     "again": "再记",
     "saving": "保存中…",
     "selectAccount": "选择账户",
     "toAccount": "转入账户",
     "notFound": "账单不存在",
-    "needAccount": "请先添加账户",
     "needAmount": "请输入金额",
     "needCategory": "请选择分类",
     "needDifferentTo": "请选择不同的转入账户",
@@ -254,17 +252,12 @@
     "needTwoAccounts": "转账需要两个账户",
     "needTwoAccountsTip": "转账发生在两个账户之间，先去多建一个账户吧。",
     "divideByZero": "除零了：先改除数再按等号",
-    "percent": "百分比",
-    "expression": "算式",
     "tags": "标签",
     "tagPlaceholder": "加标签，如 聚餐",
     "addTag": "添加",
     "tagTooLong": "标签最多 16 个字",
     "tooManyTags": "一笔最多 8 个标签",
-    "receipt": "小票",
     "addReceipt": "添加小票",
-    "changeReceipt": "更换小票",
-    "removeReceipt": "移除小票",
     "receiptTip": "保存时一起上传，只有自己能看到",
     "receiptFailed": "账单已保存，但小票上传失败",
     "today": "今天",
@@ -293,11 +286,11 @@
     "fxRate": "汇率（1 外币 = ? 人民币）",
     "currencyTip": "外币记账：按填写的汇率折算成人民币入账。",
     "receipts": "小票",
-    "deleteReceipt": "删除这张小票",
     "needFx": "外币记账要填原币金额和汇率",
     "leaveTitle": "放弃这笔记录？",
     "leaveTip": "表单里还有没保存的内容，返回后会丢失。",
-    "leaveConfirm": "放弃", "lockedTip": "编辑已有记录：流水类型和账户不可修改，金额、日期、分类、备注可以改。"
+    "leaveConfirm": "放弃",
+    "lockedTip": "编辑已有记录：流水类型和账户不可修改，金额、日期、分类、备注可以改。"
   },
   "accounts": {
     "netAssets": "净资产",
@@ -337,7 +330,6 @@
     "creditUsed": "已用额度",
     "creditAvailable": "可用额度",
     "dueInDays": "距还款日 {n} 天",
-    "currency": "记账币种",
     "overdueDays": "已逾期 {n} 天"
   },
   "categories": {
@@ -489,7 +481,46 @@
     "m11": "11月",
     "m12": "12月"
   },
+  "notify": {
+    "title": "消息中心",
+    "tip": "分账结清、预算超支、借还逾期、目标达成、成员加入都会落在这里。",
+    "unread": "{n} 条未读",
+    "allRead": "全部已读",
+    "filterUnread": "只看未读",
+    "deleteTitle": "删除通知",
+    "deleteContent": "删除后这条提醒不会再出现。",
+    "deleted": "已删除",
+    "allReadDone": "已全部标为已读",
+    "empty": "还没有通知",
+    "emptyUnread": "没有未读通知",
+    "loadMore": "加载更多",
+    "kinds": {
+      "goalAchieved": {
+        "title": "储蓄目标已达成",
+        "body": "「{name}」已经存满 {amount}"
+      },
+      "budgetOver": {
+        "title": "本月预算已超支",
+        "body": "{month} 预算 {limit}，已花 {spent}"
+      },
+      "debtOverdue": {
+        "title": "借还有一笔已逾期",
+        "body": "{counterparty} 的 {amount} 已逾期"
+      },
+      "memberJoined": {
+        "title": "有成员加入账本",
+        "body": "{name} 加入了「{ledger}」"
+      },
+      "splitSettled": {
+        "title": "分账已结清",
+        "body": "{participant} 的 {amount} 已结清"
+      }
+    }
+  },
   "error": {
+    "notification": {
+      "not_found": "通知不存在或已删除"
+    },
     "auth": {
       "required": "未登录或登录已过期",
       "token_expired": "登录已过期，请重新登录",
@@ -789,9 +820,7 @@
     "busy": "处理中…"
   },
   "net": {
-    "offline": "当前没有网络连接",
-    "online": "网络已恢复",
-    "retry": "重试"
+    "offline": "当前没有网络连接"
   },
   "tags": {
     "title": "标签库",

@@ -315,6 +315,20 @@ for (const file of sourceFiles) {
 }
 if (!missingKeys) ok('文案 key 都有定义', keyRefs + ' 处 t(...) 字面量')
 
+// 反向检查：语言包里定义了、但全项目没人引用的 key。死文案只会让 5 份语言包
+// 一起变胖，也让「这个词到底用在哪」变成考古。动态拼接的前缀不算。
+const DYNAMIC_PREFIXES = ['nav.', 'language.', 'tag.', 'category.', 'error.', 'date.', 'import.format.']
+const referencedKeys = new Set()
+for (const file of sourceFiles) {
+  const source = fs.readFileSync(file, 'utf8')
+  for (const m of source.matchAll(/\b(?:t|tn)\(\s*'([A-Za-z0-9_.-]+)'/g)) referencedKeys.add(m[1])
+}
+const deadKeys = Object.keys(zhFlat).filter(
+  (k) => !referencedKeys.has(k) && !DYNAMIC_PREFIXES.some((prefix) => k.startsWith(prefix)),
+)
+if (deadKeys.length) warn('语言包有未引用的 key', deadKeys.length + ' 个：' + deadKeys.slice(0, 6).join(', ') + (deadKeys.length > 6 ? ' ...' : ''))
+else ok('语言包没有多余 key', Object.keys(zhFlat).length + ' key 全部被引用')
+
 // 后端错误码必须在语言包里有一一对应的 error.<code>
 const errorsPy = fs.existsSync(path.join(root, 'dango-backend/app/errors.py'))
   ? fs.readFileSync(path.join(root, 'dango-backend/app/errors.py'), 'utf8')
@@ -520,6 +534,38 @@ for (const file of pageFiles) {
   }
 }
 if (!bareChrome) ok('页面外观走 useChrome', '主题 + 本地化标题统一入口')
+
+// ⑦ e2e 体检脚本必须覆盖全部页面：新增页面只注册 pages.json、没加进 e2e 清单，
+// 冒烟和布局体检会静默漏掉这一页，直到线上才发现它根本没渲染。
+const e2eDir = path.join(root, 'tests/e2e')
+function e2eNames(file, pattern) {
+  const target = path.join(e2eDir, file)
+  if (!fs.existsSync(target)) return null
+  const source = fs.readFileSync(target, 'utf8')
+  const found = new Set()
+  const start = source.indexOf(pattern.open)
+  if (start < 0) return found
+  const slice = source.slice(start, source.indexOf(pattern.close, start))
+  for (const m of slice.matchAll(pattern.name)) found.add(m[1])
+  return found
+}
+const smokeNames = e2eNames('h5-smoke.mjs', { open: 'const SPECS = [', close: '\n]', name: /name:\s*'([^']+)'/g })
+const layoutNames = e2eNames('h5-layout.mjs', { open: 'const PAGES = [', close: ']', name: /'([^']+)'/g })
+let e2eGap = 0
+for (const [label, names] of [['h5-smoke.mjs', smokeNames], ['h5-layout.mjs', layoutNames]]) {
+  if (names === null) {
+    warn('e2e 脚本缺失', label + ' 不在仓库里')
+    continue
+  }
+  const missing = pageTuples
+    .map((p) => p.split('/')[1])
+    .filter((name) => name && !names.has(name))
+  if (missing.length) {
+    e2eGap += missing.length
+    fail('e2e 未覆盖页面', label + ' 缺少 ' + missing.join(', '))
+  }
+}
+if (!e2eGap) ok('e2e 覆盖全部页面', pageTuples.length + ' 页 × 冒烟 + 布局')
 
 // ---------- 汇总 ----------
 console.log('')

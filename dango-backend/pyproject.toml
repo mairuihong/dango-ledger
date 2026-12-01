@@ -15,6 +15,21 @@ known-first-party = ["app"]
 "app/deps.py" = ["B008"]
 "app/routers/*.py" = ["B008"]
 
+[tool.coverage.run]
+source = ["app"]
+branch = false
+omit = ["app/__main__.py"]
+
+[tool.coverage.report]
+# 阈值略低于当前实测（89%），避免一处无关改动就让流水线红
+fail_under = 87
+skip_covered = false
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+]
+
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"

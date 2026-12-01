@@ -4,6 +4,7 @@
     "slogan": "一口團子，一筆生活"
   },
   "nav": {
+    "notifications": "訊息",
     "accounts": "資產",
     "annual": "年度報告",
     "app": "團子帳本",
@@ -41,9 +42,7 @@
     "confirm": "確定",
     "save": "儲存",
     "delete": "刪除",
-    "loading": "載入中…",
-    "empty": "暫無資料",
-    "retry": "重試", "edit": "編輯"
+    "edit": "編輯"
   },
   "theme": {
     "auto": "跟隨系統",
@@ -51,6 +50,8 @@
     "dark": "深色"
   },
   "mine": {
+    "notifications": "訊息中心",
+    "notificationsTip": "分帳、預算、借還、目標和成員的提醒都收在這裡",
     "loginTitle": "登入 / 註冊",
     "loginTip": "資料儲存在伺服器，換裝置登入也能看到同一本帳。",
     "username": "使用者名稱",
@@ -129,7 +130,6 @@
   },
   "index": {
     "monthExpense": "本月支出",
-    "heroEyebrow": "{greeting} · {month} 支出",
     "details": "明細 ›",
     "income": "收入",
     "balance": "結餘",
@@ -237,14 +237,12 @@
     "collapseCategories": "收合分類",
     "moreCategories": "更多分類（{n}）",
     "notePlaceholder": "寫點備註，例如「午餐」",
-    "recentNotes": "最近備註",
     "clear": "清空",
     "again": "再記",
     "saving": "儲存中…",
     "selectAccount": "選擇帳戶",
     "toAccount": "轉入帳戶",
     "notFound": "帳單不存在",
-    "needAccount": "請先新增帳戶",
     "needAmount": "請輸入金額",
     "needCategory": "請選擇分類",
     "needDifferentTo": "請選擇不同的轉入帳戶",
@@ -254,17 +252,12 @@
     "needTwoAccounts": "轉帳需要兩個帳戶",
     "needTwoAccountsTip": "轉帳發生在兩個帳戶之間，先再多建一個帳戶吧。",
     "divideByZero": "除以零了：先改除數再按等號",
-    "percent": "百分比",
-    "expression": "算式",
     "tags": "標籤",
     "tagPlaceholder": "加標籤，如 聚餐",
     "addTag": "新增",
     "tagTooLong": "標籤最多 16 個字",
     "tooManyTags": "一筆最多 8 個標籤",
-    "receipt": "小票",
     "addReceipt": "新增小票",
-    "changeReceipt": "更換小票",
-    "removeReceipt": "移除小票",
     "receiptTip": "儲存時一併上傳，只有自己看得到",
     "receiptFailed": "帳已儲存，但小票上傳失敗",
     "today": "今天",
@@ -293,11 +286,11 @@
     "fxRate": "匯率（1 外幣 = ? 人民幣）",
     "currencyTip": "外幣記帳：按填寫的匯率折算成人民幣入帳。",
     "receipts": "小票",
-    "deleteReceipt": "刪除這張小票",
     "needFx": "外幣記帳要填原幣金額和匯率",
     "leaveTitle": "放棄這筆記錄？",
     "leaveTip": "表單裡還有沒儲存的內容，返回後會遺失。",
-    "leaveConfirm": "放棄", "lockedTip": "編輯既有記錄：流水類型與帳戶不可修改，金額、日期、分類、備註可以改。"
+    "leaveConfirm": "放棄",
+    "lockedTip": "編輯既有記錄：流水類型與帳戶不可修改，金額、日期、分類、備註可以改。"
   },
   "accounts": {
     "netAssets": "淨資產",
@@ -337,7 +330,6 @@
     "creditUsed": "已用額度",
     "creditAvailable": "可用額度",
     "dueInDays": "距還款日 {n} 天",
-    "currency": "記帳幣種",
     "overdueDays": "已逾期 {n} 天"
   },
   "categories": {
@@ -489,7 +481,46 @@
     "m11": "11月",
     "m12": "12月"
   },
+  "notify": {
+    "title": "訊息中心",
+    "tip": "分帳結清、預算超支、借還逾期、目標達成、成員加入都會落在這裡。",
+    "unread": "{n} 則未讀",
+    "allRead": "全部標為已讀",
+    "filterUnread": "只看未讀",
+    "deleteTitle": "刪除通知",
+    "deleteContent": "刪除後這則提醒不會再出現。",
+    "deleted": "已刪除",
+    "allReadDone": "已全部標為已讀",
+    "empty": "還沒有通知",
+    "emptyUnread": "沒有未讀通知",
+    "loadMore": "載入更多",
+    "kinds": {
+      "goalAchieved": {
+        "title": "儲蓄目標已達成",
+        "body": "「{name}」已經存滿 {amount}"
+      },
+      "budgetOver": {
+        "title": "本月預算已超支",
+        "body": "{month} 預算 {limit}，已花 {spent}"
+      },
+      "debtOverdue": {
+        "title": "借還有一筆已逾期",
+        "body": "{counterparty} 的 {amount} 已逾期"
+      },
+      "memberJoined": {
+        "title": "有成員加入帳本",
+        "body": "{name} 加入了「{ledger}」"
+      },
+      "splitSettled": {
+        "title": "分帳已結清",
+        "body": "{participant} 的 {amount} 已結清"
+      }
+    }
+  },
   "error": {
+    "notification": {
+      "not_found": "通知不存在或已刪除"
+    },
     "auth": {
       "required": "未登入或登入已過期",
       "token_expired": "登入已過期，請重新登入",
@@ -789,9 +820,7 @@
     "busy": "處理中…"
   },
   "net": {
-    "offline": "目前沒有網路連線",
-    "online": "網路已恢復",
-    "retry": "重試"
+    "offline": "目前沒有網路連線"
   },
   "tags": {
     "title": "標籤庫",

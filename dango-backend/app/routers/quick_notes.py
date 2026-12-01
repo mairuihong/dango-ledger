@@ -102,13 +102,15 @@ def list_quick_notes(
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
     user_id = ledger_id
-    # 同一秒内新增的多条备注时间戳相同，用 rowid 兜底，避免返回顺序漂移
+    # 同一秒内新增的多条备注时间戳相同，用 rowid 兜底，避免返回顺序漂移。
+    # 兜底方向必须与 updated_at DESC 一致（都是新的在前），否则同一秒内新增的两条
+    # 会按旧的在前面返回，接入时间粒度一变就表现为顺序漂移。
     rows = db.fetchall(
         """
         SELECT id, text, use_count, pinned, created_at
         FROM quick_notes
         WHERE ledger_id = ? AND deleted_at IS NULL
-        ORDER BY pinned DESC, use_count DESC, updated_at DESC, rowid ASC
+        ORDER BY pinned DESC, use_count DESC, updated_at DESC, rowid DESC
         LIMIT ?
         """,
         (user_id, MAX_QUICK_NOTES),

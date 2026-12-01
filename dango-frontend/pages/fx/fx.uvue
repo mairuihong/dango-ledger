@@ -1,6 +1,7 @@
 <template>
 	<view class="page" :class="themeClass">
 		<view class="page-fill"></view>
+		<net-banner></net-banner>
 
 		<view class="card">
 			<view class="row-between">
@@ -28,6 +29,7 @@
 </template>
 
 <script setup lang="uts">
+	import NetBanner from '@/components/NetBanner.uvue'
 	import { ref } from 'vue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { api } from '@/services/api.uts'

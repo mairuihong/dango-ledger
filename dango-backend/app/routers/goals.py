@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, status
 from ..db import Database, now_iso
 from ..deps import get_current_user, get_db, get_ledger_id
 from ..errors import AppError
+from ..notify import push_ledger_notification
 from ..schemas import GoalCreate, GoalDeposit, GoalPatch
 
 router = APIRouter(prefix="/goals", tags=["储蓄目标"])
@@ -221,17 +222,36 @@ def deposit_goal(
 
     with db.transaction() as conn:
         row = conn.execute(
-            "SELECT id, saved_amount FROM goals WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL",
+            """
+            SELECT id, name, saved_amount, target_amount
+            FROM goals WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL
+            """,
             (goal_id, user_id),
         ).fetchone()
         if row is None:
             raise AppError("goal.not_found", status.HTTP_404_NOT_FOUND, "目标不存在")
         saved = int(row["saved_amount"])
+        target = int(row["target_amount"])
         next_saved = max(0, saved + payload.amount)
         conn.execute(
             "UPDATE goals SET saved_amount = ?, updated_at = ? WHERE id = ? AND ledger_id = ?",
             (next_saved, timestamp, goal_id, user_id),
         )
+        if saved < target <= next_saved:
+            push_ledger_notification(
+                conn,
+                ledger_id=user_id,
+                kind="goal.achieved",
+                title="储蓄目标已达成",
+                body=f"「{row['name']}」已经存满 {target} 分",
+                payload={
+                    "goal_id": goal_id,
+                    "name": row["name"],
+                    "target_amount": target,
+                },
+                timestamp=timestamp,
+                dedupe_key=f"goal.achieved:{goal_id}",
+            )
 
     return _fetch_goal(db, user_id, goal_id)
 

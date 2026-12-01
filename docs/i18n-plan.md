@@ -4,6 +4,20 @@
 >
 > 落地范围：前端 19 个源文件、**219 行中文文案**；后端 **27 处 `HTTPException`**、**32 条系统分类种子**。
 
+## 当前状态（2026-12-01）
+
+| 项 | 现状 |
+| --- | --- |
+| 语言 | `zh-Hans`（源）/ `zh-Hant` / `en`（兜底）/ `ja` / `ko`，共 5 种；Tier 2、Tier 3 未开始 |
+| key 规模 | 每份 **880 key**、31 个顶层段；合计 4400 条 |
+| 体积 | zh-Hans 34.0KB / zh-Hant 34.1KB / en 34.7KB / ja 40.9KB / ko 39.6KB，合计 183.2KB；单语言预算 **48KB**（90% 预警） |
+| 引用 | 源码 **734 处** `t(...)` 字面量；后端 **92 个错误码**均有 `error.<code>`（app 内 AppError 码 93 个，差集是 `validation.invalid`） |
+| 包体 | mp-weixin 929.6KB / 2048KB，web 642.4KB，app-android www 369.8KB / 6144KB |
+| 质量 | pytest 223 passed（覆盖率 89%）；前端单测 71 checks；`check-frontend.mjs` 含 key 对齐、占位符一致、裸中文扫描、包体预算 |
+| 加载策略 | H5 端 `zh-Hant`/`ja`/`ko` 动态 `import()` 按需加载；小程序与 App 端静态导入 |
+
+步骤 0–8 全部收口；后续是 Tier 2/3 扩容（见文末「后续扩容」）。
+
 ## 语言分档
 
 | 档位 | 语言 | 说明 |
@@ -221,6 +235,8 @@ acceptance per page：改成英文后，页面无残留中文（除用户数据�
 
 ## 实施进度
 
+> 以下各节是**历史记录**：数字（key 数、页面数、测试数、包体）都是各阶段当时的实测值，不要拿来对着现在的代码核。当前值见文首「当前状态（2026-12-01）」。
+
 ### 已落地（2026-11-12，未提交）
 
 | 步骤 | 状态 | 落地物 |
@@ -398,7 +414,30 @@ async def app_error_handler(request, exc):
 | 项 | 状态 | 说明 |
 |---|---|---|
 | 步骤 6 日期与复数 | 完成 | 新增 `date.m1..m12`（5 语言），`utils/date.uts` 提供 `firstDayOfWeek(locale)`（zh-Hans 周一 / en·ja·ko 周日 / ar·fa 周六）、`orderedWeekdays()`、`gridOffset(month)`、`weekdayLabel(dateText)`、`monthShort(month)`；日历表头、空位、选中日星期、报表近 6 月标签全部改走这些函数。月份短名一律读语言包，不依赖 `Intl`（App 端常缺）。复数沿用 `tn(key, n)`，英文为 `zero \| one \| many` 三段。 |
-| 步骤 7 Tier 扩容 | 部分完成 | Tier1 的 zh-Hans / zh-Hant / en / ja / ko 已上线（500 key × 5，含 A 组功能的 import / recurring / annual / trash / budget 五个段落与 B 组的 security / net / edit.receipt 文案）；Tier2（es/fr/de/pt-BR/ru）与 Tier3（ar 等）未开始。 |
-| 步骤 8 包体验收 | 完成（脚本化） | `scripts/check-frontend.mjs` 新增「包体预算」段：mp-weixin ≤ 2048KB（微信主包硬限）、web/app ≤ 6144KB、单语言 JSON ≤ 32KB。实测 web 642.4KB / mp-weixin 393.4KB / app-android 369.8KB，语言包 105.3KB（5 语言，单文件均 < 32KB），全部达标。 |
+| 步骤 7 Tier 扩容 | 部分完成 | Tier1 的 zh-Hans / zh-Hant / en / ja / ko 已上线（截至 2026-12-01 为 **880 key × 5**，含 P3 的 ledgers / splits / templates / debts / goals / fx / tags 等段落）；Tier2（es/fr/de/pt-BR/ru）与 Tier3（ar 等）未开始。 |
+| 步骤 8 包体验收 | 完成（脚本化） | `scripts/check-frontend.mjs` 的「包体预算」段：mp-weixin ≤ 2048KB（微信主包硬限）、web/app ≤ 6144KB、单语言 JSON ≤ **48KB**（90% 预警）。实测 web 642.4KB / mp-weixin 929.6KB / app-android 369.8KB，语言包 183.2KB（5 语言，最大 ja 40.9KB），全部达标。 |
 
-单测（`scripts/test-frontend.mjs`，42 checks）覆盖：键盘四则/百分比/除零、周起始日映射、表头轮转顺序、2026-07/2026-11 的空位差异（周一开头 vs 周日开头）、星期取值、月份短名与非法月份兜底、`shiftDate` 跨月/跨年/闰日、英文复数三段。
+单测（`scripts/test-frontend.mjs`，71 checks）覆盖：键盘四则/百分比/除零、周起始日映射、表头轮转顺序、2026-07/2026-11 的空位差异（周一开头 vs 周日开头）、星期取值、月份短名与非法月份兜底、`shiftDate` 跨月/跨年/闰日、英文复数三段。
+
+## 后续扩容（2026-12-01 起）
+
+| 批次 | 语言 | 预估 | 备注 |
+| --- | --- | --- | --- |
+| Tier 2 | `es` `fr` `de` `pt-BR` `ru` | 5–8 工作日 | 德语/俄语长度膨胀 30–40%，需复查按钮与底栏标签 |
+| Tier 3 | `it` `tr` `vi` `th` `id` | 5–8 工作日 | 泰语无空格、越南语变音，行高要放宽 |
+| RTL 单独批 | `ar` | 3–5 天 | 全局 `direction`、镜像图标、金额用西文数字、周起始日周六 |
+
+每批的固定动作：
+
+1. 补 `i18n/messages/<locale>.json`，从 `zh-Hans.json` 复制并整段替换（key 一个不动）；
+2. `SUPPORTED_LOCALES` 加值，「我的」页语言行自动出现，无需改页面；
+3. `node scripts/check-frontend.mjs` 校验 key 对齐、占位符空格、单语言 ≤48KB；
+4. H5 切换实测 + 三端编译（HBuilderX 登录后）；
+5. 新页面若新增 key，先在 `zh-Hans` 定稿，再同步其余语言。
+
+维护规则：
+
+- 新增中文文案必须同时补 5 份语言包，否则检查失败；
+- 占位符之间的空格是语言相关的，逐语核对（韩语 `{entries}{kind}` 曾渲染成 `3건지출`）；
+- `error` 段必须真正嵌套（`error.account.not_found` 而不是键名里带点），否则子错误码永远命不中；
+- 单语言超过 48KB 时先查重复段落，再考虑按域拆文件懒加载。

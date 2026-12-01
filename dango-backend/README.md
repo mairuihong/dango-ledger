@@ -1,57 +1,49 @@
-# 团子账本 · Dango Ledger 后端
+# Dango Ledger 后端服务
 
-在线账本后端：FastAPI + SQLite，所有数据以 HTTP 接口为准，前端不做本地存储，也没有 push/pull 同步协议。
-
-- 品牌：团子账本 / Dango Ledger
-- 金额：整数「分」
-- 主键：服务端生成的 UUID
-- 删除：写 `deleted_at` 墓碑，不做物理删除
-- 用户隔离：所有业务接口从 Bearer token 取用户，按 `user_id` 隔离；系统分类只读
+FastAPI + SQLite 单体后端，为 uni-app x 客户端提供全部业务接口。金额一律整数「分」，时间 ISO8601，主键 UUID。
 
 ## 技术栈
 
-| 层 | 选型 |
-|---|---|
-| 运行时 | Python 3.10+（本机测试 3.12） |
-| Web | FastAPI + Uvicorn |
-| 数据库 | 标准库 `sqlite3`，不用 ORM；WAL、`foreign_keys=ON`、`synchronous=NORMAL` |
-| 认证 | PyJWT（HS256）+ `hashlib.pbkdf2_hmac` |
-| 校验 | Pydantic v2 |
-| 测试 | pytest + FastAPI TestClient + 临时 SQLite |
+| 组件 | 版本 / 说明 |
+| --- | --- |
+| Python | 3.10+（本机验证 3.12） |
+| FastAPI | `>=0.110,<1.0` |
+| Uvicorn | `>=0.29,<1.0`（`[standard]`） |
+| Pydantic | `>=2.6,<3.0` |
+| PyJWT | `>=2.8,<3.0`，HS256 |
+| 数据库 | 标准库 `sqlite3`，单文件，WAL |
+| 测试 | pytest + httpx `TestClient`，**223 passed**；`pytest-cov` 门禁 `fail_under = 87`（当前 89%） |
+| 静态检查 | Ruff（format + check） |
+| 其他 | `python-multipart`（上传）、`openpyxl`（Excel 导入） |
+
+没有 ORM、没有 Alembic、没有 Redis、没有队列。迁移是 `app/db.py` 里的 `MIGRATIONS` 列表（25 条，幂等 `ALTER`/`CREATE`），启动时按 `schema_migrations` 表逐条施加。
 
 ## 目录结构
 
 ```
 dango-backend/
-├── run.py                 # python run.py 启动
-├── requirements.txt
-├── .env.example
-├── pytest.ini
-├── README.md
-├── app/
-│   ├── __init__.py
-│   ├── config.py          # 环境变量 / .env
-│   ├── db.py              # 连接、建表、事务、时间工具
-│   ├── auth.py            # 密码哈希、JWT
-│   ├── deps.py            # get_db / get_settings / get_current_user
-│   ├── schemas.py         # Pydantic 请求模型
-│   ├── seed.py            # 14 个系统分类
-│   ├── main.py            # create_app / 异常处理 / 路由注册
-│   └── routers/
-│       ├── auth.py
-│       ├── accounts.py
-│       ├── categories.py
-│       ├── transactions.py
-│       ├── budgets.py
-│       └── stats.py
-└── tests/
-    ├── conftest.py
-    ├── helpers.py
-    ├── test_auth.py
-    ├── test_accounts.py
-    ├── test_categories.py
-    ├── test_transactions.py
-    └── test_budgets_stats.py
+├─ app/
+│  ├─ main.py              应用装配、CORS、静态挂载、启动钩子
+│  ├─ config.py            Settings（env 覆盖）+ get_settings()
+│  ├─ db.py                连接、PRAGMA、20 张表 DDL、25 条迁移、辅助函数
+│  ├─ deps.py              鉴权、get_ledger_id()、分页参数
+│  ├─ auth.py              密码哈希、JWT 签发/校验、宽限期解码
+│  ├─ errors.py            AppError + 全局异常处理器
+│  ├─ schemas.py           Pydantic 请求/响应模型
+│  ├─ seed.py              32 条系统分类（i18n_key）
+│  ├─ hardening.py         请求 ID、访问日志、限流、生产环境校验
+│  ├─ ratelimit.py         滑动窗口限流
+│  ├─ notify.py            通知落库与推送入口
+│  ├─ importer.py          CSV/Excel 解析、列语义识别、去重
+│  ├─ fx.py                汇率折算
+│  ├─ recurring_service.py 周期账单补齐
+│  ├─ backup.py            SQLite 在线热备份
+│  └─ routers/             21 个路由模块（见下）
+├─ tests/                  19 个 test_*.py + conftest.py + helpers.py
+├─ scripts/                backup_db.py / purge_deleted.py / dump_openapi.py
+├─ requirements.txt / requirements-dev.txt
+├─ pyproject.toml          Ruff 配置
+└─ run.py                  本地启动入口
 ```
 
 ## 快速开始
@@ -60,294 +52,187 @@ dango-backend/
 cd dango-backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python run.py
+pip install -r requirements.txt -r requirements-dev.txt
+
+python run.py                  # 默认 http://127.0.0.1:8000
 ```
 
-开发/提交前检查（Ruff + pytest）：
+- 健康检查：`GET /api/health` → `{"status": "ok", ...}`
+- 交互式文档：`http://127.0.0.1:8000/docs`（`DANGO_DOCS=0` 可关）
+- 数据库文件默认 `dango-backend/data/dango.db`，首次启动自动建表并写入系统分类。
 
-```powershell
-python -m pip install -r requirements-dev.txt
-python -m ruff format .
-python -m ruff check --fix .
-python -m pytest tests -q
-```
-
-代码风格与提交规范见仓库根目录 [CONTRIBUTING.md](../CONTRIBUTING.md)；Ruff 配置在 `pyproject.toml`。
-
-```bash
-# macOS / Linux
-cd dango-backend
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python run.py
-```
-
-启动后：
-
-- Swagger：<http://127.0.0.1:8000/docs>
-- 健康检查：<http://127.0.0.1:8000/api/health>
-- SQLite：`dango-backend/data/dango.db`（首次启动自动建目录、建表、写系统分类）
-
-也可以直接：
-
-```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
+前端联调：手机预览时后端需监听局域网，`DANGO_HOST=0.0.0.0`，前端 `config.uts` 填局域网 IP。
 
 ## 配置
 
-复制 `.env.example` 为 `.env`，按需修改；程序启动时自动读取，真实环境变量优先。
+全部可用环境变量覆盖（`app/config.py`）：
 
 | 变量 | 默认 | 说明 |
-|---|---|---|
-| `DANGO_HOST` | `0.0.0.0` | 监听地址；真机调试需要 `0.0.0.0` |
-| `DANGO_PORT` | `8000` | 端口 |
-| `DANGO_DATABASE` | `./data/dango.db` | SQLite 路径；相对路径相对于 `dango-backend/` |
-| `DANGO_JWT_SECRET` | 开发默认串 | **上线必须换成 32 位以上随机串** |
-| `DANGO_TOKEN_EXPIRE_MINUTES` | `10080` | token 有效期（分钟），默认 7 天 |
-| `DANGO_DEV_TOKEN` | `1` | `1` 启用 `/api/auth/dev-token`；`0` 时该接口返回 404 |
-| `DANGO_CORS_ORIGINS` | `*` | 逗号分隔；生产环境收窄为具体域名 |
-| `DANGO_RELOAD` | `0` | 开发热重载 |
+| --- | --- | --- |
+| `DANGO_DATABASE` / `DANGO_DB` | `data/dango.db` | SQLite 路径 |
+| `DANGO_JWT_SECRET` / `DANGO_SECRET_KEY` | 开发默认值 | 生产必须设置，否则启动失败 |
+| `DANGO_TOKEN_EXPIRE_MINUTES`（旧 `DANGO_JWT_HOURS`） | `10080`（7 天） | 访问令牌有效期 |
+| `DANGO_REFRESH_GRACE_MINUTES` | `1440`（24 小时） | 令牌过期后的续期宽限期；`0` 表示过期必须重登 |
+| `DANGO_DEV_TOKEN` | 生产关闭 | `/api/auth/dev-token` 调试令牌 |
+| `DANGO_HOST` / `DANGO_PORT` | `127.0.0.1` / `8000` | 监听地址 |
+| `DANGO_RELOAD` | `0` | 热重载 |
+| `DANGO_CORS_ORIGINS` / `DANGO_CORS` | H5 调试来源 | 逗号分隔 |
+| `DANGO_ENV` | `dev` | `prod` 时收紧调试入口 |
+| `DANGO_LOG_LEVEL` | `info` | 日志级别 |
+| `DANGO_REQUEST_LOG` | 开 | 访问日志一行一条 |
+| `DANGO_AUTH_RATE_LIMIT` | `20` | 登录/注册每 IP 每分钟次数 |
+| `DANGO_DOCS` | 开 | `/docs`、`/openapi.json` |
+| `DANGO_TRUST_PROXY` | 关 | 信任 `X-Forwarded-For` |
+| `DANGO_RECURRING_SCHEDULER` | 开 | 内置周期账单调度 |
+| `DANGO_RECURRING_INTERVAL` | `21600`（6h，最小 60s） | 调度间隔 |
 
-兼容旧变量名：`DANGO_DB`、`DANGO_JWT_HOURS`、`DANGO_SECRET_KEY`、`DANGO_CORS`。
+## 接口一览
 
-## 接口
+21 个路由模块，全部挂在 `/api` 下（OpenAPI 快照：72 条路径 / 96 个操作）。除 `/api/health`、`/api/auth/register|login|refresh` 外都需要 `Authorization: Bearer <token>`；业务请求还建议带 `X-Ledger-Id`。
 
-除 `GET /api/health` 和 `/api/auth/register|login|dev-token` 外，全部需要：
-
-```
-Authorization: Bearer <token>
-```
-
-### 认证
-
+### 认证 `routers/auth.py`
 | 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/api/auth/register` | 注册，返回 token + user |
-| POST | `/api/auth/login` | 登录，返回 token + user |
+| --- | --- | --- |
+| POST | `/api/auth/register` | 注册，成功即建默认账本 |
+| POST | `/api/auth/login` | 登录，返回 token + 用户 |
 | GET | `/api/auth/me` | 当前用户 |
-| POST | `/api/auth/dev-token` | 调试 token；`DANGO_DEV_TOKEN=0` 时 404 |
+| POST | `/api/auth/password` | 改密码，校验旧密码并轮换令牌 |
+| POST | `/api/auth/refresh` | 续期，宽限期内可用过期令牌换新 |
+| POST | `/api/auth/logout-all` | 登出所有设备（`token_version` +1） |
 
-```json
-{
-  "token": "<jwt>",
-  "access_token": "<jwt>",
-  "token_type": "bearer",
-  "expires_in": 604800,
-  "user": {"id": "...", "username": "alice", "created_at": "..."}
-}
-```
+### 账本 `routers/ledgers.py`（10）
+`GET /`、`POST /`、`GET /{id}`、`PUT /{id}`、`PATCH /{id}`（别名，微信不支持 PATCH）、`DELETE /{id}`、`GET /{id}/members`、`POST /{id}/invites`、`POST /join`、`DELETE /{id}/members/{member_id}`。
+限额 20 个账本 / 20 名成员；邀请码 8 位 hex、7 天有效；默认账本（id = user_id）不可删。
 
-登录失败、缺少 token、token 过期/伪造统一返回 401，并带 `WWW-Authenticate: Bearer`。
+### 账户 `routers/accounts.py`（5）
+`GET /`（含 `total_balance`）、`POST /`、`POST /recalc`（按流水重算余额）、`PUT /{id}`、`DELETE /{id}`。
 
-### 账户
+### 分类 `routers/categories.py`（3）
+`GET /`（系统分类 + 本账本自定义）、`POST /`、`DELETE /{id}`。系统分类只读，带 `i18n_key` 与 `is_system`。
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/accounts` | `{items, total_balance}`，只含未删除 |
-| POST | `/api/accounts` | `name` / `type` / `initial_balance`；新账户 `balance = initial_balance` |
-| PUT | `/api/accounts/{id}` | `name` / `initial_balance` / `sort`；改初始余额会同步调整当前余额 |
-| DELETE | `/api/accounts/{id}` | 有未删除流水时 409；否则墓碑删除 |
-| POST | `/api/accounts/recalc` | 按流水重算全部账户余额，返回 `{items, total_balance}` |
+### 流水 `routers/transactions.py`（7）
+`GET /`（多条件筛选 + 分页）、`GET /detail/{id}`（单条详情，编辑页用）、`POST /`、`PUT /{id}`、`DELETE /{id}`（软删）、`GET /deleted`、`POST /{id}/restore`。
 
-`total_balance` 只汇总未删除账户。账户删除冲突会同时检查 `account_id` 和 `to_account_id`（转账转入账户也算）。
+### 分账 `routers/splits.py`（6）
+`GET /`、`GET /summary`、`GET /transaction/{id}`、`PUT /transaction/{id}`（整体替换）、`POST /{id}/settle`、`DELETE /{id}`。
 
-### 分类
+### 预算 `routers/budgets.py`（2）
+`GET /`（可带 `month`）、`PUT /`（整月总额或按分类）。
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/categories` | 返回数组：系统分类 + 当前用户分类，按 `kind, sort` 升序 |
-| POST | `/api/categories` | `name` / `kind`（expense/income）/ `icon` / `color` |
-| DELETE | `/api/categories/{id}` | 系统分类 403；自定义分类墓碑删除 |
+### 统计 `routers/stats.py`（5）
+`GET /overview`、`/categories`、`/dimensions`、`/monthly-trend`、`/annual`。
 
-系统分类 `user_id='__system__'`，所有用户可见、不可删。系统分类 id 用 UUIDv5 生成，重启后保持稳定。
+### 导入 `routers/imports.py`（3）
+`POST /preview`（解析预览）、`POST /file`（上传 CSV/Excel）、`POST /commit`（按 sha256 指纹去重落库，单次 ≤2000 行）。
 
-### 流水
+### 周期账单 `routers/recurring.py`（5）
+`GET /`、`POST /`、`PUT /{id}`、`DELETE /{id}`、`POST /apply`（补齐到今天，单次 ≤24 个月，幂等）。
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/transactions?month=YYYY-MM&keyword=&page=1&page_size=20` | 分页 + 月份 + 关键字 |
-| POST | `/api/transactions` | 新增；转账自动配对并更新两个账户 |
-| PUT | `/api/transactions/{id}` | 改金额/分类/日期/备注；先回滚旧 delta 再应用新 delta |
-| DELETE | `/api/transactions/{id}` | 墓碑删除 + 反向冲销；转账配对一起删 |
+### 标签 `routers/tags.py`（5）
+`GET /`、`GET /library`、`POST /`、`PATCH /{id}`、`DELETE /{id}`。一条流水最多 8 个标签、每个 16 字。
 
-列表返回：
+### 快捷备注 `routers/quick_notes.py`（4）
+`GET /`、`POST /`、`PATCH /{id}/pin`、`DELETE /{id}`。列表按 `pinned DESC, use_count DESC, updated_at DESC, rowid DESC` 排序（兜底方向与 `updated_at` 一致，避免同秒内乱序）。
 
-```json
-{"items": [], "total": 0, "page": 1, "page_size": 20}
-```
+### 导出 / 注销 `routers/export.py`、`routers/privacy.py`
+`GET /api/export?format=csv|json`（CSV 带 BOM、支出记负数）；`DELETE /api/me?confirm=delete`。
 
-- 按 `occurred_at` 倒序；`keyword` 同时匹配 `note` 和分类名；
-- 列表不返回 `transfer_in` 配对行；
-- `month` 使用左闭右开区间，兼容 `2024-05-06` 和 `2024-05-06T12:30:00` 两种写法；
-- `page_size` 最大 100。
+### 小票 `routers/receipts.py`（7）
+`POST|GET|DELETE /{tx}/receipt`、`GET|POST /{tx}/receipts`、`GET /{tx}/receipts/{rid}/file`、`DELETE /{tx}/receipts/{rid}`。文件存 `data/receipts/<user_id>/`，仅本人可读；JPEG/PNG/WebP ≤4MB。
 
-新增参数：
+### 通知 `routers/notifications.py`（5）
+`GET /`（`unread_only`、分页、返 `total/unread/has_more`）、`GET /unread`、`POST /read-all`、`POST /{id}/read`（切换已读）、`DELETE /{id}`（软删）。按真实 `user_id` 查询，每人最多保留最近 300 条。
 
-```json
-{
-  "type": "expense|income|transfer",
-  "amount": 3000,
-  "account_id": "<uuid>",
-  "to_account_id": null,
-  "category_id": "<uuid>",
-  "occurred_at": "2024-05-06T12:30:00",
-  "note": "午饭"
-}
-```
+产生通知的触发点：预算超支（`budget.over`）、债务逾期（`debt.overdue`，打开债务列表时惰性生成）、目标达成（`goal.achieved`）、成员加入账本（`ledger.member_joined`）、AA 结清（`split.settled`）。文字由前端按 `kind` + `payload` 本地化，服务端中文只作兜底。
 
-金额必须为正整数（分）。转账时 `to_account_id` 必填且不能与转出账户相同；非转账不接受 `to_account_id`。分类类型必须与流水类型一致。
+### 回收站 `routers/trash.py`（3）
+`GET /`（≤100 条）、`POST /{kind}/{id}/restore`、`DELETE /{kind}/{id}`（彻底删）。
 
-### 预算
+### 模板 / 债务 / 目标 / 外币 `routers/templates.py`、`debts.py`、`goals.py`、`fx.py`
+模板 `GET /`、`POST /`、`PUT /{id}`、`POST /{id}/use`、`DELETE /{id}`；
+债务 `GET /`、`POST /`、`PUT /{id}`、`POST /{id}/settlements`、`DELETE /{id}`；
+目标 `GET /`、`POST /`、`PUT /{id}`、`POST /{id}/deposit`、`DELETE /{id}`；
+外币 `GET /api/fx`、`PUT /api/fx/{code}`（基准币种锁定，非法币种码拒绝）。
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/budgets?month=YYYY-MM` | 返回 `{month, amount}`；未设置时为 0 |
-| PUT | `/api/budgets` | body `{month, amount}`，按 `(user_id, month)` upsert |
+## 数据库
 
-### 统计
+20 张表 + `schema_migrations`：
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/stats/overview?month=YYYY-MM` | 月度汇总 + 支出分类占比 + 每日收支 |
-| GET | `/api/stats/categories?month=YYYY-MM&kind=expense\|income` | 按分类汇总支出或收入，返回 `{month, kind, total, items}` |
-| GET | `/api/stats/monthly-trend?months=6` | 近 N 月收支，1–36 |
+`users`、`accounts`、`ledgers`、`ledger_members`、`ledger_invites`、`transaction_splits`、`notifications`、`categories`、`transactions`、`budgets`、`transaction_tags`、`recurring_rules`、`quick_notes`、`user_tags`、`templates`、`debts`、`goals`、`receipts`、`fx_rates`、`schema_migrations`。
 
-`overview` 返回：
-
-```json
-{
-  "month": "2024-05",
-  "income": 50000,
-  "expense": 50000,
-  "balance": 0,
-  "transaction_count": 3,
-  "categories": [
-    {"category_id": "...", "name": "购物", "icon": "🛍️", "color": "#AB47BC",
-     "amount": 30000, "percent": 60.0, "count": 1}
-  ],
-  "daily": [
-    {"date": "2024-05-06", "income": 0, "expense": 30000, "balance": -30000}
-  ]
-}
-```
-
-`monthly-trend` 返回：
-
-```json
-{
-  "months": 6,
-  "start_month": "2024-12",
-  "end_month": "2025-05",
-  "items": [
-    {"month": "2024-12", "income": 0, "expense": 0, "balance": 0}
-  ]
-}
-```
+- 连接 PRAGMA：`foreign_keys=ON`、`journal_mode=WAL`、`synchronous=NORMAL`、`busy_timeout`。
+- 12 张按账本隔离的表登记在 `db.LEDGER_SCOPED_TABLES`，查询必须同时带 `user_id` 与 `ledger_id`；这 12 张表都建了 `(ledger_id, ...)` 复合索引。
+- 系统分类固定 `user_id='__system__'`、`ledger_id` 空串，故分类查询条件是 `(ledger_id=? OR user_id='__system__')`。
 
 ## 关键规则
 
-### 余额
+**余额**：账户余额不是累加日志，而是每次写入时就地修正，并提供 `POST /api/accounts/recalc` 全量重算兜底。
+- 收入：`balance += amount`
+- 支出：`balance -= amount`
+- 转账：源 `-= amount`，目标 `+= amount`，并生成配对流水
 
-账户余额是缓存，主路径在写流水的事务里实时增减，另提供重算接口兜底：
+**转账**：一条转账 = 两条流水（`transfer` + `transfer_in`，`pair_id` 互相指向）。编辑或删除必须成对处理。
 
-```
-balance = initial_balance
-        - Σ(expense.amount where account_id = X)
-        + Σ(income.amount where account_id = X)
-        - Σ(transfer.amount where account_id = X)       # 转出
-        + Σ(transfer.amount where to_account_id = X)    # 转入
-```
+**删除与统计**：删除写 `deleted_at` 墓碑，回收站可还原；统计、余额、列表一律过滤 `deleted_at IS NULL`。统计只算 `income` / `expense`，转账不计收支。
 
-`transfer_in` 是配对记录，delta 为 0，重算时跳过，避免重复加减。
+**分账**：只有 `expense` 可拆；参与方合计必须等于流水金额；已结清锁定；参与方必须是本账本成员并按 casefold 去重。删流水级联软删分账，还原一并恢复。
 
-### 转账配对
+**幂等**：写请求可带 `client_request_id`（8–64 位），后端按 `(user_id, client_request_id)` 判重，重放只返回既有结果并带 `idempotent: true`。前端只在 `GET` 或带该字段的写请求上自动重放 401。
 
-一次转账在同一事务内写两条记录：
-
-| 记录 | type | account_id | to_account_id | 余额影响 |
-|---|---|---|---|---|
-| 转出 | `transfer` | 转出账户 | 转入账户 | 转出账户 `-amount` |
-| 转入配对 | `transfer_in` | 转入账户 | 转出账户 | 0（由转出记录统一处理） |
-
-编辑/删除转账时，按「`account_id`/`to_account_id` 互换 + `type='transfer_in'` + `deleted_at IS NULL`」找到配对，两条记录一起更新或一起写墓碑，两个账户余额同步回滚。
-
-### 删除与统计口径
-
-- 所有删除只写 `deleted_at` 和 `updated_at`，表内保留历史行；
-- 统计只计算 `type in ('income','expense')` 且 `deleted_at is null`；
-- 转账不计收入/支出，也不计入 `transaction_count`；
-- 分类占比按“支出”计算，`percent = 分类支出 / 当月总支出 * 100`，保留两位小数；收入占比走 `/api/stats/categories?kind=income`，口径同理；
-- 每月趋势以当前月为 `end_month`，向前补零。
-
-### 错误
-
-业务错误统一：
+**错误**：统一 `AppError(code, status, message, params, headers)`，响应体
 
 ```json
-{"detail": "错误说明"}
+{"detail": "账户不存在", "code": "account.not_found", "params": {}}
 ```
 
-参数校验错误会返回 422，`detail` 为字符串，并附带 `errors` 明细。常见状态码：
+客户端按 `code` 本地化，`detail` 只作兜底。401 透传 `WWW-Authenticate: Bearer`；422 统一 `validation.invalid` + `params.field`。新增错误码要同步 5 份前端语言包的 `error.<code>`。
 
-- 401：未登录、token 无效/过期、登录失败（带 `WWW-Authenticate: Bearer`）
-- 403：删除系统分类
-- 404：资源不存在或不属于当前用户
-- 409：用户名重复、账户仍有流水、转账配对缺失
-- 422：请求参数不合法
+**加固**：每响应带 `X-Request-Id`；访问日志一行一条；登录/注册/调试令牌按 IP 滑动窗口限流（默认 20/min，超限 429 + `Retry-After`）；`DANGO_ENV=prod` 时调试令牌默认关闭、默认 JWT 密钥直接拒绝启动。
 
-### SQLite
-
-每个连接都会设置：
-
-```sql
-PRAGMA foreign_keys = ON;
-PRAGMA synchronous = NORMAL;
-PRAGMA busy_timeout = 5000;
-```
-
-建库时再设 `PRAGMA journal_mode = WAL`。所有写入使用 `BEGIN IMMEDIATE`，失败整体回滚。SQL 全部参数化。
+**调度**：`recurring_service` 在应用启动后按 `DANGO_RECURRING_INTERVAL` 补齐到期周期账单，单进程内运行（多副本部署需只开一个实例或置 `DANGO_RECURRING_SCHEDULER=0`）。
 
 ## 测试
 
 ```powershell
 cd dango-backend
-.\.venv\Scripts\python.exe -m pytest tests -v
+.venv\Scripts\python.exe -m ruff format --check .
+.venv\Scripts\python.exe -m ruff check .
+.venv\Scripts\python.exe -m pytest tests -q
 ```
 
-最近一次实际运行结果：
+当前 **223 passed**、覆盖率 **89.22%**（门禁 87%）。覆盖命令：
 
+```powershell
+.venv\Scripts\python.exe -m pytest -q --cov=app --cov-report=term-missing
+.venv\Scripts\python.exe scripts\dump_openapi.py   # 契约变了要重导 docs/openapi.json
 ```
-83 passed in 19.41s
-```
 
-覆盖范围：
+测试用 `tmp_path` 临时库，互不干扰：
 
-- 注册、登录、重复注册、错误密码、无 token、伪造 token、dev-token 开关；
-- 账户 CRUD、初始余额调整、排序、删除冲突、墓碑、余额重算；
-- 分类系统/自定义、排序、系统分类只读、跨用户隔离、重复分类；
-- 流水分页、月份、关键字（备注/分类名/LIKE 通配符转义）、转账配对、编辑、删除、反向冲销；
-- 预算默认值、读写、upsert、隔离；
-- 统计收入/支出/结余/笔数、分类占比、每日趋势、月度趋势、转账排除、删除排除、用户隔离；
-- 空字符串可选 id 归一化为 NULL。
+| 文件 | 覆盖 |
+| --- | --- |
+| `test_auth.py` / `test_token_refresh_grace.py` | 注册登录、令牌轮换、宽限期续期 |
+| `test_accounts.py` / `test_no_account.py` | 账户 CRUD、不绑账户的支出 |
+| `test_categories.py` | 系统分类只读、自定义分类 |
+| `test_transactions.py` / `test_transaction_detail.py` | 筛选、转账配对、详情接口 |
+| `test_ledgers.py` / `test_splits.py` | 多账本、成员、邀请、AA 分账 |
+| `test_a_features.py` / `test_b_features.py` | 导入、周期、回收站、标签、导出、注销 |
+| `test_p1_features.py` / `test_p2_features.py` | 小票、模板、债务、目标、外币 |
+| `test_budgets_stats.py` | 预算、统计口径、年度报告 |
+| `test_errors.py` / `test_hardening.py` | 错误码契约、请求 ID、限流、生产校验 |
+| `test_tags_quick_notes.py` | 标签筛选、备注置顶 |
 
-测试全部使用 `tmp_path` 下的临时 SQLite，不读写正式库。
+## 部署
 
-说明：测试依赖按方案固定 `httpx==0.27.*`；FastAPI/Starlette 1.x 对 `starlette.testclient` + httpx 0.27 有上游弃用提示，`pytest.ini` 仅屏蔽该提示，不影响测试结果。
+生产部署（Docker、systemd、Caddy/nginx 反代、备份轮转、排障）见 [`../deploy/README.md`](../deploy/README.md)。速记：
 
-## 部署提醒
-
-1. `DANGO_JWT_SECRET` 换成 32 位以上随机串；
-2. `DANGO_DEV_TOKEN=0` 关闭调试 token；
-3. `DANGO_CORS_ORIGINS` 收窄为前端域名；
-4. 前面套 HTTPS / 反向代理；
-5. 定期备份 `data/dango.db`；
-6. 生产多进程写 SQLite 前，评估改用 PostgreSQL。
+- 单进程 `uvicorn`（SQLite 写并发有限，多 worker 收益低、调度会重复）。
+- 备份：`python scripts/backup_db.py`（在线备份 + `integrity_check` + 按份数轮转）。
+- 反向代理必须转发 `Authorization`、`X-Ledger-Id`、`X-Request-Id`。
 
 ## 不做的事
 
-- 不实现 `/api/sync/push`、`/api/sync/pull`、`/api/sync/reset`；
-- 不做客户端本地库、离线队列、LWW 冲突合并；
-- 不做多人共享账本、账单导入、OCR、周期账单。
+- 不做离线同步与本地数据库：服务端是唯一数据源，前端不落盘。
+- 不做 OCR 识别、不做银行直连。
+- 不做多币种记账（只做汇率折算展示，本位币 CNY）。
+- 不引入 ORM / 消息队列 / Redis：SQLite + 进程内调度足够当前规模。

@@ -61,6 +61,10 @@
 			"style": { "navigationBarTitleText": "回收站" }
 		},
 		{
+			"path": "pages/notifications/notifications",
+			"style": { "navigationBarTitleText": "消息" }
+		},
+		{
 			"path": "pages/tags/tags",
 			"style": { "navigationBarTitleText": "标签管理" }
 		},

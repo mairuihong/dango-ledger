@@ -369,6 +369,7 @@ def settle_split(
                     "split_id": split_id,
                     "transaction_id": row["transaction_id"],
                     "amount": int(row["amount"]),
+                    "participant": row["participant"],
                 },
                 timestamp=timestamp,
             )

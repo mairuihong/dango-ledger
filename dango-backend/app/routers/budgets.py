@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, status
 from ..db import Database, current_month, now_iso
 from ..deps import get_current_user, get_db, get_ledger_id
 from ..errors import AppError
+from ..notify import push_ledger_notification
 from ..schemas import MONTH_PATTERN, BudgetSet
 
 router = APIRouter(prefix="/budgets", tags=["预算"])
@@ -96,6 +97,19 @@ def get_budget(
     rollover = bool(int(row["rollover"] or 0)) if row is not None else False
     spent = _month_expense(db, ledger_id, target_month)
     carry_in = _carry_in(db, ledger_id, target_month)
+    limit = amount + carry_in
+    if limit > 0 and spent > limit:
+        # 惰性生成，payload 只放稳定的 month/limit，超支金额变了也不会重复堆通知
+        with db.transaction() as conn:
+            push_ledger_notification(
+                conn,
+                ledger_id=ledger_id,
+                kind="budget.over",
+                title="本月预算已超支",
+                body=f"{target_month} 预算 {limit} 分，已花 {spent} 分",
+                payload={"month": target_month, "limit": limit, "spent": spent},
+                dedupe_key=f"budget.over:{target_month}",
+            )
     return {
         "month": target_month,
         "amount": amount,

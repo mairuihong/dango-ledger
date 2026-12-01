@@ -1,4 +1,4 @@
-// H5 逐页冒烟：登录后遍历全部 14 个页面，检查
+// H5 逐页冒烟：登录后遍历全部 21 个页面，检查
 //   1) 该页没有 console error / 未捕获异常
 //   2) 关键文案出现（说明接口数据真的渲染出来了）
 //   3) 没有 NaN / undefined 这类解析失败的痕迹
@@ -31,6 +31,15 @@ const SPECS = [
   { name: 'trash', path: '/pages/trash/trash', expect: ['回收站'] },
   { name: 'security', path: '/pages/security/security', expect: ['账号'] },
   { name: 'mine', path: '/pages/mine/mine', expect: ['团子账本'] },
+  // P3 新增页面：分账/模板/债务/目标/外币/标签/账本
+  { name: 'ledgers', path: '/pages/ledgers/ledgers', expect: ['当前账本'], loginOnly: ['新建账本'] },
+  { name: 'splits', path: '/pages/splits/splits', expect: ['待结算合计'], loginOnly: ['按人汇总'] },
+  { name: 'tags', path: '/pages/tags/tags', expect: ['标签库'] },
+  { name: 'notifications', path: '/pages/notifications/notifications', expect: ['只看未读'], loginOnly: ['全部已读'] },
+  { name: 'templates', path: '/pages/templates/templates', expect: ['记账模板'] },
+  { name: 'debts', path: '/pages/debts/debts', expect: ['待收', '待还'] },
+  { name: 'goals', path: '/pages/goals/goals', expect: ['新建储蓄目标'] },
+  { name: 'fx', path: '/pages/fx/fx', expect: ['汇率', '基准币种'] },
 ]
 
 const BAD_MARKERS = ['¥NaN', 'NaN.NaN', 'undefined']

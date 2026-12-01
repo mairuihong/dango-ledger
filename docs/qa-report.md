@@ -3,7 +3,22 @@
 - 日期：2026-11-27 ~ 2026-11-28
 - 范围：H5（Edge headless + CDP 9372）、微信小程序（开发者工具 CDP 9333 模拟器）、Android（仅编译）
 - 账号：demo87431 / 123456（演示数据 6 笔账单）
-- 结论：**14 个页面功能全部可用、样式正常、控制台 0 错误**；过程中发现并修掉 9 个真实缺陷。
+- 结论（14 页时代）：**14 个页面功能全部可用、样式正常、控制台 0 错误**；过程中发现并修掉 9 个真实缺陷。
+
+> **历史快照**：本报告的页面数量与工具数字停留在 2026-11-27 的 14 页版本。当前仓库已有 **22 页**，其中 8 个 P3 / P0 新页面尚未做同口径 H5 体检（原因见「六、未体检的新页面」）。最新工程数字见 [optimization-log.md](optimization-log.md)。
+
+## 当前状态（2026-12-01）
+
+| 项 | 本报告（2026-11-28） | 现状 |
+| --- | --- | --- |
+| 页面 | 14 | **22**（新增 ledgers / splits / tags / templates / debts / goals / fx / notifications） |
+| 后端测试 | 104 passed | **223 passed**（覆盖率 89%，门槛 87%） |
+| 语言包 | 5 语言 105.7KB | 5 语言 **880 key**、188.1KB |
+| 文案引用 / 错误码 | 449 处 / 38 码 | **755 处** / **93 码** |
+| 前端静态契约 | 42 项 | 14 条 CSS + **7 条交互** + toast 3 条 |
+| 前端单测 | 42 checks | **71 checks** |
+| 包体 | mp 929.6 / web 642.4 / app 369.8 KB | 同左（未再发行） |
+| 控制台错误 | 0 | 14 页复测仍 0；新页面仅静态检查与接口冒烟 |
 
 ## 一、页面功能验收
 
@@ -40,7 +55,9 @@
 
 ## 三、契约与自动化
 
-`scripts\check.cmd -Frontend`（全绿）：后端 104 passed（ruff 27 files）、前端契约 42 项（文案 key 449 处、38 个错误码、12 组接口、14 页齐全、包体 mp 929.6KB / web 642.4KB / app-android 369.8KB、5 语言 105.7KB）、`All checks passed.`
+`scripts\check.cmd -Frontend`（全绿）：后端 **223 passed（覆盖率 89%）**、前端契约（755 处 `t()` 字面量、93 个错误码各有 `error.<code>`、20 组接口、**22 页齐全**、14 条 CSS 契约 + 8 条交互契约、字号 13 档白名单、包体 mp 929.6KB / web 642.4KB / app-android 369.8KB、5 语言 188.1KB）、前端单测 71 checks、`All checks passed.`
+
+（上表数字为本报告当时的快照；`check.cmd` 的实际输出以当前仓库为准。）
 
 体检脚本（`_tools/`）：`qa-layout.mjs`（三视口样式体检）、`qa-list` / `qa-stats` / `qa-cal` / `qa-more` 系列（页面功能）、`qa-import*.mjs`（导入链路 + 抓包）、`qa-mine*`（主题/语言）、`qa-del.mjs`（注销账户）、`qa-export*.mjs`（导出下载）。
 
@@ -63,4 +80,21 @@ C:\Software\Code\HBuilderX\cli.exe launch web --project dango-frontend --browser
 cd dango-ledger; .\scripts\check.cmd -Frontend
 ```
 
-![未登录账单页](preview/qa/list-login-hint.png)
+![未登录账单页](ui/preview/qa/list-login-hint.png)
+
+## 六、未体检的新页面（2026-12-01）
+
+P3 / P0 新增的 8 个页面只过了静态契约与接口冒烟，**没有做本报告同口径的 H5 三视口样式体检**，原因是 HBuilderX CLI 发行仍被「此功能需要先登录」拦截，无法产出可巡检的 H5 产物。
+
+| 页面 | 静态契约 | 接口冒烟 | H5 样式体检 |
+| --- | --- | --- | --- |
+| `pages/ledgers/ledgers.uvue` | ✅ | ✅ pytest `test_ledgers.py` | ⬜ |
+| `pages/splits/splits.uvue` | ✅ | ✅ pytest `test_splits.py` | ⬜ |
+| `pages/tags/tags.uvue` | ✅ | ✅ pytest `test_tags_quick_notes.py` | ⬜ |
+| `pages/templates/templates.uvue` | ✅ | ✅ pytest `test_p1_features.py` | ⬜ |
+| `pages/debts/debts.uvue` | ✅ | ✅ pytest `test_p1_features.py` | ⬜ |
+| `pages/goals/goals.uvue` | ✅ | ✅ pytest `test_p2_features.py` | ⬜ |
+| `pages/fx/fx.uvue` | ✅ | ✅ pytest `test_p2_features.py` | ⬜ |
+| `pages/notifications/notifications.uvue` | ✅ | ✅ pytest `test_notifications.py` | ⬜ |
+
+待 HBuilderX 登录后补：三端发行 → 用 `_tools/qa-layout.mjs` 跑 22 页 × 三视口 × 双主题，重点看 `splits` 的底部安全区（该页曾是唯一没挂 `themeClass` 的页面，已在优化批次③修复）。

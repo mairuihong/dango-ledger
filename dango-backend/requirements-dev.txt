@@ -1,3 +1,5 @@
 -r requirements.txt
 ruff==0.17.1
 pre-commit>=3.7
+# 覆盖率门禁：CI 与 scripts/check.ps1 都用 --cov 跑，阈值写在 pyproject.toml
+pytest-cov==7.1.0

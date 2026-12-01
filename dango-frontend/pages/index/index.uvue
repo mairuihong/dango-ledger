@@ -77,18 +77,7 @@
 						<text class="day-label">{{ group.label }}</text>
 						<text class="tiny">{{ t('index.groupSummary', { expense: formatCents(group.expense), income: formatCents(group.income) }) }}</text>
 					</view>
-					<view v-for="tx in group.items" :key="tx.id" class="tx-row" @click="goEdit(tx.id)">
-						<view class="icon-circle" :class="toneClass(tx)">
-							<text class="icon-emoji">{{ iconOf(tx) }}</text>
-						</view>
-						<view class="tx-main">
-							<text class="tx-name">{{ nameOf(tx) }}</text>
-							<text class="tiny">{{ noteOf(tx) }}</text>
-						</view>
-						<text class="amount" :class="tx.type === 'income' ? 'income' : (tx.type === 'expense' ? 'expense' : 'muted')">
-							{{ amountText(tx) }}
-						</text>
-					</view>
+					<transaction-row v-for="tx in group.items" :key="tx.id" :tx="tx" @select="goEdit(tx.id)"></transaction-row>
 				</view>
 			</view>
 		</template>
@@ -101,6 +90,7 @@
 	import NetBanner from '@/components/NetBanner.uvue'
 	import EmptyState from '@/components/EmptyState.uvue'
 	import LoginHint from '@/components/LoginHint.uvue'
+	import TransactionRow from '@/components/TransactionRow.uvue'
 	import { computed } from 'vue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useLedgerStore } from '@/stores/ledger.uts'
@@ -201,41 +191,6 @@
 		await load()
 		uni.stopPullDownRefresh()
 	})
-
-	function iconOf(tx: any): string {
-		if (tx.category_icon != null) return tx.category_icon
-		return tx.type == 'transfer' ? '🔁' : '🍡'
-	}
-
-	function nameOf(tx: any): string {
-		if (tx.type == 'transfer') return t('index.transfer')
-		const i18nKey = tx.category_i18n_key
-		if (i18nKey != null && i18nKey.toString() != '') {
-			return t('category.' + i18nKey.toString())
-		}
-		return tx.category_name != null ? tx.category_name : t('index.uncategorized')
-	}
-
-	function noteOf(tx: any): string {
-		if (tx.type == 'transfer') {
-			if (tx.note != null && tx.note !== '') return tx.note
-			// 未绑定账户的流水 account_name 为 null，拼串前先兜底。
-			const from = tx.account_name != null ? tx.account_name : ''
-			return from + ' → ' + (tx.to_account_name != null ? tx.to_account_name : '')
-		}
-		if (tx.note != null && tx.note !== '') return tx.note
-		return tx.account_name != null ? tx.account_name : t('list.unboundAccount')
-	}
-
-	function amountText(tx: any): string {
-		if (tx.type == 'income') return '+' + formatCents(tx.amount)
-		if (tx.type == 'expense') return '-' + formatCents(tx.amount)
-		return formatCents(tx.amount)
-	}
-
-	function toneClass(tx: any): string {
-		return tx.type == 'income' ? 'tone-income' : (tx.type == 'transfer' ? 'tone-transfer' : 'tone-expense')
-	}
 
 	function goEdit(id: string = ''): void {
 		uni.navigateTo({ url: id === '' ? '/pages/edit/edit' : '/pages/edit/edit?id=' + id })
@@ -434,38 +389,4 @@
 		font-weight: 600;
 	}
 
-	.tx-row {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		padding: 18rpx 0;
-		border-bottom-width: 1rpx;
-		border-bottom-style: solid;
-		border-bottom-color: var(--hairline);
-	}
-
-	.tx-main {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-		margin-left: 20rpx;
-	}
-
-	.tx-name {
-		font-size: 28rpx;
-		font-weight: 500;
-		color: var(--ink);
-	}
-
-	.tone-expense {
-		background-color: var(--tone-red);
-	}
-
-	.tone-income {
-		background-color: var(--brand-tint);
-	}
-
-	.tone-transfer {
-		background-color: var(--tone-blue);
-	}
 </style>

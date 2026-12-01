@@ -1,6 +1,7 @@
 # 团子账本 · ColorOS 风格设计代币（v1）
 
-> 适用范围：`dango-frontend` 全部 8 个页面 + `components/DangoTabBar.uvue` + `App.uvue` 全局样式。
+> 适用范围：`dango-frontend` 全部 **21 个页面**（27 个 `.uvue`，含 5 个组件）+ `App.uvue` 全局样式。
+> 现状（2026-12-01）：字号已从 23 档收敛为 **13 档白名单**，由 `scripts/check-frontend.mjs` 强制；触控热区统一 ≥88rpx。
 > 参考取向：ColorOS 14/15 的「流体、大字号、留白、柔光阴影、胶囊控件」语言；品牌绿相保留，色号焕新为更清透的现代绿。
 > 验收截图：`docs/ui/preview/coloros/step3-*.png`（390×844 @2x，H5 产物实测）。
 
@@ -35,18 +36,32 @@
 
 ## 2. 字号与字重
 
-| 名称 | 尺寸 | 字重 | 典型位置 |
-| --- | --- | --- | --- |
-| hero-num | 76rpx | 700，letter-spacing -1rpx | 首页本月支出、净资产合计 |
-| display | 60rpx | 700，-1rpx | 报表汇总金额 |
-| page-title | 42rpx | 700 | 首页问候语 |
-| h2 / month-title | 40rpx | 700 | 月份标题、我的页用户名 |
-| amount-lg | 56rpx | 700 | 列表页汇总支出 |
-| body | 28rpx | 400/500 | 正文、账单标题；列表金额 30rpx 600（.amount） |
-| small | 24rpx | 400 | 次级说明（.muted `#58665F`；.page-sub 同为 24rpx） |
-| micro | 21rpx | 400 | 分类名、hero 元信息标签（.tiny）；.micro 20rpx 用于更弱信息 |
-| tab | 20rpx | 500（激活 600） | 底栏文字 |
-| 数字 | 任意 | — | 金额、日期统一 `font-variant-numeric: tabular-nums`（H5/微信/Android 均实测生效） |
+**硬规则：全项目只允许 13 个字号**（`scripts/check-frontend.mjs` 白名单，出现其他值即 FAIL）：
+
+```
+20  22  24  26  28  30  32  36  40  44  56  60  76   (rpx)
+```
+
+历史遗留的 21 / 23 / 25 / 27 / 34 / 38 / 42 / 52rpx 已在优化批次③ 全部改到相邻档位。
+
+| 尺寸 | 字重 | 典型位置 |
+| --- | --- | --- |
+| 76rpx | 700，letter-spacing -1rpx | 首页本月支出、净资产合计（`.hero-num`） |
+| 60rpx | 700，-1rpx | 报表汇总金额 |
+| 56rpx | 700 | 列表页汇总支出、空态 emoji、「＋」符号 |
+| 44rpx | 700 | 页面标题、卡片主数字（`.page-title` / `.brand-title`） |
+| 40rpx | 700 | 月份标题、栏目标题、我的页用户名 |
+| 36rpx | 700 | 二级标题、年度报告数字块、导入页标题 |
+| 32rpx | 600 | 卡片内中等数字、菜单标题 |
+| 30rpx | 600 | 列表行金额（`.amount`）、按钮文字 |
+| 28rpx | 400/500 | 正文、账单标题、表单值（使用最广） |
+| 26rpx | 400 | 分段控件、文本按钮、次级操作 |
+| 24rpx | 400 | 次级说明（`.muted` / `.page-sub`） |
+| 22rpx | 400 | 分类名、时间戳、元信息（`.tiny`） |
+| 20rpx | 500（激活 600） | 底栏文字、最弱计数（`.micro`） |
+
+- 金额、日期统一 `font-variant-numeric: tabular-nums`（H5 / 微信 / Android 均实测生效）。
+- 新增字号必须先扩白名单并复查所有页面，禁止就地写非白名单值。
 
 ## 3. 圆角
 
@@ -63,7 +78,8 @@
 
 ## 4. 间距与容器
 
-- `.page`：`24rpx 32rpx 260rpx`（底部 260rpx 为胶囊 dock + safe-area 预留）。
+- `.page`：`40rpx 32rpx 260rpx`（底部 260rpx 为胶囊 dock + 安全区预留；页面若自己覆盖 `padding` 必须保留底部 260rpx，`splits` 页曾因写成 `40px` 被底栏压住）。
+- `.page-fill`：固定在每个页面首子节点的铺满层（`position: fixed` + `var(--canvas)`），解决滚动溢出区露白。
 - `.card`：`padding 34rpx`，`margin-bottom 24rpx`。
 - 行内节奏：列表行 `18rpx 0`；表单行 `min-height 96rpx`；菜单行 `min-height 108rpx`。
 - 区块标题与内容之间 16–24rpx；hero 内上下 40/38/34rpx。
@@ -78,10 +94,10 @@
 
 ## 6. 组件规范
 
-- **分段控件 seg**：track `#F0F4F2` pill，`padding 6rpx`；item 圆角 999rpx、`padding 14rpx 0`、`font 25rpx` `#58665F`，切换有 0.22s 背景/文字过渡；激活 `#FFFFFF` 白底 + 600 字重 + `#057A52` 文字 + `0 4rpx 14rpx rgba(11,120,86,0.08)`。
+- **分段控件 seg**：track `#F0F4F2` pill，`padding 6rpx`；item 圆角 999rpx、`padding 14rpx 0`、字号走 §2 白名单（26rpx）`#58665F`，切换有 0.22s 背景/文字过渡；激活 `#FFFFFF` 白底 + 600 字重 + `#057A52` 文字 + `0 4rpx 14rpx rgba(11,120,86,0.08)`。
 - **按钮**：主按钮（各页自行给高 88–92rpx）圆角 999rpx、CTA 渐变 + 兜底 `#057A52`、白字 30rpx 600、`0 10rpx 26rpx rgba(11,166,114,0.28)`；次按钮 `#E6F7E9` 底 + `#057A52` 字 28rpx；文本按钮无底色 26rpx。
 - **胶囊 dock**：`left/right 24rpx`、`bottom 20rpx`、高 116rpx、圆角 999rpx、白底；tab-item 高 96rpx、激活 `#E6F7E9` + `#057A52`；中间 FAB 120rpx 上浮 `bottom 42rpx`，白底 + 8rpx canvas 描边形成「切槽」，`＋` 用 `--brand-deep` 绿字 54rpx/500（不再是绿色渐变实心 + 白字）。
-- **keypad sheet**：白底、上圆角 44rpx、`padding-bottom calc(34rpx + env(safe-area-inset-bottom))`、键高 96rpx、金额 48rpx 700。
+- **keypad sheet**：白底、上圆角 44rpx、`padding-bottom calc(34rpx + env(safe-area-inset-bottom))`；键位显式 `height: 84rpx`（≈44px 命中区，不靠 padding 撑高），金额显示走 §2 白名单。
 - **日历**：日格 96rpx 高、圆角 22rpx；热力用支出红低透明度叠加：低 `0.09`、中 `0.16`、高 `0.26`；选中格 `#E6F7E9` + `#0BA672` 2rpx 描边。
 - **柱状图**：列表页 `Math.round(Math.sqrt(expense)/Math.sqrt(max)*96)`（最小 8rpx），避免单日大额压平其余日期；报表趋势柱 26rpx 宽、圆角 8rpx。
 
@@ -99,7 +115,7 @@
 ## 9. 未做 / 后续
 
 - 暗色模式已在 H5 实测通过（§10）；App 端 `uni.onOsThemeChange` 与 `setNavigationBarColor` 尚未在真机验证。
-- mine 页「主题」行位于首屏之下，被固定 dock 遮挡，需滚动才能点到（可后续上提到菜单卡顶部）。
+- 语言行与主题行已合并到「我的」页同一张菜单卡，原「主题行被底栏遮挡」问题随布局调整消失（真机未复验）。
 - 底栏与快捷入口仍沿用原 `static/tabbar/*.png` 与 emoji 图标，未替换为白色剪影或矢量图标集。
 - 日历热力目前按相对金额档位分三档，未做分位数自适应；跨月数据极不均时档位会集中在同一档。
 - 无 UI 组件库依赖，所有组件为页面内自绘。

@@ -1,6 +1,7 @@
 <template>
 	<view class="page" :class="themeClass">
 		<view class="page-fill"></view>
+		<net-banner></net-banner>
 
 		<view class="card">
 			<view class="row-between">
@@ -36,6 +37,7 @@
 </template>
 
 <script setup lang="uts">
+	import NetBanner from '@/components/NetBanner.uvue'
 	import { computed, ref } from 'vue'
 	import EmptyState from '@/components/EmptyState.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
@@ -283,10 +285,6 @@
 		flex-direction: row;
 		align-items: center;
 		margin-top: 8rpx;
-	}
-
-	.link {
-		color: var(--brand-deep);
 	}
 
 	.trash-delete {

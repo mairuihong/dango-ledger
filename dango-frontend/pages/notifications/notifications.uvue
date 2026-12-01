@@ -1,0 +1,394 @@
+<template>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+		<net-banner></net-banner>
+
+		<view v-if="!auth.loggedIn" class="card">
+			<empty-state icon="🔔" :title="t('mine.needLogin')"></empty-state>
+		</view>
+
+		<template v-else>
+			<view class="card">
+				<view class="row-between">
+					<text class="section-title">{{ t('notify.title') }}</text>
+					<text class="tiny">{{ tn('notify.unread', unread) }}</text>
+				</view>
+				<text class="tiny notify-tip">{{ t('notify.tip') }}</text>
+				<view class="notify-bar">
+					<view class="notify-chip" :class="unreadOnly ? 'notify-chip-on' : ''" @click="toggleFilter">
+						<text class="notify-chip-text">{{ t('notify.filterUnread') }}</text>
+					</view>
+					<text class="notify-link" @click="markAllRead">{{ t('notify.allRead') }}</text>
+				</view>
+			</view>
+
+			<view class="card">
+				<empty-state v-if="!loading && items.length === 0" icon="🔔" :title="unreadOnly ? t('notify.emptyUnread') : t('notify.empty')"></empty-state>
+
+				<view v-for="item in items" :key="item.id" class="note-row" @click="toggleRead(item)">
+					<view class="note-icon" :class="item.read ? '' : 'note-icon-unread'">
+						<text class="note-emoji">{{ iconOf(item) }}</text>
+					</view>
+					<view class="note-main">
+						<view class="note-head">
+							<text class="note-title" :class="item.read ? '' : 'note-title-strong'">{{ titleOf(item) }}</text>
+							<view v-if="!item.read" class="note-dot"></view>
+						</view>
+						<text class="note-body">{{ bodyOf(item) }}</text>
+						<text class="tiny note-time">{{ timeOf(item) }}</text>
+					</view>
+					<view class="note-del" @click.stop="confirmRemove(item)">
+						<text class="note-del-text">×</text>
+					</view>
+				</view>
+
+				<view v-if="hasMore" class="note-more" @click="loadMore">
+					<text class="notify-link">{{ t('notify.loadMore') }}</text>
+				</view>
+			</view>
+		</template>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { ref } from 'vue'
+	import EmptyState from '@/components/EmptyState.uvue'
+	import { useAuthStore } from '@/stores/auth.uts'
+	import { api } from '@/services/api.uts'
+	import { formatCents } from '@/utils/money.uts'
+	import { t, tn } from '@/i18n/index'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
+	import { toast } from '@/utils/toast'
+
+	const auth = useAuthStore()
+	const items = ref<any[]>([])
+	const unread = ref(0)
+	const page = ref(1)
+	const hasMore = ref(false)
+	const loading = ref(false)
+	const busy = ref(false)
+	const unreadOnly = ref(false)
+	const PAGE_SIZE = 20
+
+	onPageShow(() => {
+		useChrome('nav.notifications')
+		if (!auth.loggedIn) {
+			items.value = []
+			unread.value = 0
+			return
+		}
+		load(true)
+	})
+
+	async function load(reset: boolean): Promise<void> {
+		if (reset) {
+			page.value = 1
+			hasMore.value = false
+		}
+		loading.value = true
+		try {
+			const data = await api.notifications.list(page.value, PAGE_SIZE, unreadOnly.value)
+			const rows = data.items as any[]
+			const next = rows == null ? [] : rows
+			items.value = reset ? next : items.value.concat(next)
+			unread.value = data.unread as number
+			hasMore.value = data.has_more == true
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			loading.value = false
+		}
+	}
+
+	function loadMore(): void {
+		if (!hasMore.value || loading.value) return
+		page.value = page.value + 1
+		load(false)
+	}
+
+	function toggleFilter(): void {
+		unreadOnly.value = !unreadOnly.value
+		load(true)
+	}
+
+	async function markAllRead(): Promise<void> {
+		if (busy.value || unread.value === 0) return
+		busy.value = true
+		try {
+			await api.notifications.readAll()
+			// 已读只影响状态，不用整页重拉
+			const rows = items.value
+			for (let i = 0; i < rows.length; i++) {
+				rows[i].read = true
+			}
+			items.value = unreadOnly.value ? [] : rows
+			unread.value = 0
+			toast(t('notify.allReadDone'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	async function toggleRead(item: any): Promise<void> {
+		if (busy.value) return
+		busy.value = true
+		try {
+			const data = await api.notifications.toggleRead(item.id)
+			item.read = data.read == true
+			unread.value = data.unread as number
+			if (unreadOnly.value && item.read) {
+				items.value = items.value.filter((row: any): boolean => row.id != item.id)
+			}
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	function confirmRemove(item: any): void {
+		uni.showModal({
+			title: t('notify.deleteTitle'),
+			content: t('notify.deleteContent'),
+			confirmText: t('common.delete'),
+			cancelText: t('common.cancel'),
+			confirmColor: '#E05A5A',
+			success: (res: any): void => {
+				if (res.confirm) removeNote(item)
+			}
+		})
+	}
+
+	async function removeNote(item: any): Promise<void> {
+		if (busy.value) return
+		busy.value = true
+		try {
+			const data = await api.notifications.remove(item.id)
+			items.value = items.value.filter((row: any): boolean => row.id != item.id)
+			unread.value = data.unread as number
+			toast(t('notify.deleted'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	function payloadOf(item: any): any {
+		return item.payload != null ? item.payload : {}
+	}
+
+	function iconOf(item: any): string {
+		const kind = item.kind.toString()
+		if (kind === 'goal.achieved') return '🎯'
+		if (kind === 'budget.over') return '📉'
+		if (kind === 'debt.overdue') return '⏰'
+		if (kind === 'ledger.member_joined') return '👥'
+		if (kind === 'split.settled') return '🧾'
+		return '🔔'
+	}
+
+	/**
+	 * 标题/正文都由 kind + payload 在前端拼，服务端只存中文兜底。
+	 * 这样切语言时历史通知也跟着变，不用回库改文案。
+	 */
+	function titleOf(item: any): string {
+		const kind = item.kind.toString()
+		if (kind === 'goal.achieved') return t('notify.kinds.goalAchieved.title')
+		if (kind === 'budget.over') return t('notify.kinds.budgetOver.title')
+		if (kind === 'debt.overdue') return t('notify.kinds.debtOverdue.title')
+		if (kind === 'ledger.member_joined') return t('notify.kinds.memberJoined.title')
+		if (kind === 'split.settled') return t('notify.kinds.splitSettled.title')
+		return item.title.toString()
+	}
+
+	function bodyOf(item: any): string {
+		const kind = item.kind.toString()
+		const data = payloadOf(item)
+		if (kind === 'goal.achieved') {
+			return t('notify.kinds.goalAchieved.body', {
+				name: textOf(data.name),
+				amount: centsOf(data.target_amount)
+			})
+		}
+		if (kind === 'budget.over') {
+			return t('notify.kinds.budgetOver.body', {
+				month: textOf(data.month),
+				limit: centsOf(data.limit),
+				spent: centsOf(data.spent)
+			})
+		}
+		if (kind === 'debt.overdue') {
+			return t('notify.kinds.debtOverdue.body', {
+				counterparty: textOf(data.counterparty),
+				amount: centsOf(data.remaining)
+			})
+		}
+		if (kind === 'ledger.member_joined') {
+			return t('notify.kinds.memberJoined.body', {
+				name: textOf(data.name),
+				ledger: textOf(data.ledger)
+			})
+		}
+		if (kind === 'split.settled') {
+			return t('notify.kinds.splitSettled.body', {
+				participant: textOf(data.participant),
+				amount: centsOf(data.amount)
+			})
+		}
+		return item.body.toString()
+	}
+
+	function textOf(value: any): string {
+		return value == null ? '' : value.toString()
+	}
+
+	function centsOf(value: any): string {
+		if (value == null) return formatCents(0)
+		return formatCents(Number.parseInt(value.toString()))
+	}
+
+	function pad2(value: number): string {
+		return value < 10 ? '0' + value.toString() : value.toString()
+	}
+
+	function timeOf(item: any): string {
+		const text = item.created_at == null ? '' : item.created_at.toString()
+		if (text.length < 16) return text
+		const stamp = new Date(text)
+		return pad2(stamp.getMonth() + 1) + '-' + pad2(stamp.getDate()) + ' ' + pad2(stamp.getHours()) + ':' + pad2(stamp.getMinutes())
+	}
+</script>
+
+<style>
+	.notify-tip {
+		margin-top: 8rpx;
+	}
+
+	.notify-bar {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 22rpx;
+	}
+
+	.notify-chip {
+		height: 60rpx;
+		padding-left: 28rpx;
+		padding-right: 28rpx;
+		border-radius: 999rpx;
+		background-color: var(--surface-2);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.notify-chip-on {
+		background-color: var(--brand-tint);
+	}
+
+	.notify-chip-text {
+		font-size: 24rpx;
+		color: var(--ink-2);
+	}
+
+	.notify-link {
+		font-size: 24rpx;
+		color: var(--brand-deep);
+		padding: 14rpx 8rpx;
+	}
+
+	.note-row {
+		display: flex;
+		flex-direction: row;
+		align-items: flex-start;
+		padding: 24rpx 0;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline);
+	}
+
+	.note-icon {
+		width: 72rpx;
+		height: 72rpx;
+		border-radius: 36rpx;
+		background-color: var(--surface-2);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.note-icon-unread {
+		background-color: var(--brand-tint);
+	}
+
+	.note-emoji {
+		font-size: 32rpx;
+	}
+
+	.note-main {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		margin-left: 20rpx;
+	}
+
+	.note-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.note-title {
+		font-size: 28rpx;
+		color: var(--ink-2);
+	}
+
+	.note-title-strong {
+		color: var(--ink);
+		font-weight: 600;
+	}
+
+	.note-dot {
+		width: 12rpx;
+		height: 12rpx;
+		border-radius: 6rpx;
+		background-color: var(--expense);
+		margin-left: 12rpx;
+	}
+
+	.note-body {
+		font-size: 24rpx;
+		color: var(--ink-2);
+		line-height: 1.5;
+		margin-top: 6rpx;
+	}
+
+	.note-time {
+		margin-top: 8rpx;
+	}
+
+	.note-del {
+		width: 88rpx;
+		height: 88rpx;
+		align-items: center;
+		justify-content: center;
+		display: flex;
+	}
+
+	.note-del-text {
+		font-size: 32rpx;
+		color: var(--ink-3);
+	}
+
+	.note-more {
+		height: 88rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+</style>

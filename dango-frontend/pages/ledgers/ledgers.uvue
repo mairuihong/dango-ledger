@@ -1,6 +1,7 @@
 <template>
 	<view class="page" :class="themeClass">
 		<view class="page-fill"></view>
+		<net-banner></net-banner>
 
 		<view class="card hero-card">
 			<view class="row-between">
@@ -103,6 +104,7 @@
 </template>
 
 <script setup lang="uts">
+	import NetBanner from '@/components/NetBanner.uvue'
 	import { computed, ref } from 'vue'
 	import EmptyState from '@/components/EmptyState.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
@@ -403,23 +405,10 @@
 		font-size: 26rpx;
 	}
 
-	.field-input {
-		flex: 1;
-		text-align: right;
-		font-size: 26rpx;
-	}
-
 	.form-actions {
 		display: flex;
 		flex-direction: row;
 		margin-top: 26rpx;
-	}
-
-	.form-btn {
-		flex: 1;
-		height: 88rpx;
-		font-size: 28rpx;
-		margin-left: 14rpx;
 	}
 
 	.btn-danger {

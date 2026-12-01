@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, field_validator
 from ..db import Database, now_iso
 from ..deps import get_current_user, get_db
 from ..errors import AppError
+from ..notify import push_notification
 
 router = APIRouter(prefix="/ledgers", tags=["账本"])
 
@@ -429,6 +430,23 @@ def join_ledger(
             "UPDATE ledger_invites SET used_at = ?, used_by = ? WHERE code = ?",
             (timestamp, user_id, payload.code),
         )
+        owner_id = str(ledger["owner_id"])
+        if owner_id != user_id:
+            push_notification(
+                conn,
+                user_id=owner_id,
+                ledger_id=ledger_id,
+                kind="ledger.member_joined",
+                title="有成员加入账本",
+                body=f"{user['username']} 加入了「{ledger['name']}」",
+                payload={
+                    "ledger_id": ledger_id,
+                    "ledger": str(ledger["name"]),
+                    "member_id": user_id,
+                    "name": str(user["username"]),
+                },
+                timestamp=timestamp,
+            )
     return ledger_public(db, ledger, user_id)
 
 

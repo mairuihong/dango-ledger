@@ -532,10 +532,6 @@
 		margin-top: 16rpx;
 	}
 
-	.link {
-		color: var(--brand-deep);
-	}
-
 	.budget-meta {
 		margin-top: 12rpx;
 	}

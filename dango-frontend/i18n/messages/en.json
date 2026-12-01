@@ -4,6 +4,7 @@
     "slogan": "One dango, one entry"
   },
   "nav": {
+    "notifications": "Inbox",
     "accounts": "Accounts",
     "annual": "Annual",
     "app": "Dango Ledger",
@@ -41,9 +42,7 @@
     "confirm": "OK",
     "save": "Save",
     "delete": "Delete",
-    "loading": "Loading…",
-    "empty": "No data",
-    "retry": "Retry", "edit": "Edit"
+    "edit": "Edit"
   },
   "theme": {
     "auto": "Follow system",
@@ -51,6 +50,8 @@
     "dark": "Dark"
   },
   "mine": {
+    "notifications": "Notifications",
+    "notificationsTip": "Split settlements, budget alerts, debts, goals and new members all land here",
     "loginTitle": "Sign in / Register",
     "loginTip": "Your data lives on the server, so every device sees the same ledger.",
     "username": "Username",
@@ -129,7 +130,6 @@
   },
   "index": {
     "monthExpense": "Spent this month",
-    "heroEyebrow": "{greeting} · {month} spending",
     "details": "Details ›",
     "income": "Income",
     "balance": "Left over",
@@ -237,14 +237,12 @@
     "collapseCategories": "Show fewer",
     "moreCategories": "More categories ({n})",
     "notePlaceholder": "Add a note, e.g. “lunch”",
-    "recentNotes": "Recent notes",
     "clear": "Clear",
     "again": "Save & next",
     "saving": "Saving…",
     "selectAccount": "Select account",
     "toAccount": "To account",
     "notFound": "Entry not found",
-    "needAccount": "Add an account first",
     "needAmount": "Enter an amount",
     "needCategory": "Pick a category",
     "needDifferentTo": "Choose a different destination account",
@@ -254,17 +252,12 @@
     "needTwoAccounts": "Transfers need two accounts",
     "needTwoAccountsTip": "A transfer moves money between two accounts. Add another account to continue.",
     "divideByZero": "Cannot divide by zero",
-    "percent": "Percent",
-    "expression": "Expression",
     "tags": "Tags",
     "tagPlaceholder": "Add a tag, e.g. dinner",
     "addTag": "Add",
     "tagTooLong": "Tags are limited to 16 characters",
     "tooManyTags": "Up to 8 tags per bill",
-    "receipt": "Receipt",
     "addReceipt": "Add receipt",
-    "changeReceipt": "Change receipt",
-    "removeReceipt": "Remove receipt",
     "receiptTip": "Uploaded on save, visible only to you",
     "receiptFailed": "Entry saved, but the receipt upload failed",
     "today": "Today",
@@ -293,11 +286,11 @@
     "fxRate": "Rate (1 unit = ? CNY)",
     "currencyTip": "Foreign currency: converted to CNY at the rate you enter.",
     "receipts": "Receipts",
-    "deleteReceipt": "Delete this receipt",
     "needFx": "Foreign-currency entries need original amount and rate",
     "leaveTitle": "Discard this entry?",
     "leaveTip": "You have unsaved changes. Going back will lose them.",
-    "leaveConfirm": "Discard", "lockedTip": "Editing an existing entry: type and account are locked. Amount, date, category and note can still change."
+    "leaveConfirm": "Discard",
+    "lockedTip": "Editing an existing entry: type and account are locked. Amount, date, category and note can still change."
   },
   "accounts": {
     "netAssets": "Net worth",
@@ -337,7 +330,6 @@
     "creditUsed": "Used credit",
     "creditAvailable": "Available credit",
     "dueInDays": "{n} days to due date",
-    "currency": "Entry currency",
     "overdueDays": "Overdue by {n} days"
   },
   "categories": {
@@ -489,7 +481,46 @@
     "m11": "Nov",
     "m12": "Dec"
   },
+  "notify": {
+    "title": "Notifications",
+    "tip": "Split settlements, budget alerts, overdue debts, finished goals and new members land here.",
+    "unread": "no unread | {n} unread | {n} unread",
+    "allRead": "Mark all read",
+    "filterUnread": "Unread only",
+    "deleteTitle": "Delete notification",
+    "deleteContent": "This reminder will be gone for good.",
+    "deleted": "Deleted",
+    "allReadDone": "All marked as read",
+    "empty": "No notifications yet",
+    "emptyUnread": "No unread notifications",
+    "loadMore": "Load more",
+    "kinds": {
+      "goalAchieved": {
+        "title": "Goal reached",
+        "body": "“{name}” is fully funded at {amount}"
+      },
+      "budgetOver": {
+        "title": "Budget exceeded",
+        "body": "{month} budget {limit}, spent {spent}"
+      },
+      "debtOverdue": {
+        "title": "A debt is overdue",
+        "body": "{counterparty}: {amount} is overdue"
+      },
+      "memberJoined": {
+        "title": "New member joined",
+        "body": "{name} joined “{ledger}”"
+      },
+      "splitSettled": {
+        "title": "Split settled",
+        "body": "{participant} settled {amount}"
+      }
+    }
+  },
   "error": {
+    "notification": {
+      "not_found": "Notification not found or deleted"
+    },
     "auth": {
       "required": "Not signed in or the session expired",
       "token_expired": "Your session expired — sign in again",
@@ -789,9 +820,7 @@
     "busy": "Working…"
   },
   "net": {
-    "offline": "No network connection",
-    "online": "Back online",
-    "retry": "Retry"
+    "offline": "No network connection"
   },
   "tags": {
     "title": "Tag library",

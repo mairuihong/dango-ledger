@@ -69,6 +69,17 @@
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
+				<view class="menu-row" @click="goNotifications">
+					<view class="icon-circle"><text class="icon-emoji">🔔</text></view>
+					<view class="menu-main">
+						<text class="menu-title">{{ t('mine.notifications') }}</text>
+						<text class="tiny">{{ t('mine.notificationsTip') }}</text>
+					</view>
+					<view v-if="unreadNotify > 0" class="menu-badge">
+						<text class="menu-badge-text">{{ unreadNotify > 99 ? '99+' : unreadNotify.toString() }}</text>
+					</view>
+					<text class="menu-arrow">›</text>
+				</view>
 				<view class="menu-row" @click="goAccounts">
 					<view class="icon-circle"><text class="icon-emoji">💰</text></view>
 					<view class="menu-main">
@@ -271,6 +282,8 @@
 	const username = ref('')
 	const password = ref('')
 	const busy = ref(false)
+	// 未读通知数：只在「我的」页做一个角标，不单独养全局轮询
+	const unreadNotify = ref(0)
 	const apiBase = API_BASE
 
 	// t() 内部读 localeRef，所以切换语言后这里会自动重算
@@ -342,6 +355,7 @@
 		if (auth.loggedIn) {
 			loadStats()
 			loadBooks()
+			loadUnreadNotify()
 		}
 	})
 
@@ -349,6 +363,7 @@
 		if (auth.loggedIn) {
 			await loadStats()
 			await loadBooks()
+			await loadUnreadNotify()
 		}
 		uni.stopPullDownRefresh()
 	})
@@ -410,6 +425,20 @@
 
 	function goSplits(): void {
 		uni.navigateTo({ url: '/pages/splits/splits' })
+	}
+
+	function goNotifications(): void {
+		uni.navigateTo({ url: '/pages/notifications/notifications' })
+	}
+
+	async function loadUnreadNotify(): Promise<void> {
+		try {
+			const data = await api.notifications.unread()
+			unreadNotify.value = data.unread as number
+		} catch (error) {
+			// 角标是辅助信息，拉失败就当没有未读，不打断页面
+			unreadNotify.value = 0
+		}
 	}
 
 	function goAccounts(): void {
@@ -722,5 +751,24 @@
 	.menu-arrow {
 		color: var(--arrow);
 		font-size: 32rpx;
+	}
+
+	.menu-badge {
+		min-width: 40rpx;
+		height: 40rpx;
+		padding-left: 10rpx;
+		padding-right: 10rpx;
+		border-radius: 20rpx;
+		background-color: var(--expense);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin-right: 8rpx;
+	}
+
+	.menu-badge-text {
+		font-size: 20rpx;
+		color: var(--on-brand);
+		font-weight: 600;
 	}
 </style>

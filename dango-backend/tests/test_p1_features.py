@@ -138,6 +138,7 @@ def test_quick_note_pin_and_order(client: TestClient) -> None:
     first = client.post(
         "/api/quick-notes", headers=auth_headers(token), json={"text": "早饭"}
     ).json()
+    assert first["text"] == "早饭"
     second = client.post(
         "/api/quick-notes", headers=auth_headers(token), json={"text": "打车"}
     ).json()
@@ -159,8 +160,10 @@ def test_quick_note_pin_and_order(client: TestClient) -> None:
         json={"pinned": False},
     )
     assert unpinned.status_code == 200, unpinned.text
+    # 取消置顶会刷新 updated_at，所以最近操作过的排在前面；同一秒内新增时用 rowid 兜底，
+    # 方向与 updated_at 一致（新的在前），这条断言不依赖两次创建是否落在同一秒。
     items = client.get("/api/quick-notes", headers=auth_headers(token)).json()["items"]
-    assert items[0]["id"] == first["id"]
+    assert items[0]["id"] == second["id"]
 
     missing = client.patch(
         "/api/quick-notes/not-exist/pin",

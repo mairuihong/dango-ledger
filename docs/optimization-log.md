@@ -1,8 +1,9 @@
-# 体验优化落地记录（①→⑤）
+# 体验优化落地记录（①→⑥）
 
 > 对应体检查出的问题清单：首屏串行请求、编辑页无返回拦截、字号 23 档、热区偏小、
 > 空态一句话、底栏切页清栈、日历全月重拉、页面外观重复代码。
-> 全部改动均已通过 `scripts\check.cmd -Frontend`（后端 208 passed + 前端静态/单测）。
+> 之后又做了一轮「能优化的地方」体检（通知闭环、重复代码、覆盖率、工程配套），
+> 记为 ⑥。全部改动均已通过 `scripts\check.cmd -Frontend`（后端 223 passed、覆盖率 89% + 前端静态/单测）。
 
 ## ① 首屏并行 + 字典缓存
 
@@ -52,6 +53,27 @@ unhandled rejection，日志里全是无关堆栈。
   4. 编辑页必须有 `onBackPress`
   5. 空态统一用 `<empty-state>`，页面里不许再手写 `class="empty"`
   6. 页面外观走 `useChrome`，禁止再裸调 `setNavigationBarTitle`
+  7. （2026-12-01 补）`tests/e2e` 的冒烟与布局清单必须覆盖 `pages.json` 的全部页面，新增页面忘了加进 e2e 会直接报错，不再静默漏检
+
+## ⑥ 通知闭环与工程收尾（2026-12-01 第二轮）
+
+体检发现的最严重问题：**通知只有写没有读** —— `notifications` 表与 `push_notification` 存在，唯一调用点是 AA 结清，且没有任何读接口与页面。
+
+| 项 | 改前 | 改后 |
+| --- | --- | --- |
+| 通知读接口 | 无 | `GET /api/notifications`（`unread_only` + 分页）、`/unread`、`POST /read-all`、`POST /{id}/read`、`DELETE /{id}` |
+| 通知触发点 | 1 处（AA 结清） | 5 处：预算超支、债务逾期、目标达成、成员加入、AA 结清 |
+| 前端入口 | 无 | `pages/notifications/notifications.uvue` + 「我的」未读角标 |
+| 流水行 | 首页 / 账单 / 日历各抄一份（模板 + 样式 + 6 个函数） | `components/TransactionRow.uvue` 一处 |
+| 重复样式 | `.field-input` 4 份、`.form-btn` 4 份、`.link` 6 份 | 提升到 `App.uvue` 全局，删 12 份副本 |
+| 断网横幅 | 6 / 22 页 | 22 / 22 页 |
+| 账单续页 | 只能点「加载更多」 | `onReachBottom` 触底自动续页 |
+| 死文案 | 15 个 key 无人引用 | 删除，并加「反向未引用」检查 |
+| 覆盖率 | 89% 但无门禁 | `pytest-cov` + `fail_under = 87`，本地与 CI 都跑 |
+| 接口契约 | 前端手写映射，改接口无人知 | `docs/openapi.json` 快照 + `test_openapi_snapshot.py` 守卫 |
+| 工程配套 | 无 LICENSE / SECURITY，容器 root，8 张表缺账本索引 | MIT + SECURITY.md + 非 root(10001) + 8 条 `(ledger_id, ...)` 索引 |
+
+同时修掉一个真实 flaky：快捷备注列表 `ORDER BY ... updated_at DESC, rowid ASC` 的兜底方向与主排序相反，同一秒内新增两条会「旧的在前面」，跨秒则相反，测试随之漂移；改成 `rowid DESC` 并调整断言。
 
 ## 未做 / 待真机确认
 
@@ -61,11 +83,12 @@ unhandled rejection，日志里全是无关堆栈。
 | i18n 语言包分包/懒加载 | 小程序对变量路径的动态 `import()` 支持有限，要显式分支 + 分包配置；当前 mp 主包 929.6KB / 2048KB，5 语言合计 183KB，包体不紧张，收益不抵改坏风险。 |
 | 编辑页进一步拆组件 | 剩余是金额键盘 + 分类九宫格，状态与页面耦合（ref 数组 v-model 在 UTS 不可靠），拆出去收益低于回归风险。 |
 | 三端编译 + H5 运行时回归 | HBuilderX CLI 返回「此功能需要先登录」，本地无法发行。登录后执行：`cli.exe publish web --project <abs>` → `node scripts/patch-dist.mjs --stamp` → `node _tools\h5-i18n-verify.mjs`。 |
+| 22 页 e2e 实跑 | 两个脚本的页面清单已扩到 22 页，但需要 H5 dev server（`cli launch web`，同样卡登录）与后端在跑才能执行；清单本身已由静态契约 ⑦ 守住。 |
 
 ## 验证
 
 ```powershell
 cd dango-ledger
-.\scripts\check.cmd -Frontend      # 后端 208 passed + 前端静态 6 组契约 + 71 单测
-.\dango-backend\.venv\Scripts\python.exe -m pytest -q   # 208 passed
+.\scripts\check.cmd -Frontend      # 后端 223 passed（覆盖率 89%）+ 前端静态 7 组契约 + 71 单测
+.\dango-backend\.venv\Scripts\python.exe -m pytest -q --cov=app   # 223 passed，门槛 87%
 ```

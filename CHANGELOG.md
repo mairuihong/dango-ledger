@@ -1,72 +1,122 @@
 # 更新日志
 
 记录用户可感知的变化与工程约定变化。版本号 `1.0.0` 起算；日期为本地日期。
+“当前值”以仓库实际代码为准（页面 22 / 接口 21 组 / 表 20 张 / 5 语言 880 key / pytest 223 / 覆盖率 89%）。
 
-## [Unreleased] 2026-11-27
+## [Unreleased] 2026-12-01
+
+### 多账本与协作（P3）
+
+- **多账本**：新增 `ledgers` / `ledger_members` / `ledger_invites` 三张表，12 张业务表统一加 `ledger_id`；默认账本 id 复用 `user_id`，老数据零迁移。请求头 `X-Ledger-Id` 决定当前账本，缺省回落默认账本。
+- **成员与邀请**：账本列表 / 新建 / 改名（PUT 与 PATCH 双入口，微信 `wx.request` 不支持 PATCH）/ 删除、成员列表、邀请码（8 位 hex、7 天有效）、按码加入、移除成员。限额：20 个账本、20 名成员；默认账本不可删、所有者不可退出、最后一名成员不可移除。
+- **AA 分账**：新增 `transaction_splits` 表与 `/api/splits` 一组接口（列表 / 汇总 / 单笔读写 / 结清 / 删除）。只有支出可拆，参与方合计必须等于流水金额，已结清锁定，参与方按 casefold 去重且必须是账本成员；删流水级联软删，回收站还原一并恢复；结清时写入 `notifications`（`kind=split.settled`）。
+
+### 记账与资产扩展（P3）
+
+- **模板**：常用一笔存成模板，一键套用（名称唯一、条数限额）。
+- **债务**：借入 / 借出、分期结清、超还校验、本金下限。
+- **目标**：储蓄目标与存入记录，进度按存入累计。
+- **外币**：`fx_rates` 表维护汇率，基准币种锁定，记账时按汇率折算，非法币种码拒绝。
+- **通知落库**：`notifications` 表与推送入口（`app/notify.py`），账单相关事件写库，供前端读取（读接口见下方「通知中心」）。
+- **快捷备注**：置顶、条数上限、软删。
+- 前端新增 7 个页面：`ledgers` `splits` `tags` `templates` `debts` `goals` `fx`；`stores/books.uts` 管理账本切换，`services/api.uts` 统一注入 `X-Ledger-Id`。
+
+### 通知中心（P0 收口）
+
+- **后端**：新增 `routers/notifications.py`：列表（`unread_only`、分页、返 `total/unread/has_more`）、未读数、全部已读、单条切换已读、软删；错误码 `notification.not_found`。每人最多保留最近 300 条，超出按时间软删。
+- **触发点补全**：预算超支（`budget.over`，带 limit/spent）、债务逾期（`debt.overdue`，打开债务列表时惰性生成、按 `债务+到期日` 去重）、目标达成（`goal.achieved`）、成员加入账本（`ledger.member_joined`）、AA 结清（`split.settled`）。
+- **前端**：新增 `pages/notifications/notifications.uvue`（未读角标、只看未读、全部已读、点击切换已读、删除、加载更多）；「我的」页新增消息入口与未读角标；标题与正文按 `kind` + `payload` 本地化，金额走 `formatCents`。
+- i18n 新增 `notify.*` 段与 `error.notification.not_found`（5 语言同步），e2e 与契约 ⑦ 同步到 22 页。
+
+### 体验优化批次（①→⑤，详见 [docs/optimization-log.md](docs/optimization-log.md)）
+
+- **① 首屏并行**：首页 5 个请求、账单 4 个、报表 4 个、日历 2 个、编辑页 4 个全部改为并发，新增 `utils/async.uts` 的 `settleAll()`（全部等完再抛第一个错误，避免 unhandled rejection）；账户字典 30s、分类字典 120s 内复用。
+- **② 编辑页可靠性**：`onBackPress` + 表单指纹拦截误退；编辑已有流水时类型与账户锁定并给出 🔒 说明；新增 `GET /api/transactions/detail/{id}`，编辑页不再「搜索整月流水找这一笔」。
+- **③ 视觉一致性**：字号 23 档收敛为 13 档（20/22/24/26/28/30/32/36/40/44/56/60/76rpx）并由检查脚本白名单锁死；首页「全部 ›」、筛选开关、月箭头、日历胶囊热区统一 ≥88rpx；新增 `components/EmptyState.uvue` 替换 20 处「一行灰字」空态；小程序 `#ifdef MP-WEIXIN` 关掉底栏 `backdrop-filter` 换实色背景。
+- **④ 交互路径**：账单行尾加 `⋯`（编辑 / 删除），桌面 H5 不再只能靠长按；tab 切换由 `uni.reLaunch`（清空页面栈）改为 `uni.redirectTo`；日历改为「overview 聚合 + 选中日单次请求」，不再循环拉整月流水；编辑 / 删除后 store 就地 patch。
+- **⑤ 结构收敛**：新增 `utils/chrome.ts` 的 `useChrome(titleKey)`（主题刷新 + 本地化标题）、`components/ReceiptBlock.uvue`（编辑页少 90 行）；`check-frontend.mjs` 新增 6 条交互契约（themeClass、字号白名单、tab 页下拉刷新、编辑页 `onBackPress`、空态统一组件、页面外观走 `useChrome`）。
+- **e2e 覆盖补齐（2026-12-01）**：`tests/e2e` 的冒烟与布局清单从 14 页扩到 **21 页**（后又补 `notifications` 到 22 页）（补 `ledgers` / `splits` / `tags` / `templates` / `debts` / `goals` / `fx`）；`check-frontend.mjs` 加第 7 条交互契约，把 `pages.json` 与两份 e2e 清单做差集，新增页面漏登记直接 FAIL。
+- 四个 tab 页开启 `enablePullDownRefresh`；空态全部组件化。
+
+### 修复
+
+- `/api/auth/refresh` 改为宽限期续期：`decode_access_token_allow_expired` + `token_expires_at`，`DANGO_REFRESH_GRACE_MINUTES`（默认 1440）内仍可换新令牌，过期不再是「直接重登」。
+- 前端 401 重放加幂等守卫：只有 `GET` 或带 `client_request_id` 的写请求才自动重放，避免重复记账。
+- `i18n/index.ts` 的 `ensureLocale()` 补 `.catch()`，动态语言包加载失败不再产生未处理拒绝。
+- 快捷备注列表排序兜底改为 `rowid DESC`（与 `updated_at DESC` 同向），修掉同一秒内新增两条时顺序漂移导致的偶发测试失败。
+- 流水行抽成 `components/TransactionRow.uvue`，首页 / 账单 / 日历三处重复实现（含样式）合并；`.field-input`、`.form-btn`、`.link` 提升为全局样式，删掉 12 份副本。
+- 语言包清理 15 个未被引用的 key，检查脚本增加「反向未引用」检查，语言包从 897 收敛到 880 key。
+- 断网横幅（`NetBanner`）补齐到全部 22 页（原来只有 6 页）；账单页新增 `onReachBottom` 触底自动续页。
+- 8 张账本隔离表补 `(ledger_id, ...)` 复合索引（模板 / 债务 / 目标 / 备忘 / 周期 / 小票 / 标签）。
+- `error` 段 20 个「字面含点」键与同名命名空间冲突（子错误码永远命不中）改为嵌套结构。
+
+### 工程
+
+- CI 修复：`node-version` 固定 24（`stripTypeScriptTypes` 需 Node 22.13+），actions 升到 `checkout@v5` / `setup-python@v6` / `setup-node@v5`；两个前端脚本改为 `await import('node:module')` 动态探测，缺能力时 check 侧跳过、test 侧明示所需版本。当前 main 的 CI 全绿。
+- 检查脚本新增「包体预算」（mp-weixin ≤ 2048KB、web/app ≤ 6144KB、单语言 JSON ≤ 48KB，90% 预警）与交互契约段。
+- 后端 pytest 从 110 增至 **223 passed**；新增 `test_ledgers.py`、`test_splits.py`、`test_transaction_detail.py`、`test_token_refresh_grace.py`、`test_notifications.py`、`test_openapi_snapshot.py` 等。
+- **覆盖率门禁**：接入 `pytest-cov`，`pyproject.toml` 设 `fail_under = 87`（当前 89.22%），本地 `check.cmd` 与 CI 都按 `--cov=app` 跑。
+- **契约快照**：新增 `scripts/dump_openapi.py` 导出 `docs/openapi.json`（72 路径 / 96 操作），`tests/test_openapi_snapshot.py` 守卫生效——接口改了没重导快照就失败。
+- 补齐工程配套：`LICENSE`（MIT）、`SECURITY.md`（报告流程 + 既有防护 + 部署注意）、`.dockerignore`、容器改为非 root（uid 10001）运行。
+- 语言包从 500 key 扩到 **880 key × 5 语言**（新增 `ledgers` / `splits` / `templates` / `debts` / `goals` / `fx` / `tags` / `notify` 等段落），H5 端 zh-Hant / ja / ko 改为动态 `import()` 按需加载。
+
+## [1.1.0] 2026-11-27
 
 ### 国际化（i18n）
 
-- 新增 5 种语言：简体中文（源语言）、繁體中文、English、日本語、한국어，共 500 个 key；语言选择在「我的」页，选择结果写入 `app.locale` 并即时生效。
-- 后端错误统一为「稳定 code + params + 中文兜底 detail」，前端走 `t('error.' + code, params)`：26 处业务错误完成替换，401 保留 `WWW-Authenticate: Bearer`，422 统一为 `validation.invalid` + `field`。
-- 系统分类改为稳定 `i18n_key`（food / transport / salary …），接口返回 `i18n_key` 与 `is_system`；自定义分类仍显示用户自己的名字。不再为每种语言加 `name_xx` 列。
-- 日期本地化：周起始日按语言（zh-Hans 周一、en/ja/ko 周日、ar/fa 周六），日历表头顺序与当月空位一起轮转；月份短名全部走语言包（`date.m1..m12`），不依赖 `Intl`（App 端常缺）。
-- 复数走 `tn(key, n)`：英文用 `zero | one | many` 三段，中日韩不需要复数管道。
+- 上线 5 种语言：简体中文（源语言）、繁體中文、English、日本語、한국어；语言选择在「我的」页，结果写入 `app.locale` 并即时生效。当时 500 key（现 880）。
+- 后端错误统一为「稳定 code + params + 中文兜底 detail」，前端走 `t('error.' + code, params)`；401 保留 `WWW-Authenticate: Bearer`，422 统一为 `validation.invalid` + `field`。当时 26 处替换 / 38 个码（现 93 个码）。
+- 系统分类改为稳定 `i18n_key`（food / transport / salary …），接口返回 `i18n_key` 与 `is_system`；自定义分类仍显示用户自己的名字。不为每种语言加 `name_xx` 列。
+- 日期本地化：周起始日按语言（zh-Hans 周一、en/ja/ko 周日、ar/fa 周六），日历表头顺序与当月空位一起轮转；月份短名走语言包（`date.m1..m12`），不依赖 `Intl`（App 端常缺）；复数走 `tn(key, n)`。
 
 ### 账单增强（A1–A7）
 
-- **账单导入**：支付宝 / 微信 / 通用 CSV 粘贴即可，服务端识别表头与列语义，逐行判定「可导入 / 文件内重复 / 已存在 / 退款关闭」，金额按 Decimal 四舍五入到分；提交用 sha256 指纹去重（重复导入不会重复记账），单次最多 2000 行。
-- **周期账单**：recurring_rules 存规则（每月几号、起止月），点「补齐到今天」按月幂等补记（单次最多回补 24 个月），流水带 source=recurring。
-- **分类预算**：预算表增加 category_id（空表示整月总额），可对每个支出分类单独设额度；统计接口返回 ratio / remaining / overspent，预算页按分类进度条显示超支。
-- **导出**：GET /api/export?format=csv|json，CSV 带 BOM 且支出记负数，可直接用 Excel 打开（「我的」页可选 CSV / JSON 导出）。
-- **注销**：DELETE /api/me（需 confirm=delete）按表写墓碑或物理删除，账号即刻失效，令牌随之作废。
-- **回收站**：删除的流水进回收站（最多 100 条），恢复时按类型回补余额，转账按配对双记录一起恢复。
-- **标签**：一条流水最多 8 个标签、每个 16 字，transaction_tags 独立成表，列表支持 tag= 过滤并可与关键词叠加；GET /api/tags 返回标签云计数。
-- **年度报告**：GET /api/stats/annual?year= 返回 12 个月收支、月均支出、分类排行、最高支出月份与最大单类支出。
+- **账单导入**：支付宝 / 微信 / 通用 CSV 粘贴即可，服务端识别表头与列语义，逐行判定「可导入 / 文件内重复 / 已存在 / 退款关闭」，金额按 Decimal 四舍五入到分；提交用 sha256 指纹去重，单次最多 2000 行。
+- **周期账单**：`recurring_rules` 存规则（每月几号、起止月），「补齐到今天」按月幂等补记（单次最多 24 个月），流水带 `source=recurring`。
+- **分类预算**：预算表增加 `category_id`（空表示整月总额）；统计接口返回 ratio / remaining / overspent。
+- **导出**：`GET /api/export?format=csv|json`，CSV 带 BOM、支出记负数。
+- **注销**：`DELETE /api/me`（需 `confirm=delete`）按表写墓碑或物理删除，账号即刻失效。
+- **回收站**：删除的流水进回收站（最多 100 条），恢复按类型回补余额，转账配对一起恢复。
+- **标签**：一条流水最多 8 个标签、每个 16 字，`transaction_tags` 独立成表，列表支持 `tag=` 过滤。
+- **年度报告**：`GET /api/stats/annual?year=` 返回 12 个月收支、月均、分类排行、最高支出月份。
 
 ### 记账
 
 - 金额键盘压缩为 4 × 4 布局，新增 `÷ × − + = %`；算式按「分」整数运算，乘除四舍五入，除零给提示并保留算式。
-- 账户改为可选：不绑定账户的支出计入统计但不影响账户余额；转账才强制要求两个账户。没有账户时点账户位弹「去添加账户」，不再整页阻塞。
+- 账户改为可选：不绑账户的支出计入统计但不影响余额；转账才强制两个账户。
 - 「再记」与「保存」分离；分类、备注、日期保持上一次选择。
 
 ### 底栏（见 [docs/dock-spec.md](docs/dock-spec.md)）
 
-- 磨砂玻璃底板：贴左右边与屏幕底、只圆上方两角，`backdrop-filter: blur(28px) saturate(170%)`；胶囊改半透明 `--surface-glass`。
-- 间距按机型自适应：`max(env(safe-area-inset-bottom) - 11px, 10px)`，iPhone Home 指示条不再压住胶囊；左右吃安全区，横屏收窄到 680rpx。
-- 中间「＋」修复被裁剪：host 与 wrap 均 `overflow: visible`，凸起完整可见。
+- 磨砂玻璃底板：贴左右边与屏幕底、只圆上方两角；胶囊改半透明 `--surface-glass`。
+- 间距按机型自适应：`max(env(safe-area-inset-bottom) - 11px, 10px)`；左右吃安全区，横屏收窄到 680rpx。
+- 中间「＋」修复被裁剪：host 与 wrap 均 `overflow: visible`。
 - 字体放大、横竖屏切换、RTL 三种边界均有回归脚本与几何数据。
 
 ### 体验与安全（B1–B4）
 
-- **提交幂等**：记账请求可带 `client_request_id`（8–64 位字母数字/下划线/连字符），前端自动生成；网络抖动重放时后端按 (user_id, client_request_id) 部分唯一索引识别，同一次提交只落一条，余额只扣一次，响应带 `idempotent: true`。
-- **断网提示**：新增 `utils/net.ts` 与 `components/NetBanner.uvue`（启动时 `uni.onNetworkStatusChange` 订阅），无网络时页面顶部出现红色横幅，恢复后自动消失，不落盘。
-- **账号安全页**（「我的 → 进阶 → 账号安全」）：改密码（旧密码校验 + 改完立即轮换令牌）、刷新令牌、登出所有设备。users 表新增 `token_version`，JWT 载荷带 `ver`，改密码或全部登出后旧令牌立刻 401（`auth.token_revoked`）。
-- **小票**：记账页可拍照/相选一张小票（JPEG/PNG/WebP，≤ 4MB），账单保存成功后再上传，失败只提示不影响这笔账；编辑页可换图或删除。文件存 `data/receipts/<user_id>/`，只允许本人读取。
-- **日期快捷**：记账页日期下面加「今天 / 昨天」两个胶囊，`utils/date.uts` 新增 `shiftDate`（跨月、跨年、闰日都按本地时区算）。
-
-### 修复
-
-- 主题选择不持久：`utils/theme.ts` 增加 `ensureReady()` / `refreshTheme()`，8 个页面 `onPageShow` 重新读取，切主题刷新后不再回退。
-- `uni.request` 无超时：网络不通时按钮永久停在「请稍候…」，现统一 15s 超时。
-- 日历「转账」行账户为空时的显示与文案。
-- 登录态被服务端作废（改密码 / 登出所有设备）后，前端下一次请求即失败并提示重新登录，不再出现「页面有数据但写不进」的半死状态。
+- **提交幂等**：记账可带 `client_request_id`（8–64 位），后端按 `(user_id, client_request_id)` 识别重放，只落一条、余额只扣一次，响应带 `idempotent: true`。
+- **断网提示**：`utils/net.ts` + `components/NetBanner.uvue`，无网络时页面顶部红色横幅，恢复自动消失。
+- **账号安全页**：改密码（旧密码校验 + 立即轮换令牌）、刷新令牌、登出所有设备；`users.token_version` 与 JWT `ver` 联动，旧令牌立刻 401（`auth.token_revoked`）。
+- **小票**：拍照 / 相选一张（JPEG/PNG/WebP，≤ 4MB），保存成功后再上传，存 `data/receipts/<user_id>/`，仅本人可读。
+- **日期快捷**：记账页「今天 / 昨天」胶囊，`utils/date.uts` 新增 `shiftDate`（跨月 / 跨年 / 闰日）。
 
 ### 工程
 
 - 新增 CI（`.github/workflows/ci.yml`）：后端 Ruff + pytest；前端零依赖静态检查 + 单测。
-- `scripts/check-frontend.mjs`：manifest / pages / 语言包 key 与占位符对齐 / 17 个 `.uvue` 语法 / 模板中文硬编码 / 关键 CSS 契约 / 引用一致性（t() key 有定义、后端 38 个错误码都有 error.<code> 文案、页面调用的 api.* 方法都存在、页面都已注册）/ 包体预算（微信 2MB 硬限）。
-- `scripts/test-frontend.mjs`：42 项单测（键盘算式、周起始日、日历空位、星期取值、月份短名、日期偏移、复数消息）。
-- `scripts/patch-dist.mjs`：还原被发行改写的 `mp-weixin.appid`、注入 `API_BASE` 与请求超时、按源码指纹记录构建基线并检测漂移。
+- `scripts/check-frontend.mjs`：manifest / pages / 语言包 key 与占位符对齐 / `.uvue` 语法 / 模板中文硬编码 / 关键 CSS 契约 / 引用一致性 / 包体预算。
+- `scripts/test-frontend.mjs`：单测（键盘算式、周起始日、日历空位、星期取值、月份短名、日期偏移、复数消息），当时 42 项（现 71 项）。
+- `scripts/patch-dist.mjs`：还原被发行改写的 `mp-weixin.appid`、注入 `API_BASE` 与请求超时、按源码指纹记录基线并检测漂移。
 
 ### 后端加固
 
-- 每个请求分配 `X-Request-Id`（12 位），访问日志一行一条（方法 / 路径 / 状态 / 耗时 / rid），未处理异常也带上 rid。
-- 登录、注册、调试 token 按 IP 滑动窗口限流（默认 20 次/分钟，`DANGO_AUTH_RATE_LIMIT` 可调），超限返回 429 + `Retry-After`。
-- `DANGO_ENV=prod` 时调试 token 默认关闭（`DANGO_DEV_TOKEN=1` 可强制打开，启动会告警）；默认 JWT 密钥在生产环境启动时告警。
-- CORS 收紧为明确的方法与头（不再用 `*`），并暴露 `X-Request-Id`。
-- 新增 SQLite 热备份：`python scripts/backup_db.py`，用 backup API 在线复制 + `PRAGMA integrity_check` 自检 + 按份数轮转。
+- 每个请求分配 `X-Request-Id`（12 位），访问日志一行一条（方法 / 路径 / 状态 / 耗时 / rid）。
+- 登录、注册、调试 token 按 IP 滑动窗口限流（默认 20 次/分钟），超限 429 + `Retry-After`。
+- `DANGO_ENV=prod` 时调试 token 默认关闭；默认 JWT 密钥在生产环境启动失败。
+- CORS 收紧为明确的方法与头，并暴露 `X-Request-Id`。
+- SQLite 热备份 `python scripts/backup_db.py`：backup API 在线复制 + `integrity_check` + 按份数轮转。
 
 ## [1.0.0] 初始
 
 - 后端：FastAPI + SQLite，认证（注册/登录/JWT）、账户、分类、流水、预算、统计；金额一律「分」，UUID 主键，`deleted_at` 墓碑，转账 `transfer` + `transfer_in` 配对。
-- 前端：uni-app x 蒸汽模式（`"uni-app-x": { "vapor": true }`），13 个 `.uvue` 页面 + 自定义底栏，Pinia 状态，全部数据走 HTTP，前端不落盘。
+- 前端：uni-app x 蒸汽模式（`"uni-app-x": { "vapor": true }`），页面 + 自定义底栏，Pinia 状态，全部数据走 HTTP，前端不落盘。

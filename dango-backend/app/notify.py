@@ -54,4 +54,77 @@ def push_notification(
         """,
         (note_id, user_id, ledger_id, kind, title, body, payload_text, created_at),
     )
+    _prune(conn, user_id, timestamp=created_at)
     return note_id
+
+
+MAX_PER_USER = 300
+
+
+def ledger_user_ids(conn: sqlite3.Connection, ledger_id: str) -> list[str]:
+    """账本里的所有真人：所有者 + 有效成员；默认账本的 id 就是所有者 id。"""
+
+    rows = conn.execute(
+        """
+        SELECT owner_id AS user_id FROM ledgers WHERE id = ? AND deleted_at IS NULL
+        UNION
+        SELECT user_id FROM ledger_members WHERE ledger_id = ? AND deleted_at IS NULL
+        """,
+        (ledger_id, ledger_id),
+    ).fetchall()
+    ids = [str(row["user_id"]) for row in rows if row["user_id"]]
+    return ids or [ledger_id]
+
+
+def push_ledger_notification(
+    conn: sqlite3.Connection,
+    *,
+    ledger_id: str,
+    kind: str,
+    title: str = "",
+    body: str = "",
+    payload: dict[str, Any] | None = None,
+    timestamp: str | None = None,
+    dedupe_key: str | None = None,
+    exclude: str | None = None,
+) -> int:
+    """广播给账本成员，返回真正写入的条数；exclude 用来跳过操作者自己。"""
+
+    written = 0
+    for user_id in ledger_user_ids(conn, ledger_id):
+        if exclude and user_id == exclude:
+            continue
+        if (
+            push_notification(
+                conn,
+                user_id=user_id,
+                ledger_id=ledger_id,
+                kind=kind,
+                title=title,
+                body=body,
+                payload=payload,
+                timestamp=timestamp,
+                dedupe_key=dedupe_key,
+            )
+            is not None
+        ):
+            written += 1
+    return written
+
+
+def _prune(conn: sqlite3.Connection, user_id: str, *, timestamp: str) -> None:
+    """每个用户只留最近 MAX_PER_USER 条：超出的旧通知软删，避免按天触发的提醒无限堆积。"""
+
+    conn.execute(
+        """
+        UPDATE notifications SET deleted_at = ?
+        WHERE user_id = ? AND deleted_at IS NULL
+          AND id NOT IN (
+            SELECT id FROM notifications
+            WHERE user_id = ? AND deleted_at IS NULL
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT ?
+          )
+        """,
+        (timestamp, user_id, user_id, MAX_PER_USER),
+    )

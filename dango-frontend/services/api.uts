@@ -301,6 +301,26 @@ export const api: any = {
 			return await request('DELETE', '/api/ledgers/' + id + '/members/' + memberId)
 		}
 	},
+	notifications: {
+		async list(page: number = 1, pageSize: number = 20, unreadOnly: boolean = false): Promise<any> {
+			const params: any = { page: page, page_size: pageSize }
+			if (unreadOnly) params.unread_only = 'true'
+			return await request('GET', '/api/notifications' + buildQuery(params))
+		},
+		async unread(): Promise<any> {
+			return await request('GET', '/api/notifications/unread')
+		},
+		async readAll(): Promise<any> {
+			return await request('POST', '/api/notifications/read-all', {})
+		},
+		/** 已读/未读互相切换，服务端返回切换后的状态 */
+		async toggleRead(id: string): Promise<any> {
+			return await request('POST', '/api/notifications/' + id + '/read', {})
+		},
+		async remove(id: string): Promise<any> {
+			return await request('DELETE', '/api/notifications/' + id)
+		}
+	},
 	accounts: {
 		async list(): Promise<any> {
 			return await request('GET', '/api/accounts')

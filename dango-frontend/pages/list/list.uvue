@@ -108,25 +108,9 @@
 				<text class="tiny">{{ t('list.groupSummary', { expense: formatCents(group.expense), income: formatCents(group.income) }) }}</text>
 			</view>
 			<view class="card day-card">
-				<view v-for="tx in group.items" :key="tx.id" class="tx-row" @click="goEdit(tx.id)" @longpress="confirmDelete(tx)">
-					<view class="icon-circle" :class="toneClass(tx)">
-						<text class="icon-emoji">{{ iconOf(tx) }}</text>
-					</view>
-					<view class="tx-main">
-						<text class="tx-name">{{ nameOf(tx) }}</text>
-						<text class="tiny">{{ noteOf(tx) }}</text>
-					</view>
-					<view class="tx-right">
-						<text class="amount" :class="tx.type === 'income' ? 'income' : (tx.type === 'expense' ? 'expense' : 'muted')">
-							{{ amountText(tx) }}
-						</text>
-						<text class="tiny">{{ accountText(tx) }}</text>
-					</view>
-					<!-- 显式入口：长按在桌面 H5 不触发，删除不再是隐藏操作 -->
-					<view class="tx-more" @click.stop="openTxMenu(tx)">
-						<text class="tx-more-dot">⋯</text>
-					</view>
-				</view>
+				<!-- 显式入口「⋯」：长按在桌面 H5 不触发，删除不再是隐藏操作 -->
+				<transaction-row v-for="tx in group.items" :key="tx.id" :tx="tx" :show-account="true" :show-more="true"
+					@select="goEdit(tx.id)" @hold="confirmDelete(tx)" @more="openTxMenu(tx)"></transaction-row>
 			</view>
 		</view>
 
@@ -142,6 +126,7 @@
 <script setup lang="uts">
 	import NetBanner from '@/components/NetBanner.uvue'
 	import LoginHint from '@/components/LoginHint.uvue'
+	import TransactionRow from '@/components/TransactionRow.uvue'
 	import { computed, ref } from 'vue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useLedgerStore } from '@/stores/ledger.uts'
@@ -326,6 +311,13 @@
 		uni.stopPullDownRefresh()
 	})
 
+	// 触底自动续页：原来只有底部「加载更多」按钮，手机上要滑到底再点一次
+	onReachBottom(() => {
+		if (!auth.loggedIn || ledger.loading) return
+		if (ledger.transactions.length >= ledger.total) return
+		loadMore()
+	})
+
 	function prevMonth(): void {
 		month.value = shiftMonth(month.value, -1)
 		reload()
@@ -401,45 +393,6 @@
 		}
 	}
 
-	function iconOf(tx: any): string {
-		if (tx.category_icon != null) return tx.category_icon
-		return tx.type == 'transfer' ? '🔁' : '🍡'
-	}
-
-	function nameOf(tx: any): string {
-		if (tx.type == 'transfer') return t('index.transfer')
-		const i18nKey = tx.category_i18n_key
-		if (i18nKey != null && i18nKey.toString() != '') {
-			return t('category.' + i18nKey.toString())
-		}
-		return tx.category_name != null ? tx.category_name : t('index.uncategorized')
-	}
-
-	function accountText(tx: any): string {
-		if (tx.type == 'transfer') {
-			const from = tx.account_name != null ? tx.account_name : ''
-			return from + ' → ' + (tx.to_account_name != null ? tx.to_account_name : '')
-		}
-		return tx.account_name != null ? tx.account_name : t('list.unboundAccount')
-	}
-
-	function noteOf(tx: any): string {
-		if (tx.note != null && tx.note !== '') return tx.note
-		if (tx.type == 'transfer') return accountText(tx)
-		// 右侧已经显示账户，未绑定账户时副标题留空，避免两行都写「未绑定账户」。
-		return tx.account_name != null ? tx.account_name : ''
-	}
-
-	function amountText(tx: any): string {
-		if (tx.type == 'income') return '+' + formatCents(tx.amount)
-		if (tx.type == 'expense') return '-' + formatCents(tx.amount)
-		return formatCents(tx.amount)
-	}
-
-	function toneClass(tx: any): string {
-		return tx.type == 'income' ? 'tone-income' : (tx.type == 'transfer' ? 'tone-transfer' : 'tone-expense')
-	}
-
 	function goEdit(id: string = ''): void {
 		uni.navigateTo({ url: id === '' ? '/pages/edit/edit' : '/pages/edit/edit?id=' + id })
 	}
@@ -482,22 +435,6 @@
 </script>
 
 <style>
-	/* ---------- 行内操作入口 ---------- */
-	.tx-more {
-		width: 72rpx;
-		height: 88rpx;
-		margin-left: 4rpx;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.tx-more-dot {
-		font-size: 36rpx;
-		color: var(--ink-3);
-		line-height: 1;
-	}
-
 	/* ---------- 月份切换 ---------- */
 	.month-bar {
 		display: flex;
@@ -777,35 +714,6 @@
 		padding-bottom: 6rpx;
 	}
 
-	.tx-row {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		padding: 18rpx 0;
-		border-bottom-width: 1rpx;
-		border-bottom-style: solid;
-		border-bottom-color: var(--hairline);
-	}
-
-	.tx-main {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-		margin-left: 20rpx;
-	}
-
-	.tx-name {
-		font-size: 28rpx;
-		font-weight: 500;
-		color: var(--ink);
-	}
-
-	.tx-right {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-end;
-	}
-
 	.load-more {
 		margin-top: 22rpx;
 		height: 88rpx;
@@ -814,18 +722,6 @@
 	.bottom-tip {
 		text-align: center;
 		margin-top: 22rpx;
-	}
-
-	.tone-expense {
-		background-color: var(--tone-red);
-	}
-
-	.tone-income {
-		background-color: var(--brand-tint);
-	}
-
-	.tone-transfer {
-		background-color: var(--tone-blue);
 	}
 
 	.empty-text {

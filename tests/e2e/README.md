@@ -2,8 +2,12 @@
 
 用「Edge 无头浏览器 + CDP」驱动 H5 页面，做两件事：
 
-- `h5-smoke.mjs`：登录后遍历全部 14 个页面，检查每页 **无 console 错误**、关键文案出现、没有 `¥NaN` / `undefined` 残留。
-- `h5-layout.mjs`：多视口（默认 390x844 / 360x740 / 820x1180）× 14 页，采集横向溢出、文字裁剪、坏图、console 错误，以及底栏几何与页面 padding-bottom；可选拍浅色/深色对照图。
+- `h5-smoke.mjs`：登录后遍历页面，检查每页 **无 console 错误**、关键文案出现、没有 `¥NaN` / `undefined` 残留。
+- `h5-layout.mjs`：多视口（默认 390x844 / 360x740 / 820x1180）× 同一批页面，采集横向溢出、文字裁剪、坏图、console 错误，以及底栏几何与页面 padding-bottom；可选拍浅色/深色对照图。
+
+> **覆盖范围（2026-12-01）**：两个脚本都已覆盖 `pages.json` 里的全部 **22 页**，P3 新增的 `ledgers / splits / tags / templates / debts / goals / fx` 与 P0 的 `notifications` 都在列。分账页走无参总览模式（`待结算合计` + `按人汇总`），单笔编辑模式依赖 `?tx=`，暂不做 e2e。
+>
+> 页面清单漏一页会被静态检查拦住：`scripts/check-frontend.mjs` 的交互契约 ⑦ 会把 `pages.json` 与两个脚本的清单做差集，缺页直接 FAIL，所以新增页面时改这里就能立刻发现。
 
 只依赖 Node 内置能力（`fetch` + `WebSocket`），不需要额外 npm 包。
 

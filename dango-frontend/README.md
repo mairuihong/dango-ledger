@@ -1,87 +1,129 @@
-# 团子账本 · Dango Ledger 前端
+# Dango Ledger 前端（uni-app x 蒸汽模式）
 
-uni-app x **蒸汽模式**（HBuilderX 项目根目录）。Vue3 组合式 API + Pinia，所有业务数据走 HTTP 接口，前端不落盘。
+团子账本 / Dango Ledger 的客户端。**uni-app x 蒸汽模式**（`manifest.json` 里 `"uni-app-x": { "vapor": true }`），Vue 3 组合式 API + Pinia，页面全部 `.uvue`，脚本用 `<script setup lang="uts">`。
 
-界面参考「小青账」的轻量卡片式布局，用团子图标的**抹茶绿 / 樱花粉 / 乳白**做设计变量：浅绿背景、白色卡片、大金额首页、底部四个 tab、记账页固定数字键盘。
+- 所有业务数据走 HTTP，**前端不落盘、不做离线同步**，服务端 SQLite 是唯一数据源。
+- token 只放内存，重启应用需重新登录。
+- 5 种语言：简体中文 / 繁體中文 / English / 日本語 / 한국어。
 
-## 页面与功能
-
-| 页面 | 功能 |
-|---|---|
-| 首页 | 本月支出大卡片、收入/结余/预算剩余、最近三天账单、日历/资产/报表/分类入口 |
-| 账单 | 月份切换、月度收支 + 每日柱状图、搜索、全部/支出/收入/转账筛选、按日分组、分页加载 |
-| 报表 | 支出/收入分类占比、分类排行、近 6 个月趋势、月度预算设置 |
-| 记一笔 | 支出/收入/转账、分类图标网格、自定义数字键盘、常用备注、再记 / 保存 |
-| 日历 | 月历热力、每日收支、选中日账单 |
-| 资产 | 净资产 / 总资产 / 总负债、添加/编辑/删除账户、按流水重算 |
-| 分类 | 支出/收入分类网格、自定义图标和颜色、长按删除 |
-| 我的 | 登录/注册、本月概览、资产/分类/预算/日历入口、退出登录 |
-
-底部导航是自定义组件 `components/DangoTabBar.uvue`：首页、账单、中间凸起「＋」、报表、我的；「＋」用 `navigateTo` 打开记一笔，其余用 `reLaunch` 切换。
-
-界面截图见 [docs/ui](../docs/ui/README.md)。
-
-## 环境
-
-- [HBuilderX](https://www.dcloud.io/hbuilderx.html)（本机：`C:\Software\Code\HBuilderX\HBuilderX.exe`）
-- Node.js / npm（安装 Pinia）
-- 微信小程序需另外安装微信开发者工具
-
-## 安装与运行
-
-```bash
-cd dango-frontend
-npm install
-```
-
-用 HBuilderX 打开本目录，然后运行到 Web / 微信开发者工具 / Android 真机。
-
-> Web / 小程序仍以 VDOM 模式运行，App 端才是蒸汽模式（平台机制，与编辑器无关）。
-
-HBuilderX 自带 CLI（`cli.exe`，需 HBuilderX 处于运行状态）：`cli.exe launch web --project <本目录> --compile true`；也可在「运行 / 发行」菜单中手动编译。产物位于 `unpackage/dist/` 下。
-
-## 接口地址
-
-改 `config.uts`：
-
-```ts
-export const API_BASE = 'http://127.0.0.1:8000'
-```
-
-- H5 本机：`127.0.0.1`
-- 真机 / 小程序：改成电脑局域网 IP，例如 `http://192.168.1.100:8000`
-- 后端启动：`cd dango-backend && .venv\Scripts\python run.py`
-
-## 目录
+## 目录结构
 
 ```
-pages/            8 个页面（.uvue，含 calendar）
-components/       DangoTabBar.uvue（自定义底栏 + 中央凸起按钮）
-stores/           Pinia：auth / ledger / stats / budget
-services/api.uts  uni.request 封装 + 全部接口
-utils/            money（元⇄分）、date（月份/日历工具）
-config.uts        API_BASE
-main.uts          Vue + Pinia
-App.uvue          全局样式与设计变量
-manifest.json     应用信息 + 蒸汽模式
-pages.json        路由 / tabBar
-static/tabbar/    底部 tab 图标（灰 / 绿两套）
-static/icon/      App 图标与透明团子标记
+dango-frontend/
+├─ pages/            22 个页面（一页一目录，页面文件与目录同名）
+├─ components/       DangoTabBar / EmptyState / LoginHint / NetBanner / ReceiptBlock / TransactionRow
+├─ stores/           auth / books / budget / ledger / stats（Pinia）
+├─ services/
+│  └─ api.uts        uni.request 封装 + 全部接口 + X-Ledger-Id 注入 + 401 重放
+├─ i18n/
+│  ├─ index.ts       t / tn / formatDate / setLocale / SUPPORTED_LOCALES
+│  └─ messages/      zh-Hans.json / zh-Hant.json / en.json / ja.json / ko.json
+├─ utils/
+│  ├─ money.uts      分 ↔ 元、千分位、符号
+│  ├─ date.uts       月份、周起始日、shiftDate、日历空位
+│  ├─ calc.uts       记账键盘算式（整数分）
+│  ├─ category.uts   系统分类 i18n_key → 文案、图标、颜色
+│  ├─ tag.uts        标签解析与去重
+│  ├─ net.ts         网络状态订阅
+│  ├─ toast.ts       统一 toast（H5 分支收尾）
+│  ├─ theme.ts       主题令牌与切换
+│  ├─ chrome.ts      useChrome：主题刷新 + 本地化标题
+│  ├─ async.uts      settleAll：并发等全部结束再抛首个错误
+│  └─ export-browser.ts  H5 导出下载
+├─ config.uts        API_BASE / LAN_HOST / API_PORT
+├─ main.uts          createSSRApp + Pinia
+├─ App.uvue          全局样式、设计变量、主题
+├─ manifest.json     应用信息、蒸汽模式开关
+└─ pages.json        路由（无原生 tabBar）
 ```
 
-## 图标
+## 页面（22）
 
-应用图标为原创的「三色团子」：粉 / 乳白 / 抹茶绿三颗团子以 45° 串在深棕竹签上，白色 → 浅米色上下渐变背景，点缀蓝环、绿点、粉环。
+| 页面 | 路径 | 做什么 |
+| --- | --- | --- |
+| 首页 | `pages/index/index` | 本月收支概览、账户余额、最近流水、快捷入口 |
+| 账单 | `pages/list/list` | 按月流水、类型/分类/账户/标签筛选、搜索、日历入口 |
+| 报表 | `pages/stats/stats` | 分类占比、维度对比、月度趋势 |
+| 消息 | `pages/notifications/notifications` | 未读角标、只看未读、全部已读、逐条切换与删除、加载更多 |
+| 我的 | `pages/mine/mine` | 账本切换、主题、语言、消息入口、各功能入口、账号 |
+| 记账/编辑 | `pages/edit/edit` | 算式键盘、分类/账户/标签/日期、小票、分账入口 |
+| 账户 | `pages/accounts/accounts` | 账户列表、新建、余额重算 |
+| 账本 | `pages/ledgers/ledgers` | 账本切换、新建改名、成员与邀请码 |
+| AA 分账 | `pages/splits/splits` | 无参=总览；`?tx=<id>`=单笔分账编辑 |
+| 分类 | `pages/categories/categories` | 系统分类（只读）+ 自定义分类 |
+| 日历 | `pages/calendar/calendar` | 每月每日收支，点选看当日明细 |
+| 预算 | `pages/budget/budget` | 整月总额与分类预算、超支提示 |
+| 导入 | `pages/import/import` | 支付宝/微信/通用 CSV、Excel，预览后提交 |
+| 周期账单 | `pages/recurring/recurring` | 规则管理、补齐到今天 |
+| 年度报告 | `pages/annual/annual` | 12 个月收支、月均、分类排行 |
+| 回收站 | `pages/trash/trash` | 已删流水恢复 / 彻底删除 |
+| 标签 | `pages/tags/tags` | 标签库、改名、删除 |
+| 模板 | `pages/templates/templates` | 常用一笔存模板、一键套用 |
+| 债务 | `pages/debts/debts` | 借入借出、分期结清 |
+| 目标 | `pages/goals/goals` | 储蓄目标与存入进度 |
+| 外币 | `pages/fx/fx` | 汇率维护与折算预览 |
+| 账号安全 | `pages/security/security` | 改密码、刷新令牌、登出所有设备 |
 
-- 源文件与多尺寸 PNG：仓库根目录 [design/icon](../design/icon/README.md)
-- 前端使用：`static/icon/`（Android 72/96/144/192、iOS 1024、favicon 48）
-- 已在 `manifest.json` 配置 Android / iOS 图标，`index.html` 配置 favicon
+底栏是自定义组件 `components/DangoTabBar.uvue`（`pages.json` **没有** `tabBar`）：首页 / 账单 / ＋ / 报表 / 我的。中间「＋」进记账页，其余用 `uni.redirectTo` 切换（不用 `reLaunch`，保留返回栈语义）。底栏规格见 [`../docs/dock-spec.md`](../docs/dock-spec.md)。
+
+## 状态与数据
+
+```
+页面 .uvue → stores/*.uts → services/api.uts → 后端 /api/*
+```
+
+- `services/api.uts`：`uni.request` 封装；自动带 `Authorization`；模块级 `currentLedgerId` 注入 `X-Ledger-Id`；401 时先尝试 `/api/auth/refresh`，**只对 `GET` 或带 `client_request_id` 的写请求重放**，避免重复记账。
+- `stores/auth.uts`：登录态、用户信息、token 生命周期。
+- `stores/books.uts`：账本列表、当前账本、切换/新建/改名/删除、成员与邀请。
+- `stores/ledger.uts` / `stores/stats.uts` / `stores/budget.uts`：账户与分类字典、统计缓存、预算。
+- 首屏并发：首页 5 个请求、账单 4 个、报表 4 个、日历 2 个、编辑页 4 个，统一用 `settleAll()`（`utils/async.uts`）而不是 `Promise.all`。
+- 账单页下拉刷新 + 触底自动续页（`onReachBottom`），底部「加载更多」按钮保留作兜底。
+- 字典缓存：账户 30s、分类 120s 内复用，写操作后主动失效。
+
+## 国际化
+
+- 入口在「我的」页语言行，选项由 `i18n/index.ts` 的 `SUPPORTED_LOCALES` 生成；选择写入 `app.locale` 并即时生效。
+- 5 份语言包各 **880 key**、31 个顶层段；源语言 `zh-Hans`，兜底 `en`；检查脚本同时做反向检查（未被引用的 key 报警）。
+- H5 端 `zh-Hant` / `ja` / `ko` 用动态 `import()` 按需加载；小程序与 App 端静态导入（包体已计入预算）。
+- 模板里不写中文字面量；`computed` 内调 `t()` 才能随语言变化；复数用 `tn(key, n)`；月份/星期/今天昨天走 `utils/date.uts` + `date.*`，不依赖 `Intl`。
+- 通知文案不在服务端翻译：后端只发 `kind` + `payload`，前端按 `notify.kinds.<kind>.title/body` 本地化。
+- 流水行统一用 `components/TransactionRow.uvue`（`tx` / `showAccount` / `showMore`，事件 `select|hold|more`），三处列表不再各抄一份。
+- 系统分类渲染 `t('category.' + i18n_key)`，自定义分类显示用户名字。
+- 后端错误 `describeError` 走 `t('error.' + code, params)`，取不到才回落 `detail`。
+
+规划与分档见 [`../docs/i18n-plan.md`](../docs/i18n-plan.md)。
+
+## 设计系统
+
+- 颜色、圆角、阴影、渐变全部走 `App.uvue` 的 CSS 变量（`--brand`、`--ink`、`--surface`、`--expense`、`--hairline`、`--shadow-*` …），页面里不写死色值。
+- 字号只有 13 档：20 / 22 / 24 / 26 / 28 / 30 / 32 / 36 / 40 / 44 / 56 / 60 / 76rpx，检查脚本白名单锁死。
+- 触控热区 ≥88rpx；空态统一 `<empty-state>`；页面根节点挂 `:class="themeClass"`；导航标题走 `useChrome()`。
+- 样式只用简单 class（BEM 命名），禁止后代/子选择器（蒸汽模式限制）。
+- 小程序端 `#ifdef MP-WEIXIN` 关掉底栏 `backdrop-filter`，换实色背景。
+
+细节见 [`../docs/ui/design-tokens.md`](../docs/ui/design-tokens.md)。
+
+## 开发与检查
+
+1. 用 **HBuilderX** 打开本目录（`dango-frontend/`），运行到 H5 / 微信小程序 / Android。
+2. 后端地址在 `config.uts` 的 `API_BASE`；真机预览改 `LAN_HOST` 为电脑局域网 IP。
+3. 静态检查与单测（不需要 HBuilderX）：
+
+```powershell
+node scripts\check-frontend.mjs     # 22 页注册、880 key × 5 对齐、字号/热区契约、包体预算
+node scripts\test-frontend.mjs      # 71 项单测：算式、周起始日、日历空位、复数…
+```
+
+4. 发行产物：`scripts\publish.cmd`（需登录 DCloud），发行后 `node scripts\patch-dist.mjs --stamp` 建基线并还原被改写的 `mp-weixin.appid`。
+
+当前包体：微信小程序 **929.6KB** / 2048KB，H5 **642.4KB**，Android www **369.8KB** / 6144KB；5 语言包共 188.1KB（单语言 ≤48KB）。
+
+为什么小程序 / App 不拆语言包：这两端没有可靠的运行时 chunk 机制，动态 `import()` 拿不到 JSON，拆分包还要处理主包引用，收益（约 140KB）不抵风险；预算内先静态打包。
 
 ## 约定
 
-- 所有数据来自接口；Pinia 只存当前会话内存，刷新/重启重新拉取。
-- token 只放内存，重启需重新登录（按「不用本地储存」约束）。
-- 金额展示用「分」整数格式化；余额和统计以服务端返回为准。
-- 样式只用简单 class（蒸汽模式 CSS 子集），不要写复杂后代选择器。
-
-完整规范见 [CONTRIBUTING.md](../CONTRIBUTING.md)；后端提交前运行 `..\scripts\check.ps1`，前端在 HBuilderX 中运行 H5 确认无编译错误。
+- 更新用 PUT，不用 PATCH（微信 `wx.request` 不支持）。
+- 记账写请求带 `client_request_id`（8–64 位），保证重试幂等。
+- 新增文案 5 份语言包同时补齐，否则检查失败。
+- 页面不直接 `uni.request`，不缓存账本数据到 Storage。
+- 开发规范详见 [`../CONTRIBUTING.md`](../CONTRIBUTING.md)。

@@ -44,6 +44,34 @@
 
 取证方法（可复现）：只在同一状态切 `backdrop-filter: none ↔ blur(18px)` 做像素差，底栏区域平均差 2.206、单点最大 114 → 证明 blur 真生效。
 
+### 小程序降级
+
+微信小程序对 `backdrop-filter` 支持不稳定（部分基础库版本直接忽略，磨砂底板会退化成半透明色块，透出下面的流水列表）。`DangoTabBar.uvue` 用条件编译兜底：
+
+```css
+/* #ifdef MP-WEIXIN */
+.tabbar-wrap {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background-color: var(--canvas);
+}
+.tabbar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background-color: var(--surface);
+}
+.tab-plus {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background-color: var(--surface);
+}
+/* #endif */
+```
+
+- 小程序端放弃磨砂，换**实色**：底板 `--canvas`、胶囊与「＋」`--surface`，优先保证文字可读；
+- H5 / App 仍走玻璃态，观感不受影响；
+- 「＋」保留 `1rpx` 的 `--glass-edge` 描边与 `--shadow-5/7` 投影，实色下才不与胶囊粘成一块。
+
 ## 4. 适配
 
 - **安全区**：四边都吃 `max(24rpx, env(safe-area-inset-*))`（左右横屏刘海机型才不压 tab）。
@@ -51,6 +79,9 @@
 - **RTL**：`isRtl(locale)` 为真时给 `tabbar-inner` 打 `flex-direction: row-reverse`，标签基线不动。
 - **横竖屏切换**：`refreshLayout()` 用 `uni.getSystemInfoSync().windowWidth > windowHeight` 判定，`uni.onWindowResize` 兜底重算。
 - **按压反馈**：每个 tab 都有 `hover-class="tab-item-hover"`，`hover-stay-time 70`。
+- **小程序降级**：`#ifdef MP-WEIXIN` 关掉 `backdrop-filter`，底板与胶囊换实色（见 §3「小程序降级」）。
+- **页面切换**：tab 用 `uni.redirectTo`（保留返回栈语义），不用 `reLaunch`（会销毁全部页面栈）。
+- **底部占位**：`.tabbar-host` 的 `padding-top: 40rpx` 是给「＋」让位的，页面容器必须留 `padding-bottom`（`.page` 为 260rpx），否则最后一条流水会被底栏压住。
 
 ## 5. 可达性
 
@@ -67,5 +98,6 @@ uni-app x 蒸汽模式下通用 `view` 没有 `aria-label` / `ariaRole`（证据
 - [ ] 底部 padding 用 `max(env(safe-area-inset-bottom) - 11px, 10px)`
 - [ ] 胶囊 `background-color: var(--surface-glass)`，底板 `--canvas-glass` ≤ 0.35 不透明度
 - [ ] 四个 tab 都有 `hover-class`
-- [ ] `node scripts/check-frontend.mjs` 全绿（含 4 条底栏契约）
+- [ ] 小程序 `#ifdef MP-WEIXIN` 段存在且把 `backdrop-filter` 置为 `none`
+- [ ] `node scripts/check-frontend.mjs` 全绿（含 **9 条底栏契约**：底部安全区 / 左右安全区 / 左侧 24rpx 兜底 / 胶囊 min-height / tab min-height / 横屏收窄 / RTL 镜像 / 玻璃态 / 加号不裁剪）
 - [ ] `node _tools/dock-verify.mjs` 四场景（竖屏 / 横屏 / 字体放大 / RTL）全过，`labelClipped=false`

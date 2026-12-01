@@ -24,6 +24,8 @@ docker compose up -d --build
 - `api` 只绑 `127.0.0.1:8000`，对外统一由 `web`（nginx）反代 `/api`。
 - `web` 监听 8080，把 `../dango-frontend/unpackage/dist/build/web` 挂成静态根。
 - 数据落在命名卷 `dango-data`：`/data/dango.db`、`/data/receipts/`、`/data/backups/`。
+- 容器以非 root 用户 `dango`（uid/gid 10001）运行，`/data` 与 `/app` 已 chown 给该用户；
+  用宿主机目录 bind mount 时记得 `chown -R 10001:10001 <目录>`，否则写库会 permission denied。
 - 升级：`docker compose build && docker compose up -d`，卷不动，数据不丢。
 - `DANGO_JWT_SECRET` 没设置时 compose 会直接报错退出（`${VAR:?}` 语法），这是有意为之。
 
@@ -98,6 +100,11 @@ H5 的规则是自动的：页面跑在 80/443（nginx / Caddy 反代）时直�
 | `DANGO_TRUST_PROXY` | `0` | 前面确有 nginx / Caddy 时设 `1`，否则限速按反代 IP 计 |
 | `DANGO_DOCS` | 跟随 `DANGO_ENV` | `0` 关掉 `/docs`、`/openapi.json` |
 | `DANGO_AUTH_RATE_LIMIT` | `20` | 登录/注册每 IP 每分钟上限 |
+| `DANGO_HOST` / `DANGO_PORT` | `127.0.0.1` / `8000` | 反代部署保持 `127.0.0.1`；局域网调试改 `0.0.0.0` |
+| `DANGO_TOKEN_EXPIRE_MINUTES` | `10080`（7 天） | 访问令牌有效期；旧变量 `DANGO_JWT_HOURS` 仍兼容 |
+| `DANGO_REFRESH_GRACE_MINUTES` | `1440`（24 小时） | 令牌过期后的续期宽限期，设 `0` 表示过期必须重登 |
+| `DANGO_LOG_LEVEL` | `info` | `debug` 会打出 SQL 级细节，仅排障时开 |
+| `DANGO_REQUEST_LOG` | `1` | 访问日志一行一条（含 `X-Request-Id`），量大可关 |
 | `DANGO_RECURRING_SCHEDULER` | `1` | 后台按小时补齐周期账单，关掉设 `0` |
 | `DANGO_RECURRING_INTERVAL` | `21600` | 补齐间隔（秒），最小 60 |
 
@@ -114,6 +121,9 @@ python scripts/purge_deleted.py --keep-days 30 --apply --include-users   # 连�
 ```
 
 - 小票在 `data/receipts/<user_id>/`，与 `dango.db` 一起备份/迁移。
+- **反向代理必须透传三个头**：`Authorization`（Bearer）、`X-Ledger-Id`（多账本，缺省用默认账本）、`X-Request-Id`（客户端没带就由后端生成）。nginx 默认会丢带下划线的自定义头，本项目用的都是短横线命名，无需 `underscores_in_headers`。
+- 多账本上线后，同一账号的数据分属不同 `ledger_id`；备份/恢复是整个 `dango.db`，不要按表拆。
+- 升级到多账本版本无需迁移数据：默认账本 id 复用 `user_id`，老数据的 `ledger_id` 在启动时由幂等迁移补齐。
 - 迁移库结构由 `app/db.py` 的 `MIGRATIONS` + 幂等探测负责，启动自动执行；
   版本记在 `schema_migrations` 表，查当前版本：`SELECT MAX(version) FROM schema_migrations;`。
 - 周期账单除了用户点「补齐」，后端还会按 `DANGO_RECURRING_INTERVAL` 自动补，

@@ -1,0 +1,176 @@
+<template>
+	<view class="tx-row" @click="onSelect()" @longpress="onHold()">
+		<view class="icon-circle" :class="tone">
+			<text class="icon-emoji">{{ icon }}</text>
+		</view>
+		<view class="tx-main">
+			<text class="tx-name">{{ title }}</text>
+			<text v-if="subtitle !== ''" class="tiny">{{ subtitle }}</text>
+		</view>
+		<view class="tx-right">
+			<text class="amount" :class="amountTone">{{ amountText }}</text>
+			<text v-if="showAccount" class="tiny">{{ accountText }}</text>
+		</view>
+		<view v-if="showMore" class="tx-more" @click.stop="onMore()">
+			<text class="tx-more-dot">⋯</text>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { computed } from 'vue'
+	import { formatCents } from '@/utils/money.uts'
+	import { t } from '@/i18n/index'
+
+	/**
+	 * 流水行：首页 / 账单 / 日历三处原本各抄一份 iconOf/nameOf/noteOf/amountText/toneClass，
+	 * 连同 .tx-row 模板与样式共 300 余行重复。收敛在这里，三处只传数据。
+	 */
+	const props = defineProps({
+		tx: {
+			type: Object,
+			default: () => ({})
+		},
+		// 账单页右侧要显示账户名，此时副标题不再回落到账户名，避免同一行写两遍
+		showAccount: {
+			type: Boolean,
+			default: false
+		},
+		// 账单页有「⋯」显式菜单（长按在桌面 H5 不触发）
+		showMore: {
+			type: Boolean,
+			default: false
+		}
+	})
+
+	// 事件名不能叫 tap / longpress：那是 view 的原生事件，同名会与组件内原生监听互相触发
+	const emit = defineEmits(['select', 'hold', 'more'])
+
+	const type = computed((): string => {
+		const value = props.tx.type
+		return value != null ? value.toString() : ''
+	})
+
+	const icon = computed((): string => {
+		const icon = props.tx.category_icon
+		if (icon != null && icon.toString() !== '') return icon.toString()
+		return type.value == 'transfer' ? '🔁' : '🍡'
+	})
+
+	const title = computed((): string => {
+		if (type.value == 'transfer') return t('index.transfer')
+		const i18nKey = props.tx.category_i18n_key
+		if (i18nKey != null && i18nKey.toString() !== '') {
+			return t('category.' + i18nKey.toString())
+		}
+		const name = props.tx.category_name
+		return name != null && name.toString() !== '' ? name.toString() : t('index.uncategorized')
+	})
+
+	const accountText = computed((): string => {
+		if (type.value == 'transfer') {
+			const from = props.tx.account_name != null ? props.tx.account_name.toString() : ''
+			return from + ' → ' + (props.tx.to_account_name != null ? props.tx.to_account_name.toString() : '')
+		}
+		const name = props.tx.account_name
+		return name != null && name.toString() !== '' ? name.toString() : t('list.unboundAccount')
+	})
+
+	const subtitle = computed((): string => {
+		const note = props.tx.note
+		if (note != null && note.toString() !== '') return note.toString()
+		if (type.value == 'transfer') return accountText.value
+		if (props.showAccount) return ''
+		const name = props.tx.account_name
+		return name != null && name.toString() !== '' ? name.toString() : t('list.unboundAccount')
+	})
+
+	const amountText = computed((): string => {
+		const cents = props.tx.amount != null ? (props.tx.amount as number) : 0
+		if (type.value == 'income') return '+' + formatCents(cents)
+		if (type.value == 'expense') return '-' + formatCents(cents)
+		return formatCents(cents)
+	})
+
+	const amountTone = computed((): string => {
+		if (type.value == 'income') return 'income'
+		if (type.value == 'expense') return 'expense'
+		return 'muted'
+	})
+
+	const tone = computed((): string => {
+		if (type.value == 'income') return 'tone-income'
+		if (type.value == 'transfer') return 'tone-transfer'
+		return 'tone-expense'
+	})
+
+	function onSelect(): void {
+		emit('select', props.tx)
+	}
+
+	function onHold(): void {
+		emit('hold', props.tx)
+	}
+
+	function onMore(): void {
+		emit('more', props.tx)
+	}
+</script>
+
+<style>
+	.tx-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding: 18rpx 0;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline);
+	}
+
+	.tx-main {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		margin-left: 20rpx;
+	}
+
+	.tx-name {
+		font-size: 28rpx;
+		font-weight: 500;
+		color: var(--ink);
+	}
+
+	.tx-right {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+	}
+
+	.tx-more {
+		width: 72rpx;
+		height: 88rpx;
+		margin-left: 4rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.tx-more-dot {
+		font-size: 36rpx;
+		color: var(--ink-3);
+		line-height: 1;
+	}
+
+	.tone-expense {
+		background-color: var(--tone-red);
+	}
+
+	.tone-income {
+		background-color: var(--brand-tint);
+	}
+
+	.tone-transfer {
+		background-color: var(--tone-blue);
+	}
+</style>

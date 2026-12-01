@@ -20,8 +20,13 @@ COPY dango-backend/run.py ./run.py
 COPY dango-backend/scripts ./scripts
 
 # 数据库、小票、备份都落在 /data 卷里，容器重建不丢数据
-RUN mkdir -p /data
+# 以非 root 运行：容器里被拿到的进程不该有 root 权限写宿主机挂载目录
+RUN mkdir -p /data \
+    && groupadd --system --gid 10001 dango \
+    && useradd --system --uid 10001 --gid dango --home-dir /app --shell /usr/sbin/nologin dango \
+    && chown -R dango:dango /data /app
 VOLUME ["/data"]
+USER dango
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

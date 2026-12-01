@@ -1,0 +1,25 @@
+# 构建上下文只需要 dango-backend 的 app / run.py / scripts / requirements.txt
+.git
+.github
+.github/**
+docs
+design
+deploy/README.md
+dango-frontend
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/*.py[cod]
+**/.coverage
+**/htmlcov
+**/unpackage
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/data
+**/*.log
+_tools
+*.zip
+*.apk
+*.ipa

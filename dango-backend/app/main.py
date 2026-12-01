@@ -32,6 +32,7 @@ from .routers import (
     goals,
     imports,
     ledgers,
+    notifications,
     privacy,
     quick_notes,
     receipts,
@@ -235,6 +236,7 @@ def create_app(
     application.include_router(debts.router, prefix="/api")
     application.include_router(goals.router, prefix="/api")
     application.include_router(fx.router, prefix="/api")
+    application.include_router(notifications.router, prefix="/api")
 
     return application
 

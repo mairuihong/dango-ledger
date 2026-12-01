@@ -1,4 +1,4 @@
-// H5 布局体检：多视口 × 全部页面，采集横向溢出、文字裁剪、坏图、console 错误、
+// H5 布局体检：多视口 × 全部 21 个页面，采集横向溢出、文字裁剪、坏图、console 错误、
 // 底栏几何与页面 padding-bottom，可选拍浅/深色对照图。
 //
 // 用法：node tests/e2e/h5-layout.mjs [--base=...] [--port=9401] [--user=...] [--pass=...]
@@ -19,7 +19,11 @@ const SIZES = argValue(process.argv, 'sizes', '390x844,360x740,820x1180')
   .split(',')
   .map((s) => s.split('x').map(Number))
 
-const PAGES = ['index', 'list', 'stats', 'edit', 'accounts', 'categories', 'calendar', 'budget', 'import', 'recurring', 'annual', 'trash', 'security', 'mine']
+const PAGES = [
+  'index', 'list', 'stats', 'edit', 'accounts', 'categories', 'calendar', 'budget',
+  'import', 'recurring', 'annual', 'trash', 'security', 'mine',
+  'ledgers', 'splits', 'tags', 'notifications', 'templates', 'debts', 'goals', 'fx',
+]
 
 const DIAG = String.raw`(() => {
   const vw = innerWidth, vh = innerHeight;

@@ -4,6 +4,7 @@
     "slogan": "ひとつぶの団子、ひとつぶの暮らし"
   },
   "nav": {
+    "notifications": "お知らせ",
     "accounts": "口座",
     "annual": "年間レポート",
     "app": "Dango Ledger",
@@ -41,9 +42,7 @@
     "confirm": "OK",
     "save": "保存",
     "delete": "削除",
-    "loading": "読み込み中…",
-    "empty": "データなし",
-    "retry": "再試行", "edit": "編集"
+    "edit": "編集"
   },
   "theme": {
     "auto": "システムに従う",
@@ -51,6 +50,8 @@
     "dark": "ダーク"
   },
   "mine": {
+    "notifications": "お知らせ",
+    "notificationsTip": "割り勘の精算・予算オーバー・貸し借り・目標・メンバー参加の通知がここに届きます",
     "loginTitle": "ログイン / 新規登録",
     "loginTip": "データはサーバーに保存されるため、別の端末でも同じ帳簿が見えます。",
     "username": "ユーザー名",
@@ -129,7 +130,6 @@
   },
   "index": {
     "monthExpense": "今月の支出",
-    "heroEyebrow": "{greeting} · {month} の支出",
     "details": "明細 ›",
     "income": "収入",
     "balance": "残高",
@@ -237,14 +237,12 @@
     "collapseCategories": "折りたたむ",
     "moreCategories": "その他のカテゴリ（{n}）",
     "notePlaceholder": "メモを入力（例：「ランチ」）",
-    "recentNotes": "最近のメモ",
     "clear": "クリア",
     "again": "続けて記録",
     "saving": "保存中…",
     "selectAccount": "口座を選択",
     "toAccount": "振替先口座",
     "notFound": "明細が見つかりません",
-    "needAccount": "先に口座を追加してください",
     "needAmount": "金額を入力してください",
     "needCategory": "カテゴリを選択してください",
     "needDifferentTo": "別の振替先口座を選択してください",
@@ -254,17 +252,12 @@
     "needTwoAccounts": "振替には2つの口座が必要です",
     "needTwoAccountsTip": "振替は2つの口座間の移動です。先にもう1つ口座を追加してください。",
     "divideByZero": "0 では割れません",
-    "percent": "パーセント",
-    "expression": "計算式",
     "tags": "タグ",
     "tagPlaceholder": "タグを追加（例：外食）",
     "addTag": "追加",
     "tagTooLong": "タグは 16 文字まで",
     "tooManyTags": "1 件につき最大 8 個のタグ",
-    "receipt": "レシート",
     "addReceipt": "レシートを追加",
-    "changeReceipt": "レシートを変更",
-    "removeReceipt": "レシートを削除",
     "receiptTip": "保存時にアップロード（自分のみ閲覧可）",
     "receiptFailed": "記録は保存しましたが、レシートの送信に失敗しました",
     "today": "今日",
@@ -293,11 +286,11 @@
     "fxRate": "レート（外貨 1 = ? 人民元）",
     "currencyTip": "外貨記帳：入力したレートで人民元に換算して記帳します。",
     "receipts": "レシート",
-    "deleteReceipt": "このレシートを削除",
     "needFx": "外貨記帳には外貨金額とレートが必要です",
     "leaveTitle": "この記録を破棄しますか？",
     "leaveTip": "保存されていない変更があります。戻ると失われます。",
-    "leaveConfirm": "破棄", "lockedTip": "既存の記録を編集中：種別と口座は変更できません。金額・日付・カテゴリ・メモは変更できます。"
+    "leaveConfirm": "破棄",
+    "lockedTip": "既存の記録を編集中：種別と口座は変更できません。金額・日付・カテゴリ・メモは変更できます。"
   },
   "accounts": {
     "netAssets": "純資産",
@@ -337,7 +330,6 @@
     "creditUsed": "利用済み",
     "creditAvailable": "利用可能額",
     "dueInDays": "支払日まで {n} 日",
-    "currency": "記帳通貨",
     "overdueDays": "支払日を {n} 日超過"
   },
   "categories": {
@@ -489,7 +481,46 @@
     "m11": "11月",
     "m12": "12月"
   },
+  "notify": {
+    "title": "お知らせ",
+    "tip": "割り勘の精算、予算オーバー、貸し借りの期限切れ、目標達成、メンバー参加がここに届きます。",
+    "unread": "{n} 件の未読",
+    "allRead": "すべて既読",
+    "filterUnread": "未読のみ",
+    "deleteTitle": "通知を削除",
+    "deleteContent": "削除するとこの通知は表示されません。",
+    "deleted": "削除しました",
+    "allReadDone": "すべて既読にしました",
+    "empty": "通知はまだありません",
+    "emptyUnread": "未読の通知はありません",
+    "loadMore": "さらに読み込む",
+    "kinds": {
+      "goalAchieved": {
+        "title": "貯蓄目標を達成",
+        "body": "「{name}」が {amount} に到達しました"
+      },
+      "budgetOver": {
+        "title": "今月の予算を超過",
+        "body": "{month} の予算 {limit}、支出 {spent}"
+      },
+      "debtOverdue": {
+        "title": "貸し借りが期限切れ",
+        "body": "{counterparty} の {amount} が期限切れです"
+      },
+      "memberJoined": {
+        "title": "メンバーが参加しました",
+        "body": "{name} が「{ledger}」に参加しました"
+      },
+      "splitSettled": {
+        "title": "割り勘を精算済み",
+        "body": "{participant} の {amount} を精算しました"
+      }
+    }
+  },
   "error": {
+    "notification": {
+      "not_found": "通知が見つかりません"
+    },
     "auth": {
       "required": "ログインしていないか、セッションが切れています",
       "token_expired": "セッションが切れました。ログインし直してください",
@@ -789,9 +820,7 @@
     "busy": "処理中…"
   },
   "net": {
-    "offline": "ネットワークに接続されていません",
-    "online": "ネットワークが復帰しました",
-    "retry": "再試行"
+    "offline": "ネットワークに接続されていません"
   },
   "tags": {
     "title": "タグライブラリ",

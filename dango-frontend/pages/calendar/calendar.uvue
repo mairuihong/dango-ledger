@@ -1,6 +1,7 @@
 <template>
 	<view class="page" :class="themeClass">
 		<view class="page-fill"></view>
+		<net-banner></net-banner>
 		<view class="card calendar-card">
 			<view class="row-between calendar-head">
 				<view class="hit-area" @click="prevMonth"><view class="month-arrow">‹</view></view>
@@ -28,18 +29,7 @@
 			</view>
 			<empty-state v-if="dayItems.length === 0" :title="t('calendar.emptyDay')"></empty-state>
 			<login-hint></login-hint>
-			<view v-for="tx in dayItems" :key="tx.id" class="tx-row" @click="goEdit(tx.id)">
-				<view class="icon-circle" :class="toneClass(tx)">
-					<text class="icon-emoji">{{ iconOf(tx) }}</text>
-				</view>
-				<view class="tx-main">
-					<text class="tx-name">{{ nameOf(tx) }}</text>
-					<text class="tiny">{{ noteOf(tx) }}</text>
-				</view>
-				<text class="amount" :class="tx.type === 'income' ? 'income' : (tx.type === 'expense' ? 'expense' : 'muted')">
-					{{ amountText(tx) }}
-				</text>
-			</view>
+			<transaction-row v-for="tx in dayItems" :key="tx.id" :tx="tx" @select="goEdit(tx.id)"></transaction-row>
 		</view>
 
 		<view class="fab" @click="goEdit('')">＋</view>
@@ -47,9 +37,11 @@
 </template>
 
 <script setup lang="uts">
+	import NetBanner from '@/components/NetBanner.uvue'
 	import { computed, ref } from 'vue'
 	import EmptyState from '@/components/EmptyState.uvue'
 	import LoginHint from '@/components/LoginHint.uvue'
+	import TransactionRow from '@/components/TransactionRow.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useStatsStore } from '@/stores/stats.uts'
 	import { api } from '@/services/api.uts'
@@ -224,40 +216,6 @@
 		return yuan.toString()
 	}
 
-	function iconOf(tx: any): string {
-		if (tx.category_icon != null) return tx.category_icon
-		return tx.type == 'transfer' ? '🔁' : '🍡'
-	}
-
-	function nameOf(tx: any): string {
-		if (tx.type == 'transfer') return t('index.transfer')
-		const i18nKey = tx.category_i18n_key
-		if (i18nKey != null && i18nKey.toString() != '') {
-			return t('category.' + i18nKey.toString())
-		}
-		return tx.category_name != null ? tx.category_name : t('index.uncategorized')
-	}
-
-	function noteOf(tx: any): string {
-		if (tx.type == 'transfer') {
-			if (tx.note != null && tx.note !== '') return tx.note
-			const from = tx.account_name != null ? tx.account_name : ''
-			return from + ' → ' + (tx.to_account_name != null ? tx.to_account_name : '')
-		}
-		if (tx.note != null && tx.note !== '') return tx.note
-		return tx.account_name != null ? tx.account_name : t('list.unboundAccount')
-	}
-
-	function amountText(tx: any): string {
-		if (tx.type == 'income') return '+' + formatCents(tx.amount)
-		if (tx.type == 'expense') return '-' + formatCents(tx.amount)
-		return formatCents(tx.amount)
-	}
-
-	function toneClass(tx: any): string {
-		return tx.type == 'income' ? 'tone-income' : (tx.type == 'transfer' ? 'tone-transfer' : 'tone-expense')
-	}
-
 	function goEdit(id: string = ''): void {
 		uni.navigateTo({ url: id === '' ? '/pages/edit/edit' : '/pages/edit/edit?id=' + id })
 	}
@@ -372,29 +330,6 @@
 		margin-top: 2rpx;
 	}
 
-	.tx-row {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		padding: 18rpx 0;
-		border-bottom-width: 1rpx;
-		border-bottom-style: solid;
-		border-bottom-color: var(--hairline);
-	}
-
-	.tx-main {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-		margin-left: 20rpx;
-	}
-
-	.tx-name {
-		font-size: 28rpx;
-		font-weight: 500;
-		color: var(--ink);
-	}
-
 	.fab {
 		position: fixed;
 		right: 28rpx;
@@ -411,15 +346,4 @@
 		box-shadow: 0 10rpx 24rpx var(--glow-1), 0 20rpx 48rpx var(--shadow-8);
 	}
 
-	.tone-expense {
-		background-color: var(--tone-red);
-	}
-
-	.tone-income {
-		background-color: var(--brand-tint);
-	}
-
-	.tone-transfer {
-		background-color: var(--tone-blue);
-	}
 </style>
