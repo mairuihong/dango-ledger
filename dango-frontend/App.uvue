@@ -263,7 +263,7 @@
 
 	/* ---------- 排版 ---------- */
 	.page-title {
-		font-size: 42rpx;
+		font-size: 44rpx;
 		font-weight: 700;
 		color: var(--ink);
 		letter-spacing: 0.5rpx;
@@ -286,7 +286,7 @@
 	}
 
 	.hero-unit {
-		font-size: 34rpx;
+		font-size: 36rpx;
 		font-weight: 600;
 		color: var(--ink);
 		margin-right: 6rpx;
@@ -311,7 +311,7 @@
 
 	.tiny {
 		color: var(--ink-3);
-		font-size: 21rpx;
+		font-size: 22rpx;
 	}
 
 	.micro {
@@ -368,7 +368,7 @@
 	}
 
 	.icon-emoji {
-		font-size: 38rpx;
+		font-size: 40rpx;
 	}
 
 	/* ---------- 按钮 ---------- */
@@ -433,7 +433,7 @@
 		justify-content: center;
 		padding: 14rpx 0;
 		border-radius: 999rpx;
-		font-size: 25rpx;
+		font-size: 26rpx;
 		color: var(--ink-2);
 		transition-property: background-color, color;
 		transition-duration: 0.22s;

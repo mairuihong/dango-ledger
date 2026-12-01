@@ -81,7 +81,8 @@
 	import { api } from '@/services/api.uts'
 	import { formatCents } from '@/utils/money.uts'
 	import { t } from '@/i18n/index'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
@@ -114,8 +115,7 @@
 	})
 
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.import') })
+		useChrome('nav.import')
 		loadAccounts()
 	})
 
@@ -331,7 +331,7 @@
 	.form-btn {
 		flex: 1;
 		height: 84rpx;
-		font-size: 27rpx;
+		font-size: 28rpx;
 		margin-left: 12rpx;
 	}
 
@@ -348,7 +348,7 @@
 	}
 
 	.stats-value {
-		font-size: 34rpx;
+		font-size: 36rpx;
 		font-weight: 700;
 		color: var(--ink);
 		font-variant-numeric: tabular-nums;

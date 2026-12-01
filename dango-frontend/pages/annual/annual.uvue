@@ -46,7 +46,7 @@
 
 		<view class="card">
 			<text class="section-title">{{ t('annual.topCategories') }}</text>
-			<view v-if="data.expense_categories.length === 0" class="empty">{{ t('annual.empty') }}</view>
+			<empty-state v-if="data.expense_categories.length === 0" :title="t('annual.empty')"></empty-state>
 			<view v-for="item in data.expense_categories" :key="item.category_id" class="rank-row">
 				<view class="icon-circle">
 					<text class="icon-emoji">{{ item.icon }}</text>
@@ -84,13 +84,15 @@
 
 <script setup lang="uts">
 	import { computed, ref } from 'vue'
+	import EmptyState from '@/components/EmptyState.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { api } from '@/services/api.uts'
 	import { formatCents } from '@/utils/money.uts'
 	import { monthShort } from '@/utils/date.uts'
 	import { categoryLabel } from '@/utils/category.uts'
 	import { t, tn } from '@/i18n/index'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
@@ -126,8 +128,7 @@
 	})
 
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.annual') })
+		useChrome('nav.annual')
 		load()
 	})
 
@@ -272,7 +273,7 @@
 	}
 
 	.rank-name {
-		font-size: 27rpx;
+		font-size: 28rpx;
 		color: var(--ink);
 	}
 
@@ -301,7 +302,7 @@
 	}
 
 	.highlight-value {
-		font-size: 27rpx;
+		font-size: 28rpx;
 		font-weight: 600;
 		color: var(--ink);
 	}

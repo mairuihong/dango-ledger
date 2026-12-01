@@ -32,7 +32,8 @@
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { api } from '@/services/api.uts'
 	import { t } from '@/i18n/index'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
@@ -41,8 +42,7 @@
 	const busy = ref(false)
 
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.fx') })
+		useChrome('nav.fx')
 		load()
 	})
 
@@ -105,7 +105,7 @@
 
 	.fx-code {
 		width: 110rpx;
-		font-size: 27rpx;
+		font-size: 28rpx;
 		font-weight: 600;
 		color: var(--ink);
 	}
@@ -117,7 +117,7 @@
 		padding-right: 20rpx;
 		background-color: var(--surface-2);
 		border-radius: 16rpx;
-		font-size: 25rpx;
+		font-size: 26rpx;
 		color: var(--ink);
 	}
 

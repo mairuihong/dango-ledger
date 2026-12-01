@@ -17,15 +17,35 @@ export const useLedgerStore = defineStore('ledger', () => {
 	const pageSize = ref(20)
 	const loading = ref(false)
 
-	async function loadAccounts(): Promise<void> {
+	/**
+	 * 字典缓存：账户与分类是「每个页面 onPageShow 都要摸一遍」的静态数据，
+	 * 首页/列表/统计页来回切 tab 时会重复拉。30s 内复用内存里的结果，
+	 * 写操作（记账、改账户…）之后一律 force=true 立即刷新，避免余额显示陈旧。
+	 */
+	const ACCOUNTS_TTL = 30 * 1000
+	const CATEGORIES_TTL = 120 * 1000
+	let accountsFetchedAt = 0
+	let categoriesFetchedAt = 0
+
+	async function loadAccounts(force: boolean = false): Promise<void> {
+		const now = Date.now()
+		if (!force && accountsFetchedAt > 0 && now - accountsFetchedAt < ACCOUNTS_TTL) {
+			return
+		}
 		const data = await api.accounts.list()
 		accounts.value = data.items
 		totalBalance.value = data.total_balance
+		accountsFetchedAt = now
 	}
 
-	async function loadCategories(): Promise<void> {
+	async function loadCategories(force: boolean = false): Promise<void> {
+		const now = Date.now()
+		if (!force && categoriesFetchedAt > 0 && now - categoriesFetchedAt < CATEGORIES_TTL) {
+			return
+		}
 		const data = await api.categories.list()
 		categories.value = data as any[]
+		categoriesFetchedAt = now
 	}
 
 	/**
@@ -100,49 +120,83 @@ export const useLedgerStore = defineStore('ledger', () => {
 		return result
 	}
 
+	/** 就地替换当前列表里的这一笔：保存后返回列表页立刻是新值，不用整页重拉 */
+	function patchTransaction(tx: any): void {
+		if (tx == null || tx.id == null) return
+		let hit = false
+		const next: any[] = []
+		for (let index = 0; index < transactions.value.length; index++) {
+			const item = transactions.value[index]
+			if (item.id == tx.id) {
+				next.push(tx)
+				hit = true
+			} else {
+				next.push(item)
+			}
+		}
+		if (hit) transactions.value = next
+	}
+
+	function dropTransaction(id: string): void {
+		let hit = false
+		const next: any[] = []
+		for (let index = 0; index < transactions.value.length; index++) {
+			const item = transactions.value[index]
+			if (item.id == id) hit = true
+			else next.push(item)
+		}
+		if (hit) {
+			transactions.value = next
+			if (total.value > 0) total.value = total.value - 1
+		}
+	}
+
 	async function createTransaction(payload: any): Promise<void> {
+		// 新增不做本地插入：新流水可能落在别的月份/筛选条件下，插错位置比多一次重拉更糟
 		await api.transactions.create(payload)
-		await loadAccounts()
+		await loadAccounts(true)
 	}
 
 	async function updateTransaction(id: string, payload: any): Promise<void> {
-		await api.transactions.update(id, payload)
-		await loadAccounts()
+		const updated = await api.transactions.update(id, payload)
+		patchTransaction(updated)
+		await loadAccounts(true)
 	}
 
 	async function removeTransaction(id: string): Promise<void> {
 		await api.transactions.remove(id)
-		await loadAccounts()
+		dropTransaction(id)
+		await loadAccounts(true)
 	}
 
 	async function createAccount(name: string, type: string, initialBalance: number, extra: any = null): Promise<void> {
 		await api.accounts.create(name, type, initialBalance, extra)
-		await loadAccounts()
+		await loadAccounts(true)
 	}
 
 	async function updateAccount(id: string, payload: any): Promise<void> {
 		await api.accounts.update(id, payload)
-		await loadAccounts()
+		await loadAccounts(true)
 	}
 
 	async function removeAccount(id: string): Promise<void> {
 		await api.accounts.remove(id)
-		await loadAccounts()
+		await loadAccounts(true)
 	}
 
 	async function recalcAccounts(): Promise<void> {
 		await api.accounts.recalc()
-		await loadAccounts()
+		await loadAccounts(true)
 	}
 
 	async function createCategory(name: string, kind: string, icon: string, color: string = '#FF8A65', parentId: string = ''): Promise<void> {
 		await api.categories.create(name, kind, icon, color, parentId)
-		await loadCategories()
+		await loadCategories(true)
 	}
 
 	async function removeCategory(id: string): Promise<void> {
 		await api.categories.remove(id)
-		await loadCategories()
+		await loadCategories(true)
 	}
 
 	function categoryName(id: string | null): string {

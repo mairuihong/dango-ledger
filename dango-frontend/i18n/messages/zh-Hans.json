@@ -43,7 +43,7 @@
     "delete": "删除",
     "loading": "加载中…",
     "empty": "暂无数据",
-    "retry": "重试"
+    "retry": "重试", "edit": "编辑"
   },
   "theme": {
     "auto": "跟随系统",
@@ -294,7 +294,10 @@
     "currencyTip": "外币记账：按填写的汇率折算成人民币入账。",
     "receipts": "小票",
     "deleteReceipt": "删除这张小票",
-    "needFx": "外币记账要填原币金额和汇率"
+    "needFx": "外币记账要填原币金额和汇率",
+    "leaveTitle": "放弃这笔记录？",
+    "leaveTip": "表单里还有没保存的内容，返回后会丢失。",
+    "leaveConfirm": "放弃", "lockedTip": "编辑已有记录：流水类型和账户不可修改，金额、日期、分类、备注可以改。"
   },
   "accounts": {
     "netAssets": "净资产",

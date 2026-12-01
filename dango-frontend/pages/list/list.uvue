@@ -3,13 +3,19 @@
 		<view class="page-fill"></view>
 		<net-banner></net-banner>
 		<view class="month-bar">
-			<view class="month-arrow" @click="prevMonth">‹</view>
+			<view class="hit-area" @click="prevMonth">
+				<view class="month-arrow">‹</view>
+			</view>
 			<view class="col month-center">
 				<text class="month-title">{{ monthTitle(month) }}</text>
 				<text class="tiny">{{ t('list.monthBills') }}</text>
 			</view>
-			<view class="month-arrow" @click="nextMonth">›</view>
-			<text class="calendar-link" @click="goCalendar">{{ t('list.calendar') }}</text>
+			<view class="hit-area" @click="nextMonth">
+				<view class="month-arrow">›</view>
+			</view>
+			<view class="calendar-hit" @click="goCalendar">
+				<text class="calendar-link">{{ t('list.calendar') }}</text>
+			</view>
 		</view>
 
 		<view class="card summary-card">
@@ -116,6 +122,10 @@
 						</text>
 						<text class="tiny">{{ accountText(tx) }}</text>
 					</view>
+					<!-- 显式入口：长按在桌面 H5 不触发，删除不再是隐藏操作 -->
+					<view class="tx-more" @click.stop="openTxMenu(tx)">
+						<text class="tx-more-dot">⋯</text>
+					</view>
 				</view>
 			</view>
 		</view>
@@ -140,9 +150,11 @@
 	import { daysInMonth, localDate, localMonth, monthTitle, shiftMonth } from '@/utils/date.uts'
 	import DangoTabBar from '@/components/DangoTabBar.uvue'
 	import { t, tn } from '@/i18n/index'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { categoryLabel } from '@/utils/category.uts'
 	import { toast } from '@/utils/toast'
+	import { settleAll } from '@/utils/async.uts'
 
 	const auth = useAuthStore()
 	const ledger = useLedgerStore()
@@ -282,8 +294,11 @@
 		}
 		try {
 			const filterParams = buildFilters()
-			await ledger.loadTransactions(month.value, keyword.value, 1, filterParams)
-			await stats.loadOverview(month.value)
+			const tasks: Promise<any>[] = [
+				ledger.loadTransactions(month.value, keyword.value, 1, filterParams),
+				stats.loadOverview(month.value)
+			]
+			await settleAll(tasks)
 		} catch (error) {
 			toast((error as Error).message)
 		}
@@ -291,8 +306,8 @@
 
 	async function initPage(): Promise<void> {
 		try {
-			await ledger.loadCategories()
-			await ledger.loadAccounts()
+			const dicts: Promise<any>[] = [ledger.loadCategories(), ledger.loadAccounts()]
+			await settleAll(dicts)
 			await reload()
 		} catch (error) {
 			toast((error as Error).message)
@@ -300,11 +315,15 @@
 	}
 
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.list') })
+		useChrome('nav.list')
 		if (auth.loggedIn) {
 			initPage()
 		}
+	})
+
+	onPullDownRefresh(async () => {
+		if (auth.loggedIn) await initPage()
+		uni.stopPullDownRefresh()
 	})
 
 	function prevMonth(): void {
@@ -429,6 +448,17 @@
 		uni.navigateTo({ url: '/pages/calendar/calendar?month=' + month.value })
 	}
 
+	/** 每行的「⋯」：编辑 / 删除，替掉只能长按的隐藏交互 */
+	function openTxMenu(tx: any): void {
+		uni.showActionSheet({
+			itemList: [t('common.edit'), t('common.delete')],
+			success: (result: any) => {
+				if (result.tapIndex === 0) goEdit(tx.id)
+				if (result.tapIndex === 1) confirmDelete(tx)
+			}
+		})
+	}
+
 	function confirmDelete(tx: any): void {
 		uni.showModal({
 			title: t('list.deleteTitle'),
@@ -452,6 +482,22 @@
 </script>
 
 <style>
+	/* ---------- 行内操作入口 ---------- */
+	.tx-more {
+		width: 72rpx;
+		height: 88rpx;
+		margin-left: 4rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.tx-more-dot {
+		font-size: 36rpx;
+		color: var(--ink-3);
+		line-height: 1;
+	}
+
 	/* ---------- 月份切换 ---------- */
 	.month-bar {
 		display: flex;
@@ -463,6 +509,26 @@
 		padding: 4rpx 0 10rpx;
 	}
 
+	/* 统一触控热区：视觉元素保持原尺寸，外层容器撑到 88rpx 高 */
+	.hit-area {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 88rpx;
+		height: 88rpx;
+	}
+
+	.calendar-hit {
+		position: absolute;
+		right: -8rpx;
+		top: 50%;
+		margin-top: -44rpx;
+		height: 88rpx;
+		display: flex;
+		align-items: center;
+		padding: 0 8rpx;
+	}
+
 	.month-arrow {
 		width: 60rpx;
 		height: 60rpx;
@@ -470,7 +536,7 @@
 		background-color: var(--surface-2);
 		text-align: center;
 		line-height: 54rpx;
-		font-size: 34rpx;
+		font-size: 36rpx;
 		color: var(--ink-2);
 	}
 
@@ -489,8 +555,6 @@
 	}
 
 	.calendar-link {
-		position: absolute;
-		right: 4rpx;
 		color: var(--brand-deep);
 		background-color: var(--brand-tint);
 		font-size: 24rpx;
@@ -599,7 +663,9 @@
 	}
 
 	.filter-toggle {
-		margin-left: 16rpx;
+		/* 纯文字按钮：padding 撑热区、负 margin 抵掉占位，视觉与排版都不变 */
+		margin: -32rpx -12rpx -32rpx 16rpx;
+		padding: 32rpx 12rpx;
 		color: var(--brand-deep);
 		font-size: 24rpx;
 		font-weight: 600;

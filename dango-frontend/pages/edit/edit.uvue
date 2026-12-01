@@ -8,12 +8,17 @@
 			<view class="seg-item" :class="{ 'seg-item-active': txType === 'transfer' }" @click="switchType('transfer')">{{ t('list.typeTransfer') }}</view>
 		</view>
 
+		<!-- 编辑已有流水时流水类型锁定，给一行说明，免得用户反复点三段选择器没反应 -->
+		<view v-if="txId !== ''" class="lock-tip">
+			<text class="lock-tip-text">🔒 {{ t('edit.lockedTip') }}</text>
+		</view>
+
 		<view v-if="txType !== 'transfer'" class="card">
 			<view class="row-between">
 				<text class="section-title">{{ t('edit.selectCategory') }}</text>
 				<text class="tiny" @click="goCategories">{{ t('edit.manageCategories') }}</text>
 			</view>
-			<view v-if="parentCategories.length === 0" class="empty">{{ t('edit.noCategories') }}</view>
+			<empty-state v-if="parentCategories.length === 0" :title="t('edit.noCategories')"></empty-state>
 			<view v-else class="cat-grid">
 				<view v-for="(cat, index) in visibleParents" :key="cat.id" class="cat-item" @click="selectParent(cat)">
 					<view class="cat-icon" :class="[toneClass(index), activeParent != null && activeParent.id === cat.id ? 'cat-selected' : '']">
@@ -104,21 +109,7 @@
 					<view class="quick-chip" hover-class="quick-chip-hover" hover-stay-time="70" @click="pickDate(-1)">{{ t('edit.yesterday') }}</view>
 				</view>
 
-				<view class="receipt-block">
-					<view v-for="(pending, pendingIndex) in pendingPaths" :key="'rp-' + pendingIndex" class="receipt-thumb-wrap">
-						<image class="receipt-thumb" :src="pending" mode="aspectFill"></image>
-						<text class="receipt-x" @click="removePending(pendingIndex)">✕</text>
-					</view>
-					<view v-for="item in serverReceipts" :key="item.id" class="receipt-thumb receipt-empty">
-						<text class="receipt-emoji">🧾</text>
-						<text class="receipt-x" @click="removeServerReceipt(item)">✕</text>
-					</view>
-					<view class="receipt-main">
-						<text class="receipt-title">{{ t('edit.receipts') }}{{ receiptTotal > 0 ? ' (' + receiptTotal + '/9)' : '' }}</text>
-						<text class="tiny">{{ t('edit.receiptTip') }}</text>
-					</view>
-					<text v-if="receiptTotal < 9" class="receipt-action" @click="pickReceipt">{{ t('edit.addReceipt') }}</text>
-				</view>
+				<receipt-block :pending-paths="pendingPaths" :server-receipts="serverReceipts" :total="receiptTotal" @add="pickReceipt" @remove-pending="removePending" @remove-server="removeServerReceipt"></receipt-block>
 
 				<view v-if="txId !== '' && txType == 'expense'" class="tx-split" hover-class="tx-split-hover" hover-stay-time="70" @click="goSplit">
 					<text class="tx-split-text">{{ t('edit.splitAction') }}</text>
@@ -177,6 +168,8 @@
 
 <script setup lang="uts">
 	import NetBanner from '@/components/NetBanner.uvue'
+	import EmptyState from '@/components/EmptyState.uvue'
+	import ReceiptBlock from '@/components/ReceiptBlock.uvue'
 	import { computed, ref } from 'vue'
 	import { api } from '@/services/api.uts'
 	import { useAuthStore } from '@/stores/auth.uts'
@@ -185,14 +178,16 @@
 	import { DIVIDE_BY_ZERO, applyOperator, evaluateFormula, isOperatorKey, percentOf } from '@/utils/calc.uts'
 	import { localDate, localMonth, localNoonIso, shiftDate } from '@/utils/date.uts'
 	import { t } from '@/i18n/index'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 
 	onPageShow(() => {
-		refreshTheme()
+		useChrome('')
 	})
 	import { categoryLabel } from '@/utils/category.uts'
 	import { tagLabel } from '@/utils/tag.uts'
 	import { toast } from '@/utils/toast'
+	import { settleAll } from '@/utils/async.uts'
 
 	const auth = useAuthStore()
 	const ledger = useLedgerStore()
@@ -207,6 +202,8 @@
 	const tags = ref<string[]>([])
 	const tagInput = ref('')
 	const saving = ref(false)
+	// 进入页面时的表单指纹，用于「有未保存修改」时拦截返回
+	const initialFingerprint = ref('')
 	// 键盘 sheet 可收起：收起后保留金额行与「再记/保存」，只隐藏键盘网格，方便回看上方表单
 	const keypadOpen = ref(true)
 	// 小票：pendingPaths 是本次待上传的本地临时文件；serverReceipts 是服务端已有小票（最多 9 张）
@@ -545,11 +542,14 @@
 			return
 		}
 		try {
-			await ledger.loadAccounts()
-			await ledger.loadCategories()
-			await ledger.loadTags()
-			await ledger.loadQuickNotes()
-			await ledger.loadTransactions(localMonth(), '', 1)
+			// 账户/分类/标签/常用备注互不依赖，一起发；原来还多拉了一次本月流水，页面根本没用
+			const tasks: Promise<any>[] = [
+				ledger.loadAccounts(),
+				ledger.loadCategories(),
+				ledger.loadTags(),
+				ledger.loadQuickNotes()
+			]
+			await settleAll(tasks)
 			if (txId.value !== '') {
 				await loadForEdit()
 			} else {
@@ -558,25 +558,60 @@
 				if (accounts.value.length <= 1) toIndex.value = 0
 				if (templateId.value !== '') await applyTemplate()
 			}
+			initialFingerprint.value = fingerprint()
 		} catch (error) {
 			toast((error as Error).message)
 		}
 	}
 
-	async function loadForEdit(): Promise<void> {
-		let targetPage = 1
-		let found: any = null
-		while (targetPage <= 10 && found == null) {
-			const data = await api.transactions.list('', '', targetPage, 100)
-			const items = data.items as any[]
-			for (let index = 0; index < items.length; index++) {
-				if (items[index].id == txId.value) {
-					found = items[index]
-					break
+	/**
+	 * 离开拦截：只在「用户真的动过表单」时弹确认。
+	 * 指纹覆盖所有会被提交的字段，比逐个字段监听简单，也不会漏。
+	 */
+	function fingerprint(): string {
+		return [
+			txType.value,
+			amountText.value,
+			selectedCategoryId.value,
+			accountIndex.value.toString(),
+			toIndex.value.toString(),
+			date.value,
+			note.value,
+			tags.value.join(','),
+			currency.value,
+			fxAmountText.value,
+			fxRateText.value,
+			pendingPaths.value.length.toString()
+		].join('|')
+	}
+
+	let leaveConfirmed = false
+
+	onBackPress((): boolean => {
+		if (leaveConfirmed || saving.value) return false
+		if (initialFingerprint.value == '' || fingerprint() == initialFingerprint.value) return false
+		uni.showModal({
+			title: t('edit.leaveTitle'),
+			content: t('edit.leaveTip'),
+			confirmText: t('edit.leaveConfirm'),
+			cancelText: t('common.cancel'),
+			success: (res: any) => {
+				if (res.confirm == true) {
+					leaveConfirmed = true
+					uni.navigateBack()
 				}
 			}
-			if (items.length == 0) break
-			targetPage++
+		})
+		return true
+	})
+
+	async function loadForEdit(): Promise<void> {
+		// 单条接口：以前是从第 1 页翻到第 10 页去找这一笔，最坏 10 次串行请求
+		let found: any = null
+		try {
+			found = await api.transactions.get(txId.value)
+		} catch (error) {
+			found = null
 		}
 		if (found == null) {
 			toast(t('edit.notFound'))
@@ -864,8 +899,13 @@
 				pendingPaths.value = []
 				await loadReceipts()
 			}
-			await ledger.loadAccounts()
-			await ledger.loadQuickNotes()
+			// 保存后省请求：继续记下一笔才需要立刻刷新余额与常用备注；
+			// 直接返回的场景由列表页 onPageShow 重建，不必在这里多等两个 RTT
+			if (again && txId.value === '') {
+				const refresh: Promise<any>[] = [ledger.loadAccounts(true), ledger.loadQuickNotes()]
+				await settleAll(refresh)
+			}
+			leaveConfirmed = true
 			toast(t('edit.saved'), 'success')
 			if (receiptFailed) {
 				setTimeout(() => toast(t('edit.receiptFailed')), 800)
@@ -995,6 +1035,19 @@
 </script>
 
 <style>
+	.lock-tip {
+		margin-bottom: 18rpx;
+		padding: 16rpx 22rpx;
+		border-radius: 18rpx;
+		background-color: var(--tone-amber);
+	}
+
+	.lock-tip-text {
+		font-size: 22rpx;
+		color: var(--ink-2);
+		line-height: 1.5;
+	}
+
 	/* ---------- 二级分类 ---------- */
 	.sub-block {
 		margin-top: 18rpx;
@@ -1162,80 +1215,6 @@
 		margin-top: 8rpx;
 	}
 
-	.receipt-block {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		margin-top: 20rpx;
-		padding-top: 18rpx;
-		border-top-width: 1rpx;
-		border-top-style: solid;
-		border-top-color: var(--hairline);
-	}
-
-.receipt-x {
-		position: absolute;
-		top: -6rpx;
-		right: -6rpx;
-		width: 34rpx;
-		height: 34rpx;
-		line-height: 34rpx;
-		text-align: center;
-		border-radius: 17rpx;
-		background-color: var(--expense);
-		color: #FFFFFF;
-		font-size: 20rpx;
-	}
-
-	.receipt-thumb-wrap {
-		width: 84rpx;
-		height: 84rpx;
-		border-radius: 16rpx;
-		overflow: hidden;
-	}
-
-	.receipt-thumb {
-		width: 84rpx;
-		height: 84rpx;
-		border-radius: 16rpx;
-		background-color: var(--surface-2);
-	}
-
-	.receipt-empty {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.receipt-emoji {
-		font-size: 36rpx;
-	}
-
-	.receipt-main {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-		margin-left: 16rpx;
-	}
-
-	.receipt-title {
-		font-size: 26rpx;
-		color: var(--ink);
-	}
-
-	.receipt-action {
-		font-size: 24rpx;
-		color: var(--brand-deep);
-		padding: 8rpx 16rpx;
-	}
-
-	.receipt-remove {
-		font-size: 24rpx;
-		color: var(--ink-3);
-		padding: 8rpx 16rpx;
-	}
-
 	/* ---------- 分类九宫格 ---------- */
 	.cat-grid {
 		display: flex;
@@ -1271,11 +1250,11 @@
 	}
 
 	.cat-emoji {
-		font-size: 38rpx;
+		font-size: 40rpx;
 	}
 
 	.cat-name {
-		font-size: 21rpx;
+		font-size: 22rpx;
 		color: var(--ink-2);
 		margin-top: 10rpx;
 	}
@@ -1284,7 +1263,7 @@
 		margin-top: 20rpx;
 		text-align: center;
 		color: var(--brand-deep);
-		font-size: 23rpx;
+		font-size: 24rpx;
 		font-weight: 600;
 	}
 
@@ -1319,13 +1298,13 @@
 	}
 
 	.tx-split-text {
-		font-size: 25rpx;
+		font-size: 26rpx;
 		font-weight: 600;
 		color: var(--brand-deep);
 	}
 
 	.tx-danger-text {
-		font-size: 25rpx;
+		font-size: 26rpx;
 		font-weight: 600;
 		color: var(--expense);
 	}
@@ -1379,7 +1358,7 @@
 	}
 
 	.tag-text {
-		font-size: 23rpx;
+		font-size: 24rpx;
 		color: var(--ink-2);
 	}
 
@@ -1392,12 +1371,12 @@
 	.tag-input {
 		width: 200rpx;
 		height: 56rpx;
-		font-size: 23rpx;
+		font-size: 24rpx;
 		color: var(--ink);
 	}
 
 	.tag-add {
-		font-size: 23rpx;
+		font-size: 24rpx;
 		color: var(--brand-deep);
 		margin-left: 10rpx;
 	}
@@ -1420,7 +1399,7 @@
 	.chip {
 		background-color: var(--surface-2);
 		color: var(--ink-2);
-		font-size: 23rpx;
+		font-size: 24rpx;
 		height: 64rpx;
 		line-height: 64rpx;
 		padding-left: 22rpx;
@@ -1505,12 +1484,12 @@
 
 	.keypad-label {
 		color: var(--ink-3);
-		font-size: 21rpx;
+		font-size: 22rpx;
 	}
 
 	.keypad-hint {
 		color: var(--ink-3);
-		font-size: 21rpx;
+		font-size: 22rpx;
 		margin-left: 14rpx;
 		font-variant-numeric: tabular-nums;
 	}
@@ -1519,7 +1498,7 @@
 		flex: 1;
 		text-align: right;
 		color: var(--ink);
-		font-size: 42rpx;
+		font-size: 44rpx;
 		font-weight: 700;
 		letter-spacing: -0.5rpx;
 		font-variant-numeric: tabular-nums;

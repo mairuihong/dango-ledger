@@ -43,7 +43,7 @@
     "delete": "刪除",
     "loading": "載入中…",
     "empty": "暫無資料",
-    "retry": "重試"
+    "retry": "重試", "edit": "編輯"
   },
   "theme": {
     "auto": "跟隨系統",
@@ -294,7 +294,10 @@
     "currencyTip": "外幣記帳：按填寫的匯率折算成人民幣入帳。",
     "receipts": "小票",
     "deleteReceipt": "刪除這張小票",
-    "needFx": "外幣記帳要填原幣金額和匯率"
+    "needFx": "外幣記帳要填原幣金額和匯率",
+    "leaveTitle": "放棄這筆記錄？",
+    "leaveTip": "表單裡還有沒儲存的內容，返回後會遺失。",
+    "leaveConfirm": "放棄", "lockedTip": "編輯既有記錄：流水類型與帳戶不可修改，金額、日期、分類、備註可以改。"
   },
   "accounts": {
     "netAssets": "淨資產",

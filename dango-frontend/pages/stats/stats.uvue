@@ -37,7 +37,7 @@
 
 		<view v-if="dimension === 'category'" class="card">
 			<text class="section-title">{{ t('stats.ranking') }}</text>
-			<view v-if="items.length === 0" class="empty">{{ t('stats.emptyKind', { kind: kindLabel }) }}</view>
+			<empty-state v-if="items.length === 0" :title="t('stats.emptyKind', { kind: kindLabel })"></empty-state>
 			<login-hint></login-hint>
 			<view v-for="item in items" :key="item.category_id" class="rank-row">
 				<view class="icon-circle">
@@ -62,7 +62,7 @@
 				<text class="tiny">{{ formatCents(dimTotal) }}</text>
 			</view>
 			<login-hint></login-hint>
-			<view v-if="dimItems.length === 0" class="empty">{{ t('stats.dimensionsEmpty') }}</view>
+			<empty-state v-if="dimItems.length === 0" :title="t('stats.dimensionsEmpty')"></empty-state>
 			<view v-for="item in dimItems" :key="item.key" class="rank-row">
 				<view class="rank-main">
 					<view class="row-between">
@@ -120,6 +120,7 @@
 
 <script setup lang="uts">
 	import NetBanner from '@/components/NetBanner.uvue'
+	import EmptyState from '@/components/EmptyState.uvue'
 	import LoginHint from '@/components/LoginHint.uvue'
 	import { computed, ref } from 'vue'
 	import { useAuthStore } from '@/stores/auth.uts'
@@ -132,8 +133,10 @@
 	import { categoryLabel } from '@/utils/category.uts'
 	import DangoTabBar from '@/components/DangoTabBar.uvue'
 	import { t, tn } from '@/i18n/index'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
+	import { settleAll } from '@/utils/async.uts'
 
 	const auth = useAuthStore()
 	const stats = useStatsStore()
@@ -200,18 +203,25 @@
 	const budgetLeft = computed((): number => budget.amount - overview.value.expense)
 
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.stats') })
+		useChrome('nav.stats')
 		load()
+	})
+
+	onPullDownRefresh(async () => {
+		await load()
+		uni.stopPullDownRefresh()
 	})
 
 	async function load(): Promise<void> {
 		if (!auth.loggedIn) return
 		try {
-			await stats.load(month.value)
-			await stats.loadIncome(month.value)
-			await budget.load(month.value)
-			await loadDimension()
+			const tasks: Promise<any>[] = [
+				stats.load(month.value),
+				stats.loadIncome(month.value),
+				budget.load(month.value),
+				loadDimension()
+			]
+			await settleAll(tasks)
 			budgetInput.value = budget.amount > 0 ? (budget.amount / 100).toFixed(2) : ''
 		} catch (error) {
 			toast((error as Error).message)
@@ -326,7 +336,7 @@
 		background-color: var(--surface-2);
 		text-align: center;
 		line-height: 54rpx;
-		font-size: 34rpx;
+		font-size: 36rpx;
 		color: var(--ink-2);
 		margin-left: 16rpx;
 		margin-right: 16rpx;
@@ -395,7 +405,7 @@
 	}
 
 	.dim-chip-text {
-		font-size: 23rpx;
+		font-size: 24rpx;
 		color: var(--ink-3);
 	}
 

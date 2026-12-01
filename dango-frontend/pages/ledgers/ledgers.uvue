@@ -40,8 +40,8 @@
 				<text class="section-title">{{ t('ledgers.listTitle') }}</text>
 				<text class="tiny">{{ tn('ledgers.count', books.items.length) }}</text>
 			</view>
-			<view v-if="!auth.loggedIn" class="empty">{{ t('ledgers.needLogin') }}</view>
-			<view v-else-if="books.items.length === 0" class="empty">{{ t('ledgers.empty') }}</view>
+			<empty-state v-if="!auth.loggedIn" :title="t('ledgers.needLogin')"></empty-state>
+			<empty-state v-else-if="books.items.length === 0" :title="t('ledgers.empty')"></empty-state>
 			<view v-for="book in books.items" :key="book.id" class="book-row" @click="switchBook(book)">
 				<view class="icon-circle book-icon">
 					<text class="icon-emoji">{{ book.icon }}</text>
@@ -104,10 +104,12 @@
 
 <script setup lang="uts">
 	import { computed, ref } from 'vue'
+	import EmptyState from '@/components/EmptyState.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useBooksStore } from '@/stores/books.uts'
 	import { t, tn } from '@/i18n/index'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
@@ -150,8 +152,7 @@
 	const myId = computed((): string => (auth.user == null ? '' : auth.user.id.toString()))
 
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.ledgers') })
+		useChrome('nav.ledgers')
 		load()
 	})
 

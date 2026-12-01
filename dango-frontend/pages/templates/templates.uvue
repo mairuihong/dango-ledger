@@ -20,7 +20,7 @@
 		</view>
 
 		<view class="card">
-			<view v-if="items.length === 0" class="empty">{{ t('templates.empty') }}</view>
+			<empty-state v-if="items.length === 0" :title="t('templates.empty')"></empty-state>
 			<view v-for="item in items" :key="item.id" class="tm-row">
 				<view class="tm-main">
 					<view class="tm-line">
@@ -40,11 +40,13 @@
 
 <script setup lang="uts">
 	import { ref, computed } from 'vue'
+	import EmptyState from '@/components/EmptyState.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { api } from '@/services/api.uts'
 	import { t, tn } from '@/i18n/index'
 	import { formatCents, yuanToCents } from '@/utils/money.uts'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
@@ -64,8 +66,7 @@
 	})
 
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.templates') })
+		useChrome('nav.templates')
 		load()
 	})
 
@@ -222,7 +223,7 @@
 	}
 
 	.tm-type-text {
-		font-size: 25rpx;
+		font-size: 26rpx;
 		color: var(--ink-2);
 	}
 
@@ -234,7 +235,7 @@
 	.tm-add {
 		margin-top: 20rpx;
 		height: 80rpx;
-		font-size: 27rpx;
+		font-size: 28rpx;
 	}
 
 	.tm-row {
@@ -260,7 +261,7 @@
 	}
 
 	.tm-name {
-		font-size: 27rpx;
+		font-size: 28rpx;
 		font-weight: 500;
 		color: var(--ink);
 	}

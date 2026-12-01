@@ -480,6 +480,31 @@ def list_transactions(
     }
 
 
+@router.get("/detail/{transaction_id}", summary="单条流水（编辑页回填用）")
+def get_transaction(
+    transaction_id: str,
+    user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    """编辑页只要一笔流水。
+
+    以前前端没有单条接口，只能一页 100 条翻到第 10 页去找，最坏 10 次串行请求。
+    """
+    row = db.fetchone(
+        f"""
+        SELECT {_TX_COLUMNS}
+        {_TX_FROM}
+        WHERE t.id = ? AND t.ledger_id = ? AND t.deleted_at IS NULL
+        """,
+        [transaction_id, ledger_id],
+    )
+    if row is None:
+        raise AppError("transaction.not_found", status.HTTP_404_NOT_FOUND, "流水不存在")
+    tag_map = _tags_for(db, ledger_id, [transaction_id])
+    return transaction_public(row, tag_map.get(transaction_id, []))
+
+
 @router.post("", summary="新增流水（转账自动配对；支持 client_request_id 幂等）")
 def create_transaction(
     payload: TransactionCreate,

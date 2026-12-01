@@ -10,10 +10,10 @@
 			<text class="head-link" @click="goList">{{ t('index.details') }}</text>
 		</view>
 
-		<view class="hero">
+		<view class="hero hero-home">
 			<image class="hero-mark" src="/static/icon/dango-mark.png" mode="aspectFit"></image>
 			<view class="hero-copy">
-				<text class="hero-num">{{ formatCents(summary.expense) }}</text>
+				<text class="hero-num hero-num-home">{{ formatCents(summary.expense) }}</text>
 				<view class="hero-meta">
 					<view class="hero-meta-item">
 						<text class="hero-meta-label">{{ t('index.income') }}</text>
@@ -70,7 +70,7 @@
 					<text class="section-title">{{ t('index.recent') }}</text>
 					<text class="head-link" @click="goList">{{ t('index.all') }}</text>
 				</view>
-				<view v-if="groups.length === 0" class="empty">{{ t('index.emptyTip') }}</view>
+				<empty-state v-if="groups.length === 0" :title="t('index.emptyTip')"></empty-state>
 				<login-hint></login-hint>
 				<view v-for="group in groups" :key="group.date" class="day-group">
 					<view class="day-head">
@@ -99,6 +99,7 @@
 
 <script setup lang="uts">
 	import NetBanner from '@/components/NetBanner.uvue'
+	import EmptyState from '@/components/EmptyState.uvue'
 	import LoginHint from '@/components/LoginHint.uvue'
 	import { computed } from 'vue'
 	import { useAuthStore } from '@/stores/auth.uts'
@@ -109,8 +110,10 @@
 	import { formatCents } from '@/utils/money.uts'
 	import { localDate, localMonth } from '@/utils/date.uts'
 	import { t } from '@/i18n/index'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
+	import { settleAll } from '@/utils/async.uts'
 
 	const auth = useAuthStore()
 	const ledger = useLedgerStore()
@@ -174,20 +177,29 @@
 	async function load(): Promise<void> {
 		if (!auth.loggedIn) return
 		try {
-			await ledger.loadAccounts()
-			await ledger.loadCategories()
-			await ledger.loadTransactions(month, '', 1)
-			await stats.loadOverview(month)
-			await budget.load(month)
+			// 五个请求互不依赖：一次性发出去再统一等，首屏从 5 个 RTT 压到 1 个
+			const tasks: Promise<any>[] = [
+				ledger.loadAccounts(),
+				ledger.loadCategories(),
+				ledger.loadTransactions(month, '', 1),
+				stats.loadOverview(month),
+				budget.load(month)
+			]
+			await settleAll(tasks)
 		} catch (error) {
 			toast((error as Error).message)
 		}
 	}
 
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.index') })
+		useChrome('nav.index')
 		load()
+	})
+
+	// 下拉刷新：pages.json 里已开 enablePullDownRefresh，这里负责重新拉一次并收起指示器
+	onPullDownRefresh(async () => {
+		await load()
+		uni.stopPullDownRefresh()
 	})
 
 	function iconOf(tx: any): string {
@@ -263,19 +275,17 @@
 		font-size: 24rpx;
 		font-weight: 600;
 		color: var(--brand-deep);
-		padding: 8rpx 4rpx 8rpx 20rpx;
+		/* padding 撑到 88rpx 触控高度，负 margin 不改变原有排版 */
+		padding: 32rpx 8rpx 32rpx 20rpx;
+		margin: -32rpx 0;
 	}
 
-	/* ---------- Hero：渐变底板 + 76rpx 大数字 ---------- */
-	.hero {
+	/* ---------- Hero：底板/渐变/阴影来自 App.uvue 的全局 .hero，这里只补首页差异 ---------- */
+	.hero-home {
 		position: relative;
 		background-color: var(--hero-1);
-		background-image: linear-gradient(120deg, var(--hero-1), var(--hero-2), var(--hero-3));
-		border-radius: 48rpx;
 		padding: 40rpx 38rpx 34rpx;
-		margin-bottom: 26rpx;
 		overflow: hidden;
-		box-shadow: 0 10rpx 30rpx var(--shadow-2), 0 32rpx 80rpx var(--shadow-5);
 	}
 
 	.hero-mark {
@@ -292,12 +302,8 @@
 		z-index: 2;
 	}
 
-	.hero-num {
-		color: var(--ink);
-		font-size: 76rpx;
-		font-weight: 700;
-		letter-spacing: -1rpx;
-		font-variant-numeric: tabular-nums;
+	/* 数字右侧给角标图留位置，其余字重/字号继承全局 .hero-num */
+	.hero-num-home {
 		padding-right: 120rpx;
 	}
 
@@ -316,7 +322,7 @@
 
 	.hero-meta-label {
 		color: var(--ink-2);
-		font-size: 21rpx;
+		font-size: 22rpx;
 	}
 
 	.hero-meta-value {
@@ -395,7 +401,7 @@
 	}
 
 	.quick-text {
-		font-size: 23rpx;
+		font-size: 24rpx;
 		font-weight: 500;
 		color: var(--ink-2);
 		margin-top: 12rpx;

@@ -44,7 +44,8 @@
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { api } from '@/services/api.uts'
 	import { t } from '@/i18n/index'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
@@ -59,8 +60,7 @@
 	})
 
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.security') })
+		useChrome('nav.security')
 	})
 
 	function afterAuthChanged(token: string): void {
@@ -142,7 +142,7 @@
 
 <style>
 	.sec-user {
-		font-size: 27rpx;
+		font-size: 28rpx;
 		color: var(--ink-2);
 		margin-top: 12rpx;
 	}

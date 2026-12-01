@@ -1,0 +1,27 @@
+/**
+ * 并发等待一组「已经发起」的 Promise。
+ *
+ * 页面首屏常见的写法是 `await a(); await b(); await c()`——那是串行的，
+ * 三个请求要排三个 RTT。想并行就得先把请求都发出去，再统一等：
+ *
+ *   await settleAll([ledger.loadAccounts(), ledger.loadCategories(), stats.loadOverview(m)])
+ *
+ * 不直接用 Promise.all 的原因：只要其中一个 reject，其余 Promise 的
+ * rejection 就没人接手，控制台会冒 unhandled rejection，页面还拿不到第一条
+ * 错误文案。这里全部等完，最后抛出「第一个」错误，页面只管 try/catch。
+ */
+export async function settleAll(tasks: Array<Promise<any>>): Promise<void> {
+	let firstError: any = null
+	for (let index = 0; index < tasks.length; index++) {
+		try {
+			await tasks[index]
+		} catch (error) {
+			if (firstError == null) {
+				firstError = error
+			}
+		}
+	}
+	if (firstError != null) {
+		throw firstError as Error
+	}
+}

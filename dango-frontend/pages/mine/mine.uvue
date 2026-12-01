@@ -345,6 +345,14 @@
 		}
 	})
 
+	onPullDownRefresh(async () => {
+		if (auth.loggedIn) {
+			await loadStats()
+			await loadBooks()
+		}
+		uni.stopPullDownRefresh()
+	})
+
 	async function loadBooks(): Promise<void> {
 		try {
 			await books.load()

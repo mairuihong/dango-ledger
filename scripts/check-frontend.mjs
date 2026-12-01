@@ -445,6 +445,82 @@ for (const file of collectSources(frontend)) {
 }
 if (!typoCount) ok('没有 bool / oast 之类笔误')
 
+// ---------- 9. 交互契约（体检结论固化，防回归） ----------
+// 这些不是「代码能不能跑」的问题，而是「用起来顺不顺」的问题，运行时不报错、
+// 只能靠静态检查拦住：改样式改回去、新页面忘了挂主题、空态又手写一行灰字。
+section('交互契约')
+const relOf = (file) => path.relative(frontend, file).split(path.sep).join('/')
+const pageFiles = uvues.filter((file) => relOf(file).startsWith('pages/'))
+
+// ① 每个页面根节点挂 themeClass：漏一页，切深色/主题色时这一页仍是旧配色
+let noTheme = 0
+for (const file of pageFiles) {
+  if (!fs.readFileSync(file, 'utf8').includes('themeClass')) {
+    noTheme++
+    fail('页面缺 themeClass', relOf(file))
+  }
+}
+if (!noTheme) ok('所有页面挂 themeClass', pageFiles.length + ' 页')
+
+// ② 字号只允许 13 档：之前散成 23 档（18/21/23/25/27…）视觉上毫无层级
+const FONT_SIZES = new Set(['20', '22', '24', '26', '28', '30', '32', '36', '40', '44', '56', '60', '76'])
+let offScale = 0
+for (const file of uvues) {
+  const lines = fs.readFileSync(file, 'utf8').split('\n')
+  lines.forEach((line, index) => {
+    for (const m of line.matchAll(/font-size:\s*([\d.]+)rpx/g)) {
+      if (FONT_SIZES.has(m[1])) continue
+      offScale++
+      if (offScale <= 8) fail('字号不在白名单', relOf(file) + ':' + (index + 1) + '  ' + m[1] + 'rpx')
+    }
+  })
+}
+if (!offScale) ok('字号只用白名单档位', FONT_SIZES.size + ' 档')
+
+// ③ 四个 tab 页必须支持下拉刷新：列表页只能靠下拉才知道数据变了
+const TAB_PAGES = ['pages/index/index', 'pages/list/list', 'pages/stats/stats', 'pages/mine/mine']
+let noPull = 0
+for (const tab of TAB_PAGES) {
+  const entry = (pages && Array.isArray(pages.pages) ? pages.pages : []).find((p) => p.path === tab)
+  if (!entry) continue
+  const style = entry.style || {}
+  if (style.enablePullDownRefresh !== true) {
+    noPull++
+    fail('tab 页缺下拉刷新', tab)
+  }
+}
+if (!noPull) ok('tab 页都能下拉刷新', TAB_PAGES.length + ' 个')
+
+// ④ 编辑页必须拦返回：填了一半按返回直接丢数据，是最容易被投诉的坑
+const editSource = fs.existsSync(path.join(frontend, 'pages/edit/edit.uvue'))
+  ? read('pages/edit/edit.uvue')
+  : ''
+if (!editSource) warn('编辑页不存在', '跳过返回拦截检查')
+else if (!editSource.includes('onBackPress')) fail('编辑页缺返回拦截', '改了一半返回会丢数据')
+else ok('编辑页拦返回', '有改动时二次确认')
+
+// ⑤ 空态统一走 EmptyState 组件，页面里不许再手写一行灰字
+let handEmpty = 0
+for (const file of pageFiles) {
+  if (fs.readFileSync(file, 'utf8').includes('class="empty"')) {
+    handEmpty++
+    fail('空态未用组件', relOf(file) + ' → 改用 <empty-state>')
+  }
+}
+if (!handEmpty) ok('空态统一组件', 'EmptyState.uvue')
+// ⑥ 页面外观统一走 useChrome：原来 20 个页面各写一遍 refreshTheme() + setNavigationBarTitle()，
+// 改标题逻辑就得改 20 处；工具里不注册生命周期，避免多 onPageShow 在三端行为不一致
+let bareChrome = 0
+for (const file of pageFiles) {
+  const source = fs.readFileSync(file, 'utf8')
+  if (relOf(file).includes('/mine/')) continue // 我的页要按登录态动态标题，单独处理
+  if (source.includes('uni.setNavigationBarTitle') && !source.includes('useChrome(')) {
+    bareChrome++
+    fail('页面未走 useChrome', relOf(file))
+  }
+}
+if (!bareChrome) ok('页面外观走 useChrome', '主题 + 本地化标题统一入口')
+
 // ---------- 汇总 ----------
 console.log('')
 if (warnings.length) console.log('warnings: ' + warnings.length)

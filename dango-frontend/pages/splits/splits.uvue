@@ -1,5 +1,5 @@
 <template>
-	<view class="page">
+	<view class="page" :class="themeClass">
 		<view class="page-fill"></view>
 		<net-banner></net-banner>
 
@@ -9,7 +9,7 @@
 				<text class="section-title">{{ t('splits.editTitle') }}</text>
 				<text class="tiny">{{ t('splits.txAmount') }} {{ formatCents(txAmount) }}</text>
 			</view>
-			<view v-if="draft.length === 0" class="empty">{{ t('splits.editEmpty') }}</view>
+			<empty-state v-if="draft.length === 0" :title="t('splits.editEmpty')"></empty-state>
 			<view v-for="(row, index) in draft" :key="'draft-' + index" class="split-row">
 				<input class="split-name" :value="row.participant" :placeholder="t('splits.participant')" maxlength="32" @input="onNameInput(index, $event)" />
 				<input class="split-amount" :value="row.amountText" type="digit" :placeholder="t('splits.amount')" @input="onAmountInput(index, $event)" />
@@ -36,7 +36,7 @@
 
 			<view class="card">
 				<text class="section-title">{{ t('splits.byPerson') }}</text>
-				<view v-if="summary.length === 0" class="empty">{{ t('splits.noSummary') }}</view>
+				<empty-state v-if="summary.length === 0" :title="t('splits.noSummary')"></empty-state>
 				<view v-for="person in summary" :key="'p-' + person.participant + person.member_id" class="person-row">
 					<text class="person-name">{{ person.participant }}</text>
 					<view class="person-right">
@@ -51,7 +51,7 @@
 					<text class="section-title">{{ t('splits.records') }}</text>
 					<text class="tiny record-toggle" @click="toggleSettled">{{ showSettled ? t('splits.hideSettled') : t('splits.showSettled') }}</text>
 				</view>
-				<view v-if="records.length === 0" class="empty">{{ t('splits.noRecords') }}</view>
+				<empty-state v-if="records.length === 0" :title="t('splits.noRecords')"></empty-state>
 				<view v-for="item in records" :key="item.id" class="record-row">
 					<view class="record-main">
 						<text class="record-name">{{ item.participant }}</text>
@@ -67,11 +67,13 @@
 
 <script setup lang="uts">
 	import { computed, ref } from 'vue'
+	import EmptyState from '@/components/EmptyState.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { t } from '@/i18n/index'
 	import { api } from '@/services/api.uts'
 	import { centsToInput, formatCents } from '@/utils/money.uts'
-	import { refreshTheme } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
@@ -119,8 +121,7 @@
 	})
 
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.splits') })
+		useChrome('nav.splits')
 		load()
 	})
 
@@ -262,19 +263,17 @@
 </script>
 
 <style>
-	.page {
-		padding-bottom: 40px;
-	}
-
+	/* 与其余页面统一：全 rpx 尺寸体系、三段式边框（App 端不支持 border 简写）、
+	   点击目标补足内边距，避免 26rpx 文字裸点击。 */
 	.hero-card {
 		display: flex;
 		flex-direction: column;
 	}
 
 	.hero-amount {
-		font-size: 28px;
+		font-size: 56rpx;
 		font-weight: 600;
-		margin: 6px 0;
+		margin: 12rpx 0;
 	}
 
 	.split-row,
@@ -283,40 +282,43 @@
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		padding: 8px 0;
-		border-bottom: 1px solid var(--hairline);
+		padding: 18rpx 0;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline);
 	}
 
 	.split-name {
 		flex: 1;
-		font-size: 14px;
+		font-size: 28rpx;
 	}
 
 	.split-amount {
-		width: 96px;
+		width: 200rpx;
 		text-align: right;
-		font-size: 14px;
+		font-size: 28rpx;
 	}
 
 	.split-x {
-		margin-left: 10px;
+		margin-left: 16rpx;
+		padding: 12rpx 16rpx;
 		color: var(--ink-3);
-		font-size: 14px;
+		font-size: 28rpx;
 	}
 
 	.split-actions {
 		display: flex;
 		flex-direction: row;
-		margin-top: 10px;
+		margin-top: 20rpx;
 	}
 
 	.split-tip {
-		margin-top: 8px;
+		margin-top: 16rpx;
 	}
 
 	.person-name {
 		flex: 1;
-		font-size: 15px;
+		font-size: 30rpx;
 	}
 
 	.person-right {
@@ -327,9 +329,9 @@
 
 	.person-amount,
 	.record-amount {
-		font-size: 15px;
+		font-size: 30rpx;
 		font-weight: 600;
-		margin-left: 10px;
+		margin-left: 20rpx;
 	}
 
 	.record-main {
@@ -339,12 +341,13 @@
 	}
 
 	.record-name {
-		font-size: 15px;
+		font-size: 30rpx;
 	}
 
 	.record-action {
-		margin-left: 12px;
-		font-size: 13px;
+		margin-left: 16rpx;
+		padding: 12rpx 0 12rpx 24rpx;
+		font-size: 26rpx;
 		color: var(--brand);
 	}
 

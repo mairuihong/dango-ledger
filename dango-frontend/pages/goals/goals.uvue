@@ -25,7 +25,7 @@
 		</view>
 
 		<view class="card">
-			<view v-if="items.length === 0" class="empty">{{ t('goals.empty') }}</view>
+			<empty-state v-if="items.length === 0" :title="t('goals.empty')"></empty-state>
 			<view v-for="item in items" :key="item.id" class="gl-row">
 				<view class="gl-main">
 					<view class="gl-line">
@@ -58,11 +58,13 @@
 
 <script setup lang="uts">
 	import { ref } from 'vue'
+	import EmptyState from '@/components/EmptyState.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { api } from '@/services/api.uts'
 	import { t } from '@/i18n/index'
 	import { formatCents, yuanToCents } from '@/utils/money.uts'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
@@ -78,8 +80,7 @@
 	const busy = ref(false)
 
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.goals') })
+		useChrome('nav.goals')
 		load()
 	})
 
@@ -231,7 +232,7 @@
 
 	.gl-sum-value {
 		margin-top: 8rpx;
-		font-size: 34rpx;
+		font-size: 36rpx;
 		font-weight: 600;
 		color: var(--brand-deep);
 	}
@@ -258,7 +259,7 @@
 	.gl-add {
 		margin-top: 20rpx;
 		height: 80rpx;
-		font-size: 27rpx;
+		font-size: 28rpx;
 	}
 
 	.gl-row {
@@ -284,7 +285,7 @@
 	}
 
 	.gl-name {
-		font-size: 27rpx;
+		font-size: 28rpx;
 		font-weight: 500;
 		color: var(--ink);
 	}
@@ -336,7 +337,7 @@
 		padding-right: 20rpx;
 		background-color: var(--surface-2);
 		border-radius: 16rpx;
-		font-size: 25rpx;
+		font-size: 26rpx;
 		color: var(--ink);
 	}
 

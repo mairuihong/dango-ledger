@@ -354,6 +354,10 @@ export const api: any = {
 			}
 			return await request('GET', '/api/transactions' + buildQuery(params))
 		},
+		/** 单条流水：编辑页回填只拉这一笔，不再翻页找 */
+		async get(id: string): Promise<any> {
+			return await request('GET', '/api/transactions/detail/' + id)
+		},
 		async create(payload: any): Promise<any> {
 			const body: any = {}
 			for (const key in payload) {

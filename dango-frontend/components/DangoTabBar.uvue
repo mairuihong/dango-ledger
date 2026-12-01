@@ -74,7 +74,10 @@
 			const route = pages[pages.length - 1].route
 			if (route != null && route == url.slice(1)) return
 		}
-		uni.reLaunch({ url: url })
+		// 切 tab 用 redirectTo：只替换当前页，不清空整个页面栈。
+		// （真正「免重建」要 switchTab，但那需要在 pages.json 里配原生 tabBar，
+		//   自定义底栏会与原生底栏叠成两条，必须真机确认后再切。）
+		uni.redirectTo({ url: url })
 	}
 
 	function goEdit(): void {
@@ -229,7 +232,7 @@
 
 	.tab-plus-text {
 		color: var(--brand-deep);
-		font-size: 54rpx;
+		font-size: 56rpx;
 		font-weight: 500;
 		line-height: 54rpx;
 		margin-top: -4rpx;
@@ -247,4 +250,26 @@
 		margin-left: auto;
 		margin-right: auto;
 	}
+	/* 微信小程序部分机型不支持 backdrop-filter：退回不透明底色，
+	   否则底栏会变成一条透出滚动内容的「鬼影」横条 */
+	/* #ifdef MP-WEIXIN */
+	.tabbar-wrap {
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		background-color: var(--canvas);
+	}
+
+	.tabbar {
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		background-color: var(--surface);
+	}
+
+	.tab-plus {
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		background-color: var(--surface);
+	}
+	/* #endif */
+
 </style>

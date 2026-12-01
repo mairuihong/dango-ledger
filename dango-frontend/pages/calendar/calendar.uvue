@@ -3,9 +3,9 @@
 		<view class="page-fill"></view>
 		<view class="card calendar-card">
 			<view class="row-between calendar-head">
-				<view class="month-arrow" @click="prevMonth">‹</view>
+				<view class="hit-area" @click="prevMonth"><view class="month-arrow">‹</view></view>
 				<text class="month-title">{{ monthTitle(month) }}</text>
-				<view class="month-arrow" @click="nextMonth">›</view>
+				<view class="hit-area" @click="nextMonth"><view class="month-arrow">›</view></view>
 			</view>
 
 			<view class="week-row">
@@ -26,7 +26,7 @@
 				<text class="section-title">{{ selectedLabel }}</text>
 				<text class="tiny" v-if="dayItems.length > 0">{{ t('calendar.groupSummary', { expense: formatCents(dayExpense), income: formatCents(dayIncome) }) }}</text>
 			</view>
-			<view v-if="dayItems.length === 0" class="empty">{{ t('calendar.emptyDay') }}</view>
+			<empty-state v-if="dayItems.length === 0" :title="t('calendar.emptyDay')"></empty-state>
 			<login-hint></login-hint>
 			<view v-for="tx in dayItems" :key="tx.id" class="tx-row" @click="goEdit(tx.id)">
 				<view class="icon-circle" :class="toneClass(tx)">
@@ -48,18 +48,20 @@
 
 <script setup lang="uts">
 	import { computed, ref } from 'vue'
+	import EmptyState from '@/components/EmptyState.uvue'
 	import LoginHint from '@/components/LoginHint.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
-	import { useLedgerStore } from '@/stores/ledger.uts'
 	import { useStatsStore } from '@/stores/stats.uts'
+	import { api } from '@/services/api.uts'
 	import { formatCents } from '@/utils/money.uts'
 	import { dayText, daysInMonth, gridOffset, localDate, localMonth, monthTitle, orderedWeekdays, shiftMonth, weekdayLabel } from '@/utils/date.uts'
 	import { t } from '@/i18n/index'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
+	import { settleAll } from '@/utils/async.uts'
 
 	const auth = useAuthStore()
-	const ledger = useLedgerStore()
 	const stats = useStatsStore()
 	const weekdays = computed((): string[] => {
 		return orderedWeekdays()
@@ -109,19 +111,29 @@
 		return max
 	})
 
-	const dayItems = computed((): any[] => {
-		const result: any[] = []
-		for (let index = 0; index < ledger.monthTransactions.length; index++) {
-			const tx = ledger.monthTransactions[index]
-			if (tx.occurred_at.slice(0, 10) == selectedDate.value) result.push(tx)
+	// 选中日明细单独拉一次：整月流水改由 overview.daily 汇总，不再拉全月每笔
+	const dayItems = ref<any[]>([])
+
+	async function loadDay(): Promise<void> {
+		if (!auth.loggedIn || selectedDate.value == '') {
+			dayItems.value = []
+			return
 		}
-		return result
-	})
+		try {
+			const data = await api.transactions.list('', '', 1, 100, { start_date: selectedDate.value, end_date: selectedDate.value })
+			const items = data.items as any[]
+			dayItems.value = items == null ? [] : items
+		} catch (error) {
+			dayItems.value = []
+			toast((error as Error).message)
+		}
+	}
 
 	const dayExpense = computed((): number => {
 		let total = 0
 		for (let index = 0; index < dayItems.value.length; index++) {
-			if (dayItems.value[index].type == 'expense') total += dayItems.value[index].amount
+			const item = dayItems.value[index]
+			if (item.type == 'expense') total += item.amount
 		}
 		return total
 	})
@@ -129,7 +141,8 @@
 	const dayIncome = computed((): number => {
 		let total = 0
 		for (let index = 0; index < dayItems.value.length; index++) {
-			if (dayItems.value[index].type == 'income') total += dayItems.value[index].amount
+			const item = dayItems.value[index]
+			if (item.type == 'income') total += item.amount
 		}
 		return total
 	})
@@ -149,16 +162,21 @@
 	})
 
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.calendar') })
+		useChrome('nav.calendar')
 		load()
 	})
 
 	async function load(): Promise<void> {
-		if (!auth.loggedIn) return
+		if (!auth.loggedIn) {
+			dayItems.value = []
+			return
+		}
 		try {
-			await stats.loadOverview(month.value)
-			await ledger.loadMonthTransactions(month.value)
+			const tasks: Promise<any>[] = [
+				stats.loadOverview(month.value),
+				loadDay()
+			]
+			await settleAll(tasks)
 		} catch (error) {
 			toast((error as Error).message)
 		}
@@ -182,7 +200,9 @@
 
 	function selectDay(cell: any): void {
 		if (cell.day == 0) return
+		if (cell.date == selectedDate.value) return
 		selectedDate.value = cell.date
+		loadDay()
 	}
 
 	function cellClass(cell: any): string {
@@ -252,6 +272,15 @@
 		margin-bottom: 20rpx;
 	}
 
+	/* 热区 88rpx，视觉圆钮保持 60rpx */
+	.hit-area {
+		width: 88rpx;
+		height: 88rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
 	.month-arrow {
 		width: 60rpx;
 		height: 60rpx;
@@ -259,7 +288,7 @@
 		background-color: var(--surface-2);
 		text-align: center;
 		line-height: 54rpx;
-		font-size: 38rpx;
+		font-size: 40rpx;
 		color: var(--ink-2);
 	}
 
@@ -332,13 +361,13 @@
 	}
 
 	.day-expense {
-		font-size: 18rpx;
+		font-size: 20rpx;
 		color: var(--expense);
 		margin-top: 2rpx;
 	}
 
 	.day-income {
-		font-size: 18rpx;
+		font-size: 20rpx;
 		color: var(--brand-deep);
 		margin-top: 2rpx;
 	}
@@ -376,7 +405,7 @@
 		background-color: var(--cta-1);
 		background-image: linear-gradient(135deg, var(--cta-1), var(--cta-2));
 		color: var(--on-brand);
-		font-size: 52rpx;
+		font-size: 56rpx;
 		text-align: center;
 		line-height: 112rpx;
 		box-shadow: 0 10rpx 24rpx var(--glow-1), 0 20rpx 48rpx var(--shadow-8);

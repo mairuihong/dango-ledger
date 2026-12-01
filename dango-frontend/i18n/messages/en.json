@@ -43,7 +43,7 @@
     "delete": "Delete",
     "loading": "Loading…",
     "empty": "No data",
-    "retry": "Retry"
+    "retry": "Retry", "edit": "Edit"
   },
   "theme": {
     "auto": "Follow system",
@@ -294,7 +294,10 @@
     "currencyTip": "Foreign currency: converted to CNY at the rate you enter.",
     "receipts": "Receipts",
     "deleteReceipt": "Delete this receipt",
-    "needFx": "Foreign-currency entries need original amount and rate"
+    "needFx": "Foreign-currency entries need original amount and rate",
+    "leaveTitle": "Discard this entry?",
+    "leaveTip": "You have unsaved changes. Going back will lose them.",
+    "leaveConfirm": "Discard", "lockedTip": "Editing an existing entry: type and account are locked. Amount, date, category and note can still change."
   },
   "accounts": {
     "netAssets": "Net worth",

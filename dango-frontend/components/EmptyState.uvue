@@ -1,0 +1,62 @@
+<template>
+	<view class="empty-state">
+		<view class="empty-badge">
+			<text class="empty-icon">{{ icon }}</text>
+		</view>
+		<text class="empty-title">{{ title }}</text>
+		<text v-if="hint !== ''" class="empty-hint">{{ hint }}</text>
+	</view>
+</template>
+
+<script setup lang="uts">
+	/**
+	 * 统一空态：一句灰字信息量太低，也不知道下一步做什么。
+	 * 20 个页面原本各写一行 <text class="empty">，这里收敛成一处，样式也统一。
+	 */
+	const props = defineProps({
+		title: { type: String, default: '' },
+		icon: { type: String, default: '🍡' },
+		hint: { type: String, default: '' }
+	})
+</script>
+
+<style>
+	.empty-state {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding: 56rpx 32rpx 64rpx;
+	}
+
+	.empty-badge {
+		width: 112rpx;
+		height: 112rpx;
+		border-radius: 56rpx;
+		background-color: var(--surface-2);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 20rpx;
+	}
+
+	.empty-icon {
+		font-size: 56rpx;
+		opacity: 0.72;
+	}
+
+	.empty-title {
+		font-size: 26rpx;
+		color: var(--ink-2);
+		font-weight: 600;
+		text-align: center;
+		line-height: 1.5;
+	}
+
+	.empty-hint {
+		margin-top: 10rpx;
+		font-size: 22rpx;
+		color: var(--ink-3);
+		text-align: center;
+		line-height: 1.5;
+	}
+</style>

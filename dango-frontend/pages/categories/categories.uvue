@@ -11,7 +11,7 @@
 				<text class="section-title">{{ kind === 'expense' ? t('categories.expenseTab') : t('categories.incomeTab') }}</text>
 				<text class="tiny">{{ t('categories.countTip', { n: list.length }) }}</text>
 			</view>
-			<view v-if="list.length === 0" class="empty">{{ t('categories.empty') }}</view>
+			<empty-state v-if="list.length === 0" :title="t('categories.empty')"></empty-state>
 			<login-hint></login-hint>
 			<view v-for="group in groups" :key="group.parent.id" class="group">
 				<view class="group-head" @longpress="confirmDelete(group.parent)">
@@ -62,11 +62,13 @@
 
 <script setup lang="uts">
 	import { computed, ref } from 'vue'
+	import EmptyState from '@/components/EmptyState.uvue'
 	import LoginHint from '@/components/LoginHint.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useLedgerStore } from '@/stores/ledger.uts'
 	import { t } from '@/i18n/index'
-	import { refreshTheme, themeClass } from '@/utils/theme'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
 	import { categoryLabel } from '@/utils/category.uts'
 	import { toast } from '@/utils/toast'
 
@@ -138,8 +140,7 @@
 		parentIndex.value = 0
 	}
 	onPageShow(() => {
-		refreshTheme()
-		uni.setNavigationBarTitle({ title: t('nav.categories') })
+		useChrome('nav.categories')
 		load()
 	})
 
@@ -292,7 +293,7 @@
 	}
 
 	.cat-emoji {
-		font-size: 38rpx;
+		font-size: 40rpx;
 	}
 
 	.cat-del {
@@ -310,13 +311,13 @@
 	}
 
 	.cat-name {
-		font-size: 21rpx;
+		font-size: 22rpx;
 		color: var(--ink);
 		margin-top: 10rpx;
 	}
 
 	.cat-flag {
-		font-size: 18rpx;
+		font-size: 20rpx;
 		color: var(--ink-3);
 		margin-top: 4rpx;
 	}
