@@ -251,6 +251,8 @@ else if (cjkHits === 0) ok('模板无中文字面量')
 section('关键 CSS 契约')
 const tabbar = path.join(frontend, 'components/DangoTabBar.uvue')
 const editPage = path.join(frontend, 'pages/edit/edit.uvue')
+const editPageSource = fs.existsSync(editPage) ? fs.readFileSync(editPage, 'utf8') : ''
+const appSource = read('App.uvue')
 const contract = (label, file, needle, hint) => {
   const source = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
   if (source.indexOf(needle) >= 0) ok(label, hint)
@@ -273,6 +275,51 @@ if (tabHover >= 4) ok('四个 tab 都有按压态', tabHover + ' 处')
 else fail('tab 按压态不足', '只有 ' + tabHover + ' 处，应为 4')
 const zh = path.join(frontend, 'i18n/messages/zh-Hans.json')
 contract('键盘除零提示有文案', zh, '"divideByZero"', 'edit.divideByZero')
+
+// 横滑行容器必须放开裁剪：uni-app x 的 view 默认 overflow: hidden，
+// 行内 flex 子元素会被裁掉，scroll-view 拿不到溢出宽度（表现为「内容超宽却滑不动」）。
+const hscrollRows = ['tag-chips', 'suggest-row', 'sub-chips']
+const missingOverflow = []
+for (const cls of hscrollRows) {
+  const m = editPageSource.match(new RegExp('\\.' + cls + ' \\{([^}]*)\\}'))
+  if (!m) { missingOverflow.push(cls + '(无样式)'); continue }
+  if (!/overflow:\s*visible/.test(m[1])) missingOverflow.push(cls)
+}
+if (missingOverflow.length === 0) ok('横滑行容器放开裁剪', hscrollRows.join(' / ') + ' 都有 overflow: visible')
+else fail('横滑行容器被裁剪', missingOverflow.join(', ') + ' 缺 overflow: visible（横滑会滑不动）')
+
+// 能滑 ≠ 看得出能滑：横滑行右缘要有渐隐、分类区要露第三行 + 底部渐隐。
+// 渐隐层用 --surface 同色渐变，内容不溢出时与卡片同色、等于隐形，不需要运行时测量。
+const fadeRule = editPageSource.match(/.hscroll-fade \{([^}]*)\}/)
+if (!fadeRule) fail('横滑行缺右缘渐隐', '.hscroll-fade 未定义（看不出还能滑）')
+else if (!/pointer-events:\s*none/.test(fadeRule[1]) || !/linear-gradient/.test(fadeRule[1])) {
+  fail('横滑渐隐层写法不全', '.hscroll-fade 需要 pointer-events: none + linear-gradient')
+} else ok('横滑行右缘有渐隐', 'pointer-events: none + linear-gradient')
+if (!/\.cat-fade \{/.test(editPageSource)) fail('分类区缺底部渐隐', '.cat-fade 未定义')
+else ok('分类区底部有渐隐', '第三行露半截 + 渐隐')
+// 滑到尽头渐隐会挡住最后一枚 chip，必须按运行时的滚动位置收掉。
+const endHide = [
+  { label: '分类区', re: /v-if="!catAtEnd"/, hint: '分类区底部渐隐未按 catAtEnd 收掉' },
+  {
+    label: '横滑三行',
+    re: /v-if="!subAtEnd"[\s\S]*?v-if="!suggestAtEnd"[\s\S]*?v-if="!tagAtEnd"/,
+    hint: '横滑渐隐未按 atEnd 收掉',
+  },
+  { label: '测量', re: /uni\.createSelectorQuery\(\)/, hint: '缺 createSelectorQuery 测量可视宽' },
+  { label: '滚动判定', re: /e\.detail\.scrollLeft \+ viewW >= e\.detail\.scrollWidth - \d+/, hint: '缺 scrollLeft+viewW>=scrollWidth 判定' },
+]
+for (const item of endHide) {
+  if (!item.re.test(editPageSource)) fail('渐隐到尽头不收', item.hint)
+}
+if (endHide.every((item) => item.re.test(editPageSource))) ok('渐隐随滚动到尽头收掉', 'catAtEnd / sub/suggest/tagAtEnd + createSelectorQuery 测量')
+for (const cls of ['--surface-0']) {
+  const themed = ['theme-light', 'theme-dark'].every((theme) => {
+    const m = appSource.match(new RegExp('\\.' + theme + ' \\{([^}]*)\\}', 's'))
+    return m && m[1].includes(cls)
+  })
+  if (!themed) fail('渐隐色变量缺主题', cls + ' 必须在 .theme-light / .theme-dark 都有')
+  else ok('渐隐色变量双主题齐全', cls)
+}
 
 // ---------- 6.2 toast 统一入口 ----------
 // H5 运行时（uni-app x 蒸汽模式）的 uni.showToast 不会在 duration 到期后收起弹层，
@@ -374,6 +421,23 @@ const unregistered = pagesOnDisk.filter((p) => pageTuples.indexOf(p) < 0)
 if (unregistered.length) fail('页面未注册到 pages.json', unregistered.join(', '))
 else ok('页面注册齐全', pageTuples.length + ' 个')
 
+// 静态资源引用必须存在。底栏图标这类 /static/*.png 写错文件名时，小程序端只会静默
+// 不显示（image 组件空着），H5 也不报错 —— 只能在这里拦。真实踩过：manifest 把
+// stats.png 改名 report.png 后，DangoTabBar 仍指 stats.png，报表 tab 图标消失。
+const assetRefs = []
+for (const file of uvues) {
+  const source = fs.readFileSync(file, 'utf8')
+  for (const m of source.matchAll(/['"](\/static\/[A-Za-z0-9_.\/-]+\.(?:png|jpg|jpeg|svg|gif|webp))['"]/g)) {
+    assetRefs.push({ file, asset: m[1] })
+  }
+}
+const missingAssets = assetRefs.filter((ref) => !fs.existsSync(path.join(frontend, ref.asset)))
+if (missingAssets.length) {
+  for (const ref of missingAssets.slice(0, 8)) {
+    fail('静态资源不存在', path.relative(root, ref.file).replace(/\\/g, '/') + ' → ' + ref.asset)
+  }
+} else ok('静态资源引用都存在', assetRefs.length + ' 处 /static/ 引用')
+
 // ---------- 7. 包体预算（P2-7） ----------
 section('包体预算')
 const distBuild = path.join(frontend, 'unpackage/dist/build')
@@ -408,10 +472,10 @@ for (const item of budgets) {
   else if (kb > item.limit * 0.8) warn(item.target + ' 接近预算', shown)
   else ok(item.target + ' 体积', shown)
 }
-// 语言包按语言统计：单语言超过 48KB 说明文案失控，需要拆分或懒加载。
-// 阈值取 48KB：864 key 的中文/英文在 30KB 左右，日语与韩语因为 JSON 里全是多字节字符、
-// 又没有压缩，天然要比英文大 8~10KB；50KB 以上才是真的该拆了。
-const MESSAGE_BUDGET_KB = 48
+// 语言包按语言统计：单语言超过 50KB 说明文案失控，需要拆分或懒加载。
+// 阈值取 50KB：993 key 的中文/英文在 34KB 左右，日语与韩语因为 JSON 里全是多字节字符、
+// 又没有压缩，天然要比英文大 12~14KB；52KB 以上才是真的该拆了。
+const MESSAGE_BUDGET_KB = 50
 const messageFiles = fs.readdirSync(path.join(frontend, 'i18n/messages')).filter((f) => f.endsWith('.json'))
 let messageTotal = 0
 for (const file of messageFiles) {
@@ -458,6 +522,24 @@ for (const file of collectSources(frontend)) {
   })
 }
 if (!typoCount) ok('没有 bool / oast 之类笔误')
+
+// ---------- 8.5 PowerShell 脚本编码（BOM） ----------
+// scripts\*.ps1 由 powershell.exe（5.1）执行，按 ANSI 读文件：含中文却不带 UTF-8 BOM 会
+// 变乱码并直接语法报错（Unexpected token），publish.ps1 真实踩过。
+section('powershell 编码')
+const psDir = path.join(root, 'scripts')
+let psBad = 0
+for (const name of fs.existsSync(psDir) ? fs.readdirSync(psDir) : []) {
+  if (!/\.ps1$/i.test(name)) continue
+  const buf = fs.readFileSync(path.join(psDir, name))
+  const hasBom = buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf
+  const hasNonAscii = buf.some((b) => b > 0x7f)
+  if (hasNonAscii && !hasBom) {
+    psBad++
+    fail('PowerShell 编码', 'scripts/' + name + ' 含中文但没有 UTF-8 BOM，powershell.exe 会按 ANSI 读成乱码')
+  }
+}
+if (!psBad) ok('含中文的 .ps1 都带 UTF-8 BOM')
 
 // ---------- 9. 交互契约（体检结论固化，防回归） ----------
 // 这些不是「代码能不能跑」的问题，而是「用起来顺不顺」的问题，运行时不报错、

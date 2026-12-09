@@ -28,7 +28,9 @@
     "goals": "儲蓄目標",
     "fx": "匯率設定",
     "ledgers": "帳本",
-    "splits": "AA 分帳"
+    "splits": "AA 分帳",
+    "audit": "操作記錄",
+    "ai": "AI 記帳"
   },
   "language": {
     "zh-Hans": "简体中文",
@@ -38,11 +40,14 @@
     "ko": "한국어"
   },
   "common": {
+    "collapse": "收起",
     "cancel": "取消",
     "confirm": "確定",
     "save": "儲存",
     "delete": "刪除",
-    "edit": "編輯"
+    "edit": "編輯",
+    "offlineCache": "離線：顯示 {time} 的快取",
+    "close": "關閉"
   },
   "theme": {
     "auto": "跟隨系統",
@@ -126,7 +131,9 @@
     "ledgers": "帳本",
     "ledgersTip": "多帳本與家庭共享",
     "splits": "AA 分帳",
-    "splitsTip": "把一筆支出拆給幾個人"
+    "splitsTip": "把一筆支出拆給幾個人",
+    "ai": "AI 記帳",
+    "aiTip": "拍照或一句話就能記帳"
   },
   "index": {
     "monthExpense": "本月支出",
@@ -194,7 +201,20 @@
     "deleteContent": "刪除後餘額會同步沖銷",
     "deleted": "已刪除",
     "groupSummary": "支 {expense} · 收 {income}",
-    "unboundAccount": "未綁定帳戶"
+    "unboundAccount": "未綁定帳戶",
+    "copyOne": "複製一筆",
+    "selectedCount": "已選 {count} 項",
+    "selectAll": "全選",
+    "unselectAll": "取消全選",
+    "exitSelect": "完成",
+    "batchCategory": "改分類",
+    "batchCategoryTitle": "選擇分類",
+    "batchDeleteTitle": "批次刪除",
+    "batchDeleteContent": "確定刪除選取的 {count} 筆流水嗎？刪除後可在回收站還原。",
+    "batchDeleted": "已刪除 {count} 筆",
+    "batchCategorized": "已修改 {count} 筆分類",
+    "batchSkipped": "略過 {count} 筆（轉帳或分類不符）",
+    "offlineCache": "離線：顯示 {time} 的快取"
   },
   "stats": {
     "expenseReport": "支出報表",
@@ -225,7 +245,15 @@
     "dimWeekday": "星期",
     "dimensionsEmpty": "這個維度下還沒有資料",
     "unboundAccount": "未綁定帳戶",
-    "weekLabel": "第 {n} 週"
+    "weekLabel": "第 {n} 週",
+    "expenseChange": "支出較上月",
+    "savingsRate": "儲蓄率",
+    "forecast": "預計本月支出",
+    "forecastTip": "依當月已過天數線性外推，{days} 天口徑",
+    "changeUp": "增加 {percent}%",
+    "changeDown": "減少 {percent}%",
+    "changeFlat": "與上月持平",
+    "changeNone": "上月無資料"
   },
   "edit": {
     "noAccounts": "還沒有帳戶",
@@ -234,8 +262,6 @@
     "selectCategory": "選擇分類",
     "manageCategories": "管理分類 ›",
     "noCategories": "還沒有分類，先去新增一個吧",
-    "collapseCategories": "收合分類",
-    "moreCategories": "更多分類（{n}）",
     "notePlaceholder": "寫點備註，例如「午餐」",
     "clear": "清空",
     "again": "再記",
@@ -253,22 +279,18 @@
     "needTwoAccountsTip": "轉帳發生在兩個帳戶之間，先再多建一個帳戶吧。",
     "divideByZero": "除以零了：先改除數再按等號",
     "tags": "標籤",
-    "tagPlaceholder": "加標籤，如 聚餐",
+    "tagPlaceholder": "加標籤",
     "addTag": "新增",
     "tagTooLong": "標籤最多 16 個字",
     "tooManyTags": "一筆最多 8 個標籤",
     "addReceipt": "新增小票",
     "receiptTip": "儲存時一併上傳，只有自己看得到",
     "receiptFailed": "帳已儲存，但小票上傳失敗",
-    "today": "今天",
-    "yesterday": "昨天",
     "subCategoryOf": "「{name}」的細分",
     "onlyParent": "只記大類",
     "commonNotes": "常用備註",
     "saveNote": "存為常用",
     "commonNotesTip": "填過的備註會自動留在這裡",
-    "showMoreTags": "更多標籤",
-    "showFewerTags": "收合標籤",
     "noteRequired": "先寫備註再儲存",
     "deleteNoteTitle": "刪除常用備註？",
     "noteSaved": "已存為常用備註",
@@ -281,7 +303,6 @@
     "noteUnpin": "取消置頂",
     "notePinned": "已置頂",
     "noteUnpinned": "已取消置頂",
-    "currency": "幣種",
     "fxAmount": "原幣金額",
     "fxRate": "匯率（1 外幣 = ? 人民幣）",
     "currencyTip": "外幣記帳：按填寫的匯率折算成人民幣入帳。",
@@ -290,7 +311,14 @@
     "leaveTitle": "放棄這筆記錄？",
     "leaveTip": "表單裡還有沒儲存的內容，返回後會遺失。",
     "leaveConfirm": "放棄",
-    "lockedTip": "編輯既有記錄：流水類型與帳戶不可修改，金額、日期、分類、備註可以改。"
+    "lockedTransferTip": "轉帳不支援修改帳戶或幣種，需要改請刪除後重記",
+    "noteRename": "重新命名",
+    "noteRenamed": "已改名",
+    "noteSettings": "設定",
+    "noteSettingsTip": "點一下填入備註，右側可置頂、改名或刪除",
+    "pin": "置頂",
+    "unpin": "取消置頂",
+    "rename": "改名"
   },
   "accounts": {
     "netAssets": "淨資產",
@@ -483,7 +511,7 @@
   },
   "notify": {
     "title": "訊息中心",
-    "tip": "分帳結清、預算超支、借還逾期、目標達成、成員加入都會落在這裡。",
+    "tip": "點擊通知進入相關頁面，長按標記已讀/未讀",
     "unread": "{n} 則未讀",
     "allRead": "全部標為已讀",
     "filterUnread": "只看未讀",
@@ -514,6 +542,14 @@
       "splitSettled": {
         "title": "分帳已結清",
         "body": "{participant} 的 {amount} 已結清"
+      },
+      "creditDue": {
+        "title": "信用卡還款提醒",
+        "body": "{name} 還有 {days} 天到還款日，待還 ¥{amount}"
+      },
+      "added": {
+        "title": "你被加入了一個帳本",
+        "body": "{name} 把你加進了「{ledger}」"
       }
     }
   },
@@ -569,7 +605,11 @@
       "transfer_pair_missing_restore": "轉帳配對紀錄缺失，無法找回",
       "fx_not_allowed": "轉帳暫不支援外幣",
       "fx_detail_required": "外幣記帳要填原幣金額和匯率",
-      "amount_invalid": "金額無效"
+      "amount_invalid": "金額無效",
+      "version_conflict": "流水已被其他人修改，請重新整理後再試",
+      "transfer_edit_unsupported": "轉帳不支援修改帳戶或幣種，請刪除後重新轉帳",
+      "type_change_unsupported": "不支援修改流水類型",
+      "category_required": "請選擇要套用的分類"
     },
     "validation": {
       "invalid": "請求參數不合法"
@@ -585,7 +625,8 @@
       "file_empty": "檔案是空的",
       "file_too_large": "檔案超過 8MB",
       "file_invalid": "檔案解析失敗",
-      "encoding_error": "檔案編碼無法辨識，請另存為 UTF-8"
+      "encoding_error": "檔案編碼無法辨識，請另存為 UTF-8",
+      "category_not_found": "匯入資料裡的分類不存在，請先建立分類"
     },
     "recurring": {
       "not_found": "週期規則不存在",
@@ -613,7 +654,8 @@
     },
     "quick_note": {
       "pin_limit": "最多置頂 5 條常用備註",
-      "not_found": "常用備註不存在"
+      "not_found": "常用備註不存在",
+      "duplicate": "已存在同名常用備註"
     },
     "trash": {
       "not_found": "回收站裡找不到這筆記錄",
@@ -630,11 +672,12 @@
       "default_cannot_delete": "預設帳本不能刪除",
       "last_one": "至少要保留一個帳本",
       "member_limit": "成員數量已達上限",
-      "invite_invalid": "邀請碼不存在",
-      "invite_used": "邀請碼已被使用",
-      "invite_expired": "邀請碼已過期",
       "member_not_found": "成員不存在",
-      "owner_cannot_leave": "擁有者不能退出，請先轉讓或刪除帳本"
+      "owner_cannot_leave": "擁有者不能退出，請先轉讓或刪除帳本",
+      "read_only": "目前帳本是唯讀權限，請聯絡帳本建立者調整角色",
+      "owner_cannot_modify": "不能修改帳本建立者的角色",
+      "user_not_found": "使用者名稱不存在",
+      "member_exists": "TA 已在帳本裡了"
     },
     "template": {
       "name_exists": "範本名稱已存在",
@@ -663,11 +706,22 @@
       "duplicate_participant": "參與方重複了",
       "member_not_found": "參與方不在這個帳本裡",
       "amount_mismatch": "分帳合計必須等於流水金額"
+    },
+    "ai": {
+      "disabled": "已在設定裡關閉 AI 記帳",
+      "not_configured": "還沒設定 AI 模型",
+      "quota_exceeded": "今日次數用完了，明天再來",
+      "upstream_failed": "模型服務暫時無法使用",
+      "timeout": "模型回應逾時，請重試",
+      "bad_response": "模型回應的格式看不懂",
+      "image_unsupported": "只支援 JPG / PNG / WebP",
+      "image_too_large": "圖片太大了，換一張",
+      "nothing_found": "沒辨識出帳單，再試一次"
     }
   },
   "import": {
     "title": "貼上帳單文字",
-    "tip": "支付寶 / 微信匯出的 CSV 直接貼進來",
+    "tip": "支付寶 / 微信匯出的 CSV 直接貼進來，也可以選 JSON 快照回灌",
     "placeholder": "把 CSV 內容貼到這裡，可包含表頭與說明列",
     "clear": "清空",
     "preview": "解析預覽",
@@ -699,9 +753,11 @@
       "generic": "通用 CSV"
     },
     "pickFile": "選檔案",
-    "fileTip": "支援 csv / txt / xlsx",
+    "fileTip": "支援 csv / txt / xlsx / json",
     "fileLoaded": "已讀取 {name}",
-    "pickAppTip": "App 端請把表格內容貼到下面"
+    "pickAppTip": "App 端請把表格內容貼到下面",
+    "statusSkipped": "無法回灌",
+    "jsonAccountHint": "快照裡的帳戶名與現有帳戶對不上的，匯入後不綁定帳戶"
   },
   "recurring": {
     "title": "週期帳單",
@@ -936,9 +992,6 @@
     "switch": "切換",
     "manage": "管理目前帳本",
     "renamed": "已儲存",
-    "invite": "產生邀請碼",
-    "inviteTip": "7 天內有效，對方在下方「加入帳本」裡輸入即可",
-    "inviteDone": "邀請碼已產生",
     "members": "成員",
     "removeMember": "移除",
     "removeMemberTitle": "移除成員",
@@ -952,12 +1005,7 @@
     "removeTitle": "刪除帳本",
     "removeContent": "帳本下的帳單、帳戶、預算都會一起刪除，且無法復原。確定？",
     "removed": "帳本已刪除",
-    "join": "加入帳本",
-    "joinPlaceholder": "輸入 8 位邀請碼",
-    "joinAction": "加入",
-    "joinDone": "已加入帳本",
     "needName": "請輸入帳本名稱",
-    "needCode": "請輸入邀請碼",
     "needLogin": "登入後才能管理帳本",
     "empty": "還沒有帳本",
     "count": "共 {n} 個",
@@ -965,7 +1013,18 @@
     "roleOwner": "擁有者",
     "roleAdmin": "管理員",
     "roleMember": "成員",
-    "defaultTag": "預設"
+    "defaultTag": "預設",
+    "roleViewer": "唯讀",
+    "roleChanged": "角色已更新",
+    "roleSetTitle": "調整成員角色",
+    "roleHint": "唯讀成員能看帳和報表，不能記帳或修改",
+    "audit": "操作記錄",
+    "readOnly": "目前帳本唯讀",
+    "addMember": "新增成員",
+    "addMemberPlaceholder": "對方註冊時用的使用者名稱",
+    "addMemberAction": "加入帳本",
+    "addMemberHint": "直接把已註冊的帳號拉進來，對方無需確認；預設是成員，加入後點成員可調整角色",
+    "addMemberDone": "已把 {name} 加入帳本"
   },
   "splits": {
     "editTitle": "分帳明細",
@@ -996,5 +1055,69 @@
     "needAmount": "參與方金額要大於 0",
     "saved": "分帳已儲存",
     "cleared": "分帳已清空"
+  },
+  "audit": {
+    "title": "操作記錄",
+    "tip": "只記錄協作類改動：成員、帳本設定與流水刪除，保留 90 天。",
+    "empty": "還沒有操作記錄",
+    "loadMore": "載入更多",
+    "inviteCreate": "生成了邀請碼 {code}",
+    "inviteRevoke": "撤銷了邀請碼 {code}",
+    "memberJoin": "{name} 以{role}身分加入",
+    "memberRemove": "移除了成員 {name}",
+    "memberLeave": "{name} 退出了帳本",
+    "memberRole": "角色從{from}改為{to}",
+    "ledgerRename": "帳本改名為「{name}」",
+    "ledgerIcon": "更換了帳本圖示",
+    "ledgerDelete": "刪除了帳本",
+    "transactionDelete": "刪除了一筆 {amount} 的流水",
+    "memberAdd": "{name} 以{role}身分被加入"
+  },
+  "ai": {
+    "expandHint": "一句話記帳 · 拍照識別",
+    "entryTitle": "一句話／拍照記帳",
+    "working": "辨識中…",
+    "textPlaceholder": "例如：午餐 32 元，計程車 18 元",
+    "textAction": "辨識",
+    "receiptAction": "📷 辨識收據",
+    "draftTip": "只回填表單，按儲存才入帳",
+    "textRequired": "先說一句話",
+    "nothingFound": "沒辨識出金額，換個說法試試",
+    "applied": "AI 已辨識，請核對後儲存",
+    "receiptFailed": "選圖失敗，請重試",
+    "title": "AI 記帳",
+    "tip": "用收據或一句話產生草稿，確認後才入帳，不會自動改動你的帳。",
+    "usedToday": "今日已用",
+    "dailyQuota": "每日額度",
+    "keySource": "金鑰來源",
+    "enable": "啟用 AI 記帳",
+    "enableTip": "關閉後編輯頁不再顯示 AI 入口",
+    "stateOff": "已關閉",
+    "stateUnset": "未設定金鑰",
+    "stateReady": "就緒",
+    "sourceUser": "我的金鑰",
+    "sourceServer": "伺服器金鑰",
+    "sourceNone": "未設定",
+    "quotaUnlimited": "不限",
+    "presets": "快速填入",
+    "presetsTip": "點一下填入網址和模型",
+    "config": "模型設定",
+    "baseUrl": "介面網址",
+    "baseUrlPlaceholder": "https://api.openai.com/v1",
+    "model": "模型名稱",
+    "modelPlaceholder": "如 gpt-4o-mini",
+    "apiKey": "金鑰",
+    "apiKeyPlaceholder": "貼上 API Key",
+    "clearKey": "清除",
+    "quotaField": "每日次數",
+    "quotaPlaceholder": "0 表示不限",
+    "test": "測試連線",
+    "presetApplied": "已填入 {name}",
+    "saved": "已儲存",
+    "quotaInvalid": "每日次數填 0 或正整數",
+    "keyCleared": "已清除金鑰",
+    "testOk": "連線正常：{model}",
+    "privacyTitle": "隱私",
+    "privacy": "圖片只傳給你的模型服務商辨識，伺服器不保存；金鑰只存在你的帳號下。"
   }
 }

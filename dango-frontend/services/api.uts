@@ -1,7 +1,9 @@
 import { API_BASE } from '@/config.uts'
 import { t } from '@/i18n/index'
+import { clearSession, saveSession } from '@/utils/session.uts'
 
-// token 只放内存，应用重启后需要重新登录（按「不用本地储存」的约束）
+// token 同时放内存与本地存储：冷启动由 auth store 的 restore() 恢复，
+// 登出或续期失败时清掉，避免带着死令牌一直 401
 let authToken = ''
 // 当前账本：空串 = 后端的默认账本（默认账本 id 就等于 user_id）
 let currentLedgerId = ''
@@ -13,7 +15,14 @@ export function setAuthToken(token: string): void {
 	if (token == '') {
 		tokenExpiresAt = 0
 		currentLedgerId = ''
+		clearSession()
 	}
+}
+
+/** 冷启动恢复会话：令牌与到期时刻一起写回，之后的请求才会自动续期。 */
+export function restoreAuthToken(token: string, expiresAt: number): void {
+	authToken = token
+	tokenExpiresAt = expiresAt
 }
 
 /**
@@ -22,6 +31,7 @@ export function setAuthToken(token: string): void {
  */
 export function setCurrentLedgerId(id: string): void {
 	currentLedgerId = id
+	if (authToken != '') saveSession(authToken, tokenExpiresAt, currentLedgerId)
 }
 
 export function getCurrentLedgerId(): string {
@@ -37,10 +47,16 @@ function rememberToken(data: any): void {
 	}
 	const seconds = data != null && data.expires_in != null ? Number(data.expires_in) : 0
 	tokenExpiresAt = seconds > 0 ? Date.now() + seconds * 1000 : 0
+	saveSession(authToken, tokenExpiresAt, currentLedgerId)
 }
 
 export function getAuthToken(): string {
 	return authToken
+}
+
+/** 令牌到期时刻（毫秒）：会话恢复与持久化都要用。 */
+export function getTokenExpiresAt(): number {
+	return tokenExpiresAt
 }
 
 export function hasAuthToken(): boolean {
@@ -269,6 +285,7 @@ export const api: any = {
 			const data = await request('POST', '/api/auth/logout-all', {})
 			authToken = ''
 			currentLedgerId = ''
+			clearSession()
 			return data
 		}
 	},
@@ -291,14 +308,20 @@ export const api: any = {
 		async members(id: string): Promise<any> {
 			return await request('GET', '/api/ledgers/' + id + '/members')
 		},
-		async invite(id: string): Promise<any> {
-			return await request('POST', '/api/ledgers/' + id + '/invites', {})
-		},
-		async join(code: string): Promise<any> {
-			return await request('POST', '/api/ledgers/join', { code: code })
+		async addMember(id: string, username: string, role: string = 'member'): Promise<any> {
+			return await request('POST', '/api/ledgers/' + id + '/members', { username: username, role: role })
 		},
 		async removeMember(id: string, memberId: string): Promise<any> {
 			return await request('DELETE', '/api/ledgers/' + id + '/members/' + memberId)
+		},
+		async setMemberRole(id: string, memberId: string, role: string): Promise<any> {
+			// 同 update：小程序不支持 PATCH，后端有 PUT 别名
+			return await request('PUT', '/api/ledgers/' + id + '/members/' + memberId, { role: role })
+		},
+		async audit(id: string, before: string = '', limit: number = 50): Promise<any> {
+			let url = '/api/ledgers/' + id + '/audit?limit=' + limit.toString()
+			if (before != '') url = url + '&before=' + encodeURIComponent(before)
+			return await request('GET', url)
 		}
 	},
 	notifications: {
@@ -393,6 +416,14 @@ export const api: any = {
 		},
 		async remove(id: string): Promise<any> {
 			return await request('DELETE', '/api/transactions/' + id)
+		},
+		/** 批量删除：一次最多 200 条，返回 { deleted, skipped } */
+		async batchRemove(ids: string[]): Promise<any> {
+			return await request('POST', '/api/transactions/batch-delete', { ids: ids })
+		},
+		/** 批量改分类：转账与类型不匹配的行后端会跳过，返回 { updated, skipped } */
+		async batchCategory(ids: string[], categoryId: string): Promise<any> {
+			return await request('POST', '/api/transactions/batch-category', { ids: ids, category_id: categoryId })
 		}
 	},
 	splits: {
@@ -506,6 +537,9 @@ export const api: any = {
 		},
 		async pin(id: string, pinned: boolean): Promise<any> {
 			return await request('PATCH', '/api/quick-notes/' + id + '/pin', { pinned: pinned })
+		},
+		async rename(id: string, text: string): Promise<any> {
+			return await request('PUT', '/api/quick-notes/' + id, { text: text })
 		}
 	},
 	trash: {
@@ -585,6 +619,31 @@ export const api: any = {
 			return await request('PUT', '/api/fx/' + code, { rate: rate })
 		}
 	},
+	ai: {
+		async status(): Promise<any> {
+			return await request('GET', '/api/ai/status')
+		},
+		async settings(): Promise<any> {
+			return await request('GET', '/api/ai/settings')
+		},
+		async updateSettings(payload: any): Promise<any> {
+			return await request('PUT', '/api/ai/settings', payload)
+		},
+		async test(): Promise<any> {
+			return await request('POST', '/api/ai/test', {})
+		},
+		// 一句话记账：只回草稿，不落库
+		async draftFromText(text: string): Promise<any> {
+			return await request('POST', '/api/ai/text', { text: text })
+		},
+		// 拍照记账：图片只在这一层转发给模型，服务端不存盘
+		async draftFromReceipt(filePath: string): Promise<any> {
+			return await uploadFile('/api/ai/receipt', filePath, 60000)
+		},
+		async suggestCategory(note: string, type: string = 'expense'): Promise<any> {
+			return await request('POST', '/api/ai/suggest-category', { note: note, type: type })
+		}
+	},
 	receipts: {
 		async list(transactionId: string): Promise<any> {
 			return await request('GET', '/api/transactions/' + transactionId + '/receipts')
@@ -618,7 +677,7 @@ export function exportUrl(format: string, month: string): string {
 }
 
 /** 带鉴权头上传单个文件（小票），返回后端 JSON。 */
-export function uploadFile(path: string, filePath: string): Promise<any> {
+export function uploadFile(path: string, filePath: string, timeout: number = 20000): Promise<any> {
 	return new Promise((resolve, reject) => {
 		const header: any = {}
 		if (authToken != '') {
@@ -629,7 +688,7 @@ export function uploadFile(path: string, filePath: string): Promise<any> {
 			filePath: filePath,
 			name: 'file',
 			header: header,
-			timeout: 20000,
+			timeout: timeout,
 			success: (res: any) => {
 				let body: any = null
 				try {

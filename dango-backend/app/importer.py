@@ -147,6 +147,12 @@ def _fingerprint(order: str, occurred_at: str, amount: int, tx_type: str, note: 
     return "h:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
+def fingerprint_of(order: str, occurred_at: str, amount: int, tx_type: str, note: str) -> str:
+    """对外暴露的指纹：导入与 JSON 回灌共用同一套规则，保证两边幂等口径一致。"""
+
+    return _fingerprint(order, occurred_at, amount, tx_type, note)
+
+
 def _split_lines(text: str) -> list[str]:
     payload = text.replace("\ufeff", "").replace("\r\n", "\n").replace("\r", "\n")
     return [line for line in payload.split("\n") if line.strip()]

@@ -22,7 +22,7 @@ const SIZES = argValue(process.argv, 'sizes', '390x844,360x740,820x1180')
 const PAGES = [
   'index', 'list', 'stats', 'edit', 'accounts', 'categories', 'calendar', 'budget',
   'import', 'recurring', 'annual', 'trash', 'security', 'mine',
-  'ledgers', 'splits', 'tags', 'notifications', 'templates', 'debts', 'goals', 'fx',
+  'ledgers', 'splits', 'tags', 'notifications', 'templates', 'debts', 'goals', 'fx', 'audit', 'ai',
 ]
 
 const DIAG = String.raw`(() => {
@@ -91,7 +91,12 @@ try {
     let loggedIn = false
     for (let i = 0; i < 16 && !loggedIn; i++) {
       await page.wait(500)
-      loggedIn = await page.js('(document.querySelectorAll("input[type=password]").length === 0) && document.body.innerText.indexOf(' + JSON.stringify(USER) + ') >= 0')
+      loggedIn = await page.js('document.querySelectorAll("input[type=password]").length === 0')
+    }
+    if (loggedIn) {
+      // 登录成功会自动跳回首页，而首页不显示账号名，回「我的」才能确认身份
+      await goto('mine')
+      loggedIn = await page.js('document.body.innerText.indexOf(' + JSON.stringify(USER) + ') >= 0')
     }
     if (!loggedIn) console.log('提示：登录未完成，后续截图/体检是未登录态')
   }

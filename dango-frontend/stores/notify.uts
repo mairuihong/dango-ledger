@@ -1,0 +1,43 @@
+import { ref } from 'vue'
+import { defineStore } from 'pinia'
+import { api } from '@/services/api.uts'
+import { useAuthStore } from '@/stores/auth.uts'
+
+/**
+ * 未读通知数：底栏红点共享一份状态。
+ * 每次页面重建都会 mount 一次底栏，用 60 秒节流避免切 tab 就多打一个请求；
+ * 通知页里读/删之后直接 setUnread，红点即时跟上。
+ */
+export const useNotifyStore = defineStore('notify', () => {
+	const unread = ref(0)
+	const at = ref(0)
+
+	async function refresh(force: boolean = false): Promise<void> {
+		const auth = useAuthStore()
+		if (!auth.loggedIn) {
+			unread.value = 0
+			return
+		}
+		const now = Date.now()
+		if (!force && now - at.value < 60000) return
+		at.value = now
+		try {
+			const data = await api.notifications.unread()
+			unread.value = Number(data.unread != null ? data.unread : 0)
+		} catch (error) {
+			// 网络抖动不打扰用户：保留旧值，下个页面再试
+		}
+	}
+
+	function setUnread(value: number): void {
+		unread.value = value < 0 ? 0 : value
+		at.value = Date.now()
+	}
+
+	function clear(): void {
+		unread.value = 0
+		at.value = 0
+	}
+
+	return { unread, refresh, setUnread, clear }
+})

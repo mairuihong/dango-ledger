@@ -75,6 +75,12 @@ export const useLedgerStore = defineStore('ledger', () => {
 		await loadQuickNotes()
 	}
 
+	/** 改名：后端会按新文本去重，撞名时抛「已存在同名常用备注」 */
+	async function renameQuickNote(id: string, text: string): Promise<void> {
+		await api.quickNotes.rename(id, text)
+		await loadQuickNotes()
+	}
+
 	/** 置顶 / 取消置顶常用备注（列表里置顶的排在前面） */
 	async function pinQuickNote(id: string, pinned: boolean): Promise<void> {
 		await api.quickNotes.pin(id, pinned)
@@ -91,6 +97,22 @@ export const useLedgerStore = defineStore('ledger', () => {
 		} finally {
 			loading.value = false
 		}
+	}
+
+	/** 离线兜底：分类/账户字典也一起灌进来，否则离线时行里的图标与名称会是空的。 */
+	function hydrateDicts(categoryRows: any[], accountRows: any[], balance: number = 0): void {
+		if (categoryRows != null && categoryRows.length > 0) categories.value = categoryRows
+		if (accountRows != null && accountRows.length > 0) {
+			accounts.value = accountRows
+			totalBalance.value = balance
+		}
+	}
+
+	/** 离线兜底：把缓存里的列表直接灌进来，不发请求。 */
+	function hydrateTransactions(items: any[], totalCount: number): void {
+		transactions.value = items
+		total.value = totalCount
+		page.value = 1
 	}
 
 	async function loadMore(month: string = '', keyword: string = '', filters: any = null): Promise<void> {
@@ -169,6 +191,24 @@ export const useLedgerStore = defineStore('ledger', () => {
 		await loadAccounts(true)
 	}
 
+	/** 批量删除：返回真正删掉的条数，列表里同步移除 */
+	async function batchRemoveTransactions(ids: string[]): Promise<number> {
+		const result = await api.transactions.batchRemove(ids)
+		for (let index = 0; index < ids.length; index++) dropTransaction(ids[index])
+		await loadAccounts(true)
+		return result.deleted as number
+	}
+
+	/** 批量改分类：返回更新条数；列表项的分类就地刷新，避免整页重拉 */
+	async function batchSetCategory(ids: string[], categoryId: string): Promise<number> {
+		const result = await api.transactions.batchCategory(ids, categoryId)
+		for (let index = 0; index < transactions.value.length; index++) {
+			const item = transactions.value[index]
+			if (ids.indexOf(item.id) >= 0) item.category_id = categoryId
+		}
+		return result.updated as number
+	}
+
 	async function createAccount(name: string, type: string, initialBalance: number, extra: any = null): Promise<void> {
 		await api.accounts.create(name, type, initialBalance, extra)
 		await loadAccounts(true)
@@ -236,6 +276,8 @@ export const useLedgerStore = defineStore('ledger', () => {
 		transactions,
 		monthTransactions,
 		total,
+		hydrateTransactions,
+		hydrateDicts,
 		page,
 		pageSize,
 		loading,
@@ -245,12 +287,15 @@ export const useLedgerStore = defineStore('ledger', () => {
 		loadQuickNotes,
 		addQuickNote,
 		removeQuickNote,
+		renameQuickNote,
 		loadTransactions,
 		loadMore,
 		loadMonthTransactions,
 		createTransaction,
 		updateTransaction,
 		removeTransaction,
+		batchRemoveTransactions,
+		batchSetCategory,
 		createAccount,
 		updateAccount,
 		removeAccount,

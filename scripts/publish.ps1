@@ -32,6 +32,10 @@ if ($LASTEXITCODE -ne 0 -or ($info -join " ") -match "^\s*$") {
 }
 Write-Host "当前登录：$($info -join ' ')"
 
+# web / mp-weixin 在 unpackage/dist/build 下；app-android 的 wgt 资源在 unpackage/resources 下
+$dist = Join-Path $frontend "unpackage\dist\build"
+$appDist = Join-Path $frontend "unpackage\resources\app-android\__UNI__3556FD4\www"
+
 $failed = @()
 $notLoggedIn = $false
 
@@ -40,6 +44,25 @@ foreach ($platform in ($Platforms -split ",")) {
     if ([string]::IsNullOrWhiteSpace($p)) { continue }
     Write-Host ""
     Write-Host "==> 发行 $p"
+
+    # 每次发布前清空旧产物：HBuilderX 的增量编译偶尔会留下新 wxml + 旧 js，
+    # 小程序端表现为 {{插值}} 渲染成编译器内部 id（如 e34_4a），必须全量重编。
+    $cleanTarget = switch ($p) {
+        "web" { Join-Path $dist "web" }
+        "mp-weixin" { Join-Path $dist "mp-weixin" }
+        "app-android" { $appDist }
+        default { "" }
+    }
+    if ($cleanTarget -and (Test-Path $cleanTarget)) {
+        try {
+            Remove-Item -Recurse -Force $cleanTarget -ErrorAction Stop
+            Write-Host "  已清理旧产物：$cleanTarget"
+        } catch {
+            Write-Host "  旧产物清理失败（多半是微信开发者工具占用），先执行 cli.bat close --project <产物目录> 再重发：$cleanTarget"
+            $failed += $p
+            continue
+        }
+    }
 
     switch ($p) {
         "web" { $out = & $Cli publish web --project $frontend 2>&1 }
@@ -62,13 +85,16 @@ foreach ($platform in ($Platforms -split ",")) {
     }
 }
 
-$dist = Join-Path $frontend "unpackage\dist\build"
-foreach ($dir in @("web", "mp-weixin", "app-android\__UNI__3556FD4\www")) {
+foreach ($dir in @("web", "mp-weixin")) {
     $target = Join-Path $dist $dir
     if (Test-Path $target) {
         $size = (Get-ChildItem -Recurse -File $target | Measure-Object -Property Length -Sum).Sum
         Write-Host ("产物 {0}：{1:N1} KB" -f $dir, ($size / 1KB))
     }
+}
+if (Test-Path $appDist) {
+    $size = (Get-ChildItem -Recurse -File $appDist | Measure-Object -Property Length -Sum).Sum
+    Write-Host ("产物 app-android：{0:N1} KB" -f ($size / 1KB))
 }
 
 if ($notLoggedIn) {
@@ -88,5 +114,5 @@ if ($failed.Count -gt 0) {
 }
 
 Write-Host ""
-Write-Host "三端发行完成。产物在 dango-frontend\unpackage\dist\build\"
+Write-Host "三端发行完成。web / mp-weixin 在 unpackage\dist\build\，app-android 在 unpackage\resources\app-android\"
 Write-Host "建立漂移基线：node scripts\patch-dist.mjs --stamp"

@@ -123,21 +123,17 @@ def test_split_duplicate_participant(client: TestClient) -> None:
 
 def test_split_settle_and_lock(client: TestClient, db) -> None:
     token, alice_id = _new_user(client)
-    invite = client.post("/api/ledgers", headers=auth_headers(token), json={"name": "合租"})
-    assert invite.status_code == 201, invite.text
-    ledger_id = invite.json()["id"]
+    created_ledger = client.post("/api/ledgers", headers=auth_headers(token), json={"name": "合租"})
+    assert created_ledger.status_code == 201, created_ledger.text
+    ledger_id = created_ledger.json()["id"]
 
     bob_token, bob_id = _new_user(client, "bob")
-    code_resp = client.post(
-        f"/api/ledgers/{ledger_id}/invites", headers=auth_headers(token), json={}
+    added = client.post(
+        f"/api/ledgers/{ledger_id}/members",
+        headers=auth_headers(token),
+        json={"username": "bob"},
     )
-    assert code_resp.status_code == 201, code_resp.text
-    joined = client.post(
-        "/api/ledgers/join",
-        headers=auth_headers(bob_token),
-        json={"code": code_resp.json()["code"]},
-    )
-    assert joined.status_code == 200, joined.text
+    assert added.status_code == 201, added.text
 
     tx = _expense(client, token, ledger_id=ledger_id, amount=6000)
     created = _put_splits(
@@ -165,7 +161,8 @@ def test_split_settle_and_lock(client: TestClient, db) -> None:
         "SELECT kind, user_id FROM notifications WHERE user_id = ? AND deleted_at IS NULL",
         (bob_id,),
     )
-    assert [row["kind"] for row in notes] == ["split.settled"]
+    # 被加进账本时也会收到一条 ledger.added，这里只看分账结清
+    assert [row["kind"] for row in notes if row["kind"] == "split.settled"] == ["split.settled"]
 
     blocked = _put_splits(
         client, token, tx["id"], [{"participant": "alice", "amount": 6000}], ledger_id=ledger_id

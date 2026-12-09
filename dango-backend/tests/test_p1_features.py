@@ -457,3 +457,24 @@ def test_import_file_csv_and_xlsx(client: TestClient) -> None:
         files={"file": ("empty.csv", b"", "text/csv")},
     )
     assert empty.status_code == 400, empty.text
+
+
+def test_tag_library_orders_by_recent_use(client: TestClient) -> None:
+    """记账页标签只有一行：用过的排最前，没用过的保持种子顺序。"""
+
+    token = register(client)["token"]
+    account = create_account(client, token)
+    category = find_category(client, token, "餐饮", "expense")
+    create_transaction(
+        client,
+        token,
+        account_id=account["id"],
+        category_id=category["id"],
+        amount=2400,
+        tags=["外卖"],
+    )
+
+    library = _library(client, token)
+    assert library["items"][0]["tag"] == "外卖"
+    assert library["items"][0]["count"] == 1
+    assert library["items"][1]["tag"] == "刚需"

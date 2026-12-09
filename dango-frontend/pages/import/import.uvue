@@ -47,6 +47,7 @@
 				</view>
 			</view>
 			<text v-if="preview.data.truncated" class="tiny warn">{{ t('import.truncated') }}</text>
+			<text v-if="preview.data.format === 'json'" class="tiny">{{ t('import.jsonAccountHint') }}</text>
 
 			<view v-for="(row, index) in preview.data.rows" :key="index" class="import-row">
 				<view class="import-main">
@@ -147,6 +148,7 @@
 		if (row.status === 'ok' || row.status === 'importable') return t('import.statusImportable')
 		if (row.status === 'refunded_or_closed') return t('import.statusClosed')
 		if (row.status === 'duplicate_in_file') return t('import.statusDuplicateFile')
+		if (row.status === 'skip') return t('import.statusSkipped')
 		return t('import.statusInvalid')
 	}
 
@@ -178,7 +180,7 @@
 		}
 		const input: any = doc.createElement('input')
 		input.type = 'file'
-		input.accept = '.csv,.txt,.xlsx,.xlsm'
+		input.accept = '.csv,.txt,.xlsx,.xlsm,.json'
 		input.onchange = (): void => {
 			onH5Pick(anyGlobal, input)
 		}

@@ -13,6 +13,9 @@ from .config import Settings
 from .db import Database
 from .errors import AppError
 
+# 会改数据的方法；viewer 对这些一律 403
+_WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+
 bearer_scheme = HTTPBearer(
     auto_error=False,
     description="Authorization: Bearer <token>",
@@ -103,7 +106,7 @@ def get_ledger_id(
 
     row = db.fetchone(
         """
-        SELECT 1
+        SELECT m.role
         FROM ledgers l
         JOIN ledger_members m
           ON m.ledger_id = l.id AND m.user_id = ? AND m.deleted_at IS NULL
@@ -113,4 +116,11 @@ def get_ledger_id(
     )
     if row is None:
         raise AppError("ledger.not_found", status.HTTP_404_NOT_FOUND, "账本不存在或没有访问权限")
+    # viewer 是只读角色：读接口照常，写接口统一在这里挡下，避免每个路由各写一遍
+    if str(row["role"]) == "viewer" and request.method.upper() in _WRITE_METHODS:
+        raise AppError(
+            "ledger.read_only",
+            status.HTTP_403_FORBIDDEN,
+            "当前账本是只读权限，请联系账本创建者调整角色",
+        )
     return raw

@@ -105,6 +105,23 @@ class Settings:
     # 周期账单后台调度：没人打开前端时也按小时级周期自动补记（测试里关掉）
     recurring_scheduler: bool = True
     recurring_interval_seconds: int = 6 * 60 * 60
+    # 后台维护：每天热备份一次（保留 backup_keep 份），回收站软删数据保留 trash_retention_days 天
+    backup_enabled: bool = True
+    backup_dir: Path = BASE_DIR / "backups"
+    backup_keep: int = 7
+    trash_retention_days: int = 30
+    # 信用卡还款提醒：还款日前 N 天推送（0 表示关闭）
+    credit_remind_days: int = 3
+    # AI 记账：服务端默认模型配置。留空则由用户在「AI 设置」页填自己的 Key
+    ai_enabled: bool = False
+    ai_base_url: str = ""
+    ai_model: str = ""
+    ai_api_key: str = ""
+    ai_timeout_seconds: int = 20
+    # 每人每天 AI 识别次数上限（0 表示不限）
+    ai_daily_quota: int = 30
+    ai_max_image_bytes: int = 4 * 1024 * 1024
+    maintenance_interval_seconds: int = 60 * 60
     app_name: str = "团子账本 · Dango Ledger"
     version: str = "1.0.0"
 
@@ -157,4 +174,20 @@ class Settings:
             docs_enabled=_env_bool("DANGO_DOCS", not is_prod),
             recurring_scheduler=_env_bool("DANGO_RECURRING_SCHEDULER", True),
             recurring_interval_seconds=max(60, _env_int("DANGO_RECURRING_INTERVAL", 6 * 60 * 60)),
+            backup_enabled=_env_bool("DANGO_BACKUP", True),
+            # 备份默认丢在库文件旁边的 backups/，部署时跟着数据卷走
+            backup_dir=_resolve_database_path(
+                os.getenv("DANGO_BACKUP_DIR") or str(database_path.parent / "backups")
+            ),
+            backup_keep=max(1, _env_int("DANGO_BACKUP_KEEP", 7)),
+            trash_retention_days=max(0, _env_int("DANGO_TRASH_RETENTION_DAYS", 30)),
+            credit_remind_days=max(0, _env_int("DANGO_CREDIT_REMIND_DAYS", 3)),
+            ai_enabled=_env_bool("DANGO_AI", False),
+            ai_base_url=(os.getenv("DANGO_AI_BASE_URL") or "").strip(),
+            ai_model=(os.getenv("DANGO_AI_MODEL") or "").strip(),
+            ai_api_key=(os.getenv("DANGO_AI_API_KEY") or "").strip(),
+            ai_timeout_seconds=max(5, _env_int("DANGO_AI_TIMEOUT", 20)),
+            ai_daily_quota=max(0, _env_int("DANGO_AI_DAILY_QUOTA", 30)),
+            ai_max_image_bytes=max(64 * 1024, _env_int("DANGO_AI_MAX_IMAGE", 4 * 1024 * 1024)),
+            maintenance_interval_seconds=max(300, _env_int("DANGO_MAINTENANCE_INTERVAL", 60 * 60)),
         )

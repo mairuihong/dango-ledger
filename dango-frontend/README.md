@@ -3,14 +3,15 @@
 团子账本 / Dango Ledger 的客户端。**uni-app x 蒸汽模式**（`manifest.json` 里 `"uni-app-x": { "vapor": true }`），Vue 3 组合式 API + Pinia，页面全部 `.uvue`，脚本用 `<script setup lang="uts">`。
 
 - 所有业务数据走 HTTP，**前端不落盘、不做离线同步**，服务端 SQLite 是唯一数据源。
-- token 只放内存，重启应用需重新登录。
+- token 存在本地 storage（`utils/session.uts`），启动即 `auth.restore()` 并用 `/api/auth/me` 校验；退出登录与全端登出会清掉。
+- 离线只有只读快照：首页 / 账单 / 报表断网时回填上次缓存，不排队、不补传。
 - 5 种语言：简体中文 / 繁體中文 / English / 日本語 / 한국어。
 
 ## 目录结构
 
 ```
 dango-frontend/
-├─ pages/            22 个页面（一页一目录，页面文件与目录同名）
+├─ pages/            24 个页面（一页一目录，页面文件与目录同名）
 ├─ components/       DangoTabBar / EmptyState / LoginHint / NetBanner / ReceiptBlock / TransactionRow
 ├─ stores/           auth / books / budget / ledger / stats（Pinia）
 ├─ services/
@@ -29,6 +30,9 @@ dango-frontend/
 │  ├─ theme.ts       主题令牌与切换
 │  ├─ chrome.ts      useChrome：主题刷新 + 本地化标题
 │  ├─ async.uts      settleAll：并发等全部结束再抛首个错误
+│  ├─ ai-presets.uts 预置模型供应商（放 .uvue 里会被静态检查当成接口调用）
+│  ├─ offline.uts    离线只读快照（列表 + 页面级 scope）
+│  ├─ session.uts    token / 当前账本持久化
 │  └─ export-browser.ts  H5 导出下载
 ├─ config.uts        API_BASE / LAN_HOST / API_PORT
 ├─ main.uts          createSSRApp + Pinia
@@ -37,18 +41,19 @@ dango-frontend/
 └─ pages.json        路由（无原生 tabBar）
 ```
 
-## 页面（22）
+## 页面（24）
 
 | 页面 | 路径 | 做什么 |
 | --- | --- | --- |
 | 首页 | `pages/index/index` | 本月收支概览、账户余额、最近流水、快捷入口 |
 | 账单 | `pages/list/list` | 按月流水、类型/分类/账户/标签筛选、搜索、日历入口 |
 | 报表 | `pages/stats/stats` | 分类占比、维度对比、月度趋势 |
+| AI 记账 | `pages/ai/ai` | 模型预设、地址 / 模型 / 密钥 / 每日次数、连通测试、当日用量 |
 | 消息 | `pages/notifications/notifications` | 未读角标、只看未读、全部已读、逐条切换与删除、加载更多 |
 | 我的 | `pages/mine/mine` | 账本切换、主题、语言、消息入口、各功能入口、账号 |
 | 记账/编辑 | `pages/edit/edit` | 算式键盘、分类/账户/标签/日期、小票、分账入口 |
 | 账户 | `pages/accounts/accounts` | 账户列表、新建、余额重算 |
-| 账本 | `pages/ledgers/ledgers` | 账本切换、新建改名、成员与邀请码 |
+| 账本 | `pages/ledgers/ledgers` | 账本切换、新建改名、成员（按用户名添加 / 改角色 / 移除） |
 | AA 分账 | `pages/splits/splits` | 无参=总览；`?tx=<id>`=单笔分账编辑 |
 | 分类 | `pages/categories/categories` | 系统分类（只读）+ 自定义分类 |
 | 日历 | `pages/calendar/calendar` | 每月每日收支，点选看当日明细 |
@@ -74,7 +79,7 @@ dango-frontend/
 
 - `services/api.uts`：`uni.request` 封装；自动带 `Authorization`；模块级 `currentLedgerId` 注入 `X-Ledger-Id`；401 时先尝试 `/api/auth/refresh`，**只对 `GET` 或带 `client_request_id` 的写请求重放**，避免重复记账。
 - `stores/auth.uts`：登录态、用户信息、token 生命周期。
-- `stores/books.uts`：账本列表、当前账本、切换/新建/改名/删除、成员与邀请。
+- `stores/books.uts`：账本列表、当前账本、切换/新建/改名/删除、成员（按用户名添加 / 改角色 / 移除）。
 - `stores/ledger.uts` / `stores/stats.uts` / `stores/budget.uts`：账户与分类字典、统计缓存、预算。
 - 首屏并发：首页 5 个请求、账单 4 个、报表 4 个、日历 2 个、编辑页 4 个，统一用 `settleAll()`（`utils/async.uts`）而不是 `Promise.all`。
 - 账单页下拉刷新 + 触底自动续页（`onReachBottom`），底部「加载更多」按钮保留作兜底。
@@ -83,7 +88,7 @@ dango-frontend/
 ## 国际化
 
 - 入口在「我的」页语言行，选项由 `i18n/index.ts` 的 `SUPPORTED_LOCALES` 生成；选择写入 `app.locale` 并即时生效。
-- 5 份语言包各 **880 key**、31 个顶层段；源语言 `zh-Hans`，兜底 `en`；检查脚本同时做反向检查（未被引用的 key 报警）。
+- 5 份语言包各 **993 key**、34 个顶层段；源语言 `zh-Hans`，兜底 `en`；检查脚本同时做反向检查（未被引用的 key 报警）。
 - H5 端 `zh-Hant` / `ja` / `ko` 用动态 `import()` 按需加载；小程序与 App 端静态导入（包体已计入预算）。
 - 模板里不写中文字面量；`computed` 内调 `t()` 才能随语言变化；复数用 `tn(key, n)`；月份/星期/今天昨天走 `utils/date.uts` + `date.*`，不依赖 `Intl`。
 - 通知文案不在服务端翻译：后端只发 `kind` + `payload`，前端按 `notify.kinds.<kind>.title/body` 本地化。
@@ -110,15 +115,15 @@ dango-frontend/
 3. 静态检查与单测（不需要 HBuilderX）：
 
 ```powershell
-node scripts\check-frontend.mjs     # 22 页注册、880 key × 5 对齐、字号/热区契约、包体预算
-node scripts\test-frontend.mjs      # 71 项单测：算式、周起始日、日历空位、复数…
+node scripts\check-frontend.mjs     # 24 页注册、993 key × 5 对齐、字号/热区契约、包体预算
+node scripts\test-frontend.mjs      # 81 项单测：算式、周起始日、日历空位、复数…
 ```
 
 4. 发行产物：`scripts\publish.cmd`（需登录 DCloud），发行后 `node scripts\patch-dist.mjs --stamp` 建基线并还原被改写的 `mp-weixin.appid`。
 
-当前包体：微信小程序 **929.6KB** / 2048KB，H5 **642.4KB**，Android www **369.8KB** / 6144KB；5 语言包共 188.1KB（单语言 ≤48KB）。
+当前发行包体（2026-12-02 实测）：微信小程序 **733.8KB** / 2048KB，H5 **1017.8KB**，Android www **870.8KB** / 6144KB；5 语言包共 216.8KB（单语言 ≤50KB）。
 
-为什么小程序 / App 不拆语言包：这两端没有可靠的运行时 chunk 机制，动态 `import()` 拿不到 JSON，拆分包还要处理主包引用，收益（约 140KB）不抵风险；预算内先静态打包。
+为什么小程序 / App 不拆语言包：这两端没有可靠的运行时 chunk 机制，动态 `import()` 拿不到 JSON，拆分包还要处理主包引用，收益（约 140KB）不抵风险；预算内先静态打包，单语言上限 50KB（ja 48.3KB 已接近）。
 
 ## 约定
 

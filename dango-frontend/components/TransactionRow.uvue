@@ -118,6 +118,34 @@
 </script>
 
 <style>
+	/* 组件样式隔离：App.uvue 里的 .icon-circle / .icon-emoji 不会穿透到组件内部，
+	   小程序端图标因此塌成没有尺寸的灰块。这里补一份与全局同值的定义。 */
+	.icon-circle {
+		width: 88rpx;
+		height: 88rpx;
+		border-radius: 30rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		background-color: var(--surface-2);
+	}
+
+	.icon-emoji {
+		font-size: 40rpx;
+	}
+
+	/* 同上：.tiny / .amount 也是 App.uvue 的全局类，组件内同样拿不到 */
+	.tiny {
+		color: var(--ink-3);
+		font-size: 22rpx;
+	}
+
+	.amount {
+		font-size: 30rpx;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+
 	.tx-row {
 		display: flex;
 		flex-direction: row;

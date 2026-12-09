@@ -35,7 +35,7 @@ def test_cors_preflight_lists_explicit_methods(client):
         headers={
             "Origin": "http://localhost:4173",
             "Access-Control-Request-Method": "POST",
-            "Access-Control-Request-Headers": "authorization,content-type",
+            "Access-Control-Request-Headers": "authorization,content-type,x-ledger-id",
         },
     )
     assert response.status_code in (200, 204)
@@ -44,6 +44,8 @@ def test_cors_preflight_lists_explicit_methods(client):
     assert "*" not in allow_methods
     allow_headers = response.headers.get("access-control-allow-headers", "").lower()
     assert "authorization" in allow_headers
+    # 前端切到共享账本后每个请求都带 X-Ledger-Id；不放行会让预检 400，H5 侧表现为「切账本后所有请求失败」
+    assert "x-ledger-id" in allow_headers
     assert "*" not in allow_headers
 
 

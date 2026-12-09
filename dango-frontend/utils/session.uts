@@ -1,0 +1,47 @@
+/**
+ * 记住登录：把会话快照写进本地存储，下次冷启动自动恢复。
+ * 只存令牌与展示用的用户名，不存密码；退出登录 / 令牌失效时整块清掉。
+ */
+const KEY = 'dango.session'
+
+// 用户名只在页面上展示（「我的」头像区），随会话一起持久化
+let sessionName = ''
+
+export function setSessionUser(name: string): void {
+	sessionName = name
+}
+
+export function saveSession(token: string, expiresAt: number, ledgerId: string): void {
+	if (token == '') {
+		clearSession()
+		return
+	}
+	const payload: any = { token: token, expires_at: expiresAt, ledger_id: ledgerId, username: sessionName }
+	try {
+		uni.setStorageSync(KEY, JSON.stringify(payload))
+	} catch (error) {
+		// 存储写失败（隐私模式/配额）不影响本次会话，只是下次要重新登录
+	}
+}
+
+/** 读本地会话；没有、损坏或被清过都返回 null。 */
+export function loadSession(): any {
+	try {
+		const raw = uni.getStorageSync(KEY)
+		if (raw == null) return null
+		const text = raw.toString()
+		if (text == '') return null
+		return JSON.parse(text)
+	} catch (error) {
+		return null
+	}
+}
+
+export function clearSession(): void {
+	sessionName = ''
+	try {
+		uni.removeStorageSync(KEY)
+	} catch (error) {
+		// 忽略：本来就没有
+	}
+}

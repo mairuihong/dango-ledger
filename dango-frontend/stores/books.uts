@@ -95,23 +95,26 @@ export const useBooksStore = defineStore('books', () => {
 		return list == null ? [] : list
 	}
 
-	async function invite(id: string): Promise<string> {
-		const data = await api.ledgers.invite(id)
-		return data == null || data.code == null ? '' : data.code.toString()
-	}
-
-	async function join(code: string): Promise<any> {
-		const joined = await api.ledgers.join(code)
+	/** 按用户名直接把已有账号拉进账本：不需要邀请码，加完刷新成员列表 */
+	async function addMember(id: string, username: string, role: string = 'member'): Promise<any> {
+		const added = await api.ledgers.addMember(id, username, role)
 		await load()
-		if (joined != null && joined.id != null) {
-			await switchTo(joined.id.toString())
-		}
-		return joined
+		return added
 	}
 
 	async function removeMember(id: string, memberId: string): Promise<void> {
 		await api.ledgers.removeMember(id, memberId)
 		await load()
+	}
+
+	/** 改成员角色：owner 可任命管理员，admin 只能在 member / viewer 之间调 */
+	async function setMemberRole(id: string, memberId: string, role: string): Promise<void> {
+		await api.ledgers.setMemberRole(id, memberId, role)
+	}
+
+	/** 操作记录：before 传上一页最后一条 created_at，空串取第一页 */
+	async function audit(id: string, before: string = '', limit: number = 50): Promise<any> {
+		return await api.ledgers.audit(id, before, limit)
 	}
 
 	return {
@@ -127,8 +130,9 @@ export const useBooksStore = defineStore('books', () => {
 		rename,
 		remove,
 		members,
-		invite,
-		join,
-		removeMember
+		addMember,
+		removeMember,
+		setMemberRole,
+		audit
 	}
 })

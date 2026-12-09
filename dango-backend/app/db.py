@@ -317,6 +317,39 @@ CREATE TABLE IF NOT EXISTS fx_rates (
 # schema 版本表：迁移本身仍是「探测 + 幂等」风格（每条自己判断要不要动手），
 # 这张表只负责记录「已经走到哪一步」，排查线上库和写升级脚本时有个确定答案。
 _SCHEMA_VERSION_SQL = """
+-- 操作审计：账本内的关键写操作留痕（谁在什么时候改了什么），owner/admin 可查。
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id         TEXT PRIMARY KEY,
+    ledger_id  TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    action     TEXT NOT NULL,
+    target     TEXT NOT NULL DEFAULT '',
+    detail     TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+-- AI 记账：每用户一份模型配置。api_key 只在服务端使用，接口返回掩码。
+CREATE TABLE IF NOT EXISTS ai_settings (
+    user_id     TEXT PRIMARY KEY,
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    base_url    TEXT NOT NULL DEFAULT '',
+    model       TEXT NOT NULL DEFAULT '',
+    api_key     TEXT NOT NULL DEFAULT '',
+    daily_quota INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users (id)
+);
+
+-- AI 调用配额：每人每天累计次数，成功后 +1。
+CREATE TABLE IF NOT EXISTS ai_usage (
+    user_id TEXT NOT NULL,
+    day     TEXT NOT NULL,
+    count   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day),
+    FOREIGN KEY (user_id) REFERENCES users (id)
+);
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version    INTEGER PRIMARY KEY,
     name       TEXT NOT NULL,
@@ -366,6 +399,10 @@ MIGRATIONS: tuple[tuple[int, str], ...] = (
     (24, "transaction_splits"),
     # P3：通知中心
     (25, "notifications"),
+    # P3：操作审计日志
+    (26, "audit_logs"),
+    # AI 记账：模型配置 + 每日配额
+    (27, "ai_assistant"),
 )
 
 _MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -580,6 +617,11 @@ CREATE INDEX IF NOT EXISTS idx_categories_ledger
     ON categories (ledger_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_transactions_ledger
     ON transactions (ledger_id, occurred_at DESC);
+-- 列表页排序索引：occurred_at 只到天、同一天靠 created_at/id 兜底，
+-- 列顺序与 ORDER BY 完全一致（含 id DESC）才能消掉 TEMP B-TREE。
+CREATE INDEX IF NOT EXISTS idx_transactions_ledger_order
+    ON transactions (ledger_id, occurred_at DESC, created_at DESC, id DESC)
+    WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_budgets_ledger
     ON budgets (ledger_id, month);
 -- 其余账本隔离表的 ledger_id 索引：原来只有 user_id 索引，多账本切换后
@@ -600,6 +642,9 @@ CREATE INDEX IF NOT EXISTS idx_transaction_tags_ledger
     ON transaction_tags (ledger_id, tag);
 CREATE INDEX IF NOT EXISTS idx_user_tags_ledger
     ON user_tags (ledger_id, deleted_at, sort);
+-- 审计日志：按账本倒序翻页
+CREATE INDEX IF NOT EXISTS idx_audit_logs_ledger
+    ON audit_logs (ledger_id, created_at DESC);
 """
 
 _REBUILD_BUDGETS_SQL = """

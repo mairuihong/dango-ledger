@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import calendar
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -24,6 +26,22 @@ _STATS_FILTER = """
     AND t.occurred_at >= ?
     AND t.occurred_at < ?
 """
+
+
+def _percent(part: int, total: int) -> int:
+    """整数百分比，四舍五入；分母为 0 时返回 0。"""
+
+    if total <= 0:
+        return 0
+    return int(round(part * 100 / total))
+
+
+def _change(current: int, previous: int) -> float | None:
+    """相对上月的百分比变化；上月没有数据时返回 None。"""
+
+    if previous == 0:
+        return None
+    return round((current - previous) * 100 / previous, 1)
 
 
 def _category_items(
@@ -226,12 +244,53 @@ def overview(
             }
         )
 
+    # 环比与储蓄率：上月同期同口径，给「这个月花得比上月多还是少」一个直接答案。
+    previous_month = shift_month(target_month, -1)
+    previous_start, previous_end = month_range(previous_month)
+    previous_row = db.fetchone(
+        f"""
+        SELECT
+            COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0)
+                AS income,
+            COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0)
+                AS expense
+        FROM transactions t
+        WHERE {_STATS_FILTER}
+        """,
+        (user_id, previous_start, previous_end),
+    )
+    previous_income = int(previous_row["income"]) if previous_row is not None else 0
+    previous_expense = int(previous_row["expense"]) if previous_row is not None else 0
+
+    today = datetime.now(timezone.utc).date()
+    month_year, month_number = (int(part) for part in target_month.split("-"))
+    days_in_month = calendar.monthrange(month_year, month_number)[1]
+    is_current = (month_year, month_number) == (today.year, today.month)
+    elapsed_days = today.day if is_current else days_in_month
+    elapsed_days = max(1, min(elapsed_days, days_in_month))
+
     return {
         "month": target_month,
         "income": income,
         "expense": expense,
         "balance": income - expense,
         "transaction_count": transaction_count,
+        "savings_rate": _percent(income - expense, income),
+        "previous": {
+            "month": previous_month,
+            "income": previous_income,
+            "expense": previous_expense,
+            "balance": previous_income - previous_expense,
+        },
+        # 相对上月的百分比变化；上月为 0 时给 None，前端显示「—」而不是 100%。
+        "expense_change": _change(expense, previous_expense),
+        "income_change": _change(income, previous_income),
+        # 当月按「已过天数」线性外推；历史月份不预测，直接等于实际值。
+        "forecast_expense": (
+            int(round(expense / elapsed_days * days_in_month)) if is_current else expense
+        ),
+        "elapsed_days": elapsed_days,
+        "days_in_month": days_in_month,
         "categories": categories,
         "budget": budget,
         "daily": daily,

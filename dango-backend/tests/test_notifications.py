@@ -122,26 +122,28 @@ def test_debt_overdue_notifies(client: TestClient) -> None:
     assert list_notes(client, token)["total"] == 1
 
 
-def test_member_join_notifies_owner(client: TestClient) -> None:
+def test_add_member_notifies_the_added_user(client: TestClient) -> None:
     alice = register(client, username="owner1", password="secret123")["token"]
     ledger = client.post(
         "/api/ledgers", headers=auth_headers(alice), json={"name": "家庭账本"}
     ).json()
-    invite = client.post(f"/api/ledgers/{ledger['id']}/invites", headers=auth_headers(alice)).json()
-
     bob = register(client, username="member1", password="secret123")["token"]
-    joined = client.post(
-        "/api/ledgers/join", headers=auth_headers(bob), json={"code": invite["code"]}
-    )
-    assert joined.status_code == 200, joined.text
 
-    data = list_notes(client, alice)
+    added = client.post(
+        f"/api/ledgers/{ledger['id']}/members",
+        headers=auth_headers(alice),
+        json={"username": "member1"},
+    )
+    assert added.status_code == 201, added.text
+
+    data = list_notes(client, bob)
     assert data["total"] == 1
     note = data["items"][0]
-    assert note["kind"] == "ledger.member_joined"
+    assert note["kind"] == "ledger.added"
     assert note["payload"]["ledger_id"] == ledger["id"]
-    # 加入者自己不会收到这条
-    assert list_notes(client, bob)["total"] == 0
+    assert note["payload"]["ledger"] == "家庭账本"
+    # 加人的一方不会收到这条
+    assert list_notes(client, alice)["total"] == 0
 
 
 def test_mark_read_and_read_all(client: TestClient, db) -> None:

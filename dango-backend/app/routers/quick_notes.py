@@ -102,6 +102,8 @@ def list_quick_notes(
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
     user_id = ledger_id
+    # 置顶的始终在前；其余按最近使用排序（每次记账命中都会刷新 updated_at），
+    # 记账页只有一行胶囊，靠前的必须是最可能被再点一次的那条。
     # 同一秒内新增的多条备注时间戳相同，用 rowid 兜底，避免返回顺序漂移。
     # 兜底方向必须与 updated_at DESC 一致（都是新的在前），否则同一秒内新增的两条
     # 会按旧的在前面返回，接入时间粒度一变就表现为顺序漂移。
@@ -110,7 +112,7 @@ def list_quick_notes(
         SELECT id, text, use_count, pinned, created_at
         FROM quick_notes
         WHERE ledger_id = ? AND deleted_at IS NULL
-        ORDER BY pinned DESC, use_count DESC, updated_at DESC, rowid DESC
+        ORDER BY pinned DESC, updated_at DESC, rowid DESC
         LIMIT ?
         """,
         (user_id, MAX_QUICK_NOTES),
@@ -225,6 +227,53 @@ def pin_quick_note(
         conn.execute(
             "UPDATE quick_notes SET pinned = ?, updated_at = ? WHERE id = ? AND ledger_id = ?",
             (pinned, timestamp, note_id, user_id),
+        )
+        full = conn.execute(
+            """
+            SELECT id, text, use_count, pinned, created_at
+            FROM quick_notes
+            WHERE id = ?
+            """,
+            (note_id,),
+        ).fetchone()
+    assert full is not None
+    return _public(full)
+
+
+@router.put("/{note_id}", summary="重命名常用备注")
+def rename_quick_note(
+    note_id: str,
+    payload: QuickNoteCreate,
+    user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    user_id = ledger_id
+    timestamp = now_iso()
+
+    with db.transaction() as conn:
+        row = conn.execute(
+            """
+            SELECT id FROM quick_notes
+            WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL
+            """,
+            (note_id, user_id),
+        ).fetchone()
+        if row is None:
+            raise AppError("quick_note.not_found", status.HTTP_404_NOT_FOUND, "常用备注不存在")
+        # 改名撞上已有备注就不合并不覆盖，交给用户自己决定删哪条。
+        duplicate = conn.execute(
+            """
+            SELECT id FROM quick_notes
+            WHERE ledger_id = ? AND text = ? AND deleted_at IS NULL AND id != ?
+            """,
+            (user_id, payload.text, note_id),
+        ).fetchone()
+        if duplicate is not None:
+            raise AppError("quick_note.duplicate", status.HTTP_409_CONFLICT, "已存在同名常用备注")
+        conn.execute(
+            "UPDATE quick_notes SET text = ?, updated_at = ? WHERE id = ? AND ledger_id = ?",
+            (payload.text, timestamp, note_id, user_id),
         )
         full = conn.execute(
             """

@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, status
 
+from ..audit import record
 from ..db import (
     SYSTEM_USER_ID,
     Database,
@@ -22,6 +23,8 @@ from ..schemas import (
     DATE_PATTERN,
     MAX_AMOUNT,
     MONTH_PATTERN,
+    TransactionBatchCategory,
+    TransactionBatchIds,
     TransactionCreate,
     TransactionPatch,
 )
@@ -462,7 +465,7 @@ def list_transactions(
         SELECT {_TX_COLUMNS}
         {_TX_FROM}
         WHERE {where_sql}
-        ORDER BY t.occurred_at DESC, t.created_at DESC, t.rowid DESC
+        ORDER BY t.occurred_at DESC, t.created_at DESC, t.id DESC
         LIMIT ? OFFSET ?
         """,
         [*params, page_size, offset],
@@ -652,10 +655,10 @@ def create_transaction(
                     """
                     INSERT INTO transactions (
                         id, user_id, ledger_id, account_id, to_account_id, category_id,
-                        amount, type, occurred_at, note, client_request_id,
+                        amount, type, occurred_at, note, client_request_id, source,
                         currency, original_amount, rate,
                         created_at, updated_at, deleted_at
-                    ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                    ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
                     """,
                     (
                         transaction_id,
@@ -668,6 +671,7 @@ def create_transaction(
                         occurred_at,
                         payload.note,
                         request_id,
+                        payload.source,
                         currency,
                         original_amount,
                         rate,
@@ -706,10 +710,18 @@ def update_transaction(
 ) -> dict[str, Any]:
     user_id = ledger_id
     fields = payload.model_dump(exclude_unset=True)
+    expected_updated_at = fields.pop("expected_updated_at", None)
     timestamp = now_iso()
 
     with db.transaction() as conn:
         row = _get_active_transaction(conn, user_id, transaction_id)
+        if expected_updated_at is not None and str(row["updated_at"]) != str(expected_updated_at):
+            raise AppError(
+                "transaction.version_conflict",
+                status.HTTP_409_CONFLICT,
+                "流水已被其他人修改，请刷新后重试",
+                {"current_updated_at": str(row["updated_at"])},
+            )
 
         if row["type"] in ("transfer", "transfer_in"):
             pair = _find_transfer_pair(conn, user_id, row)
@@ -718,6 +730,12 @@ def update_transaction(
                     "transaction.transfer_pair_missing_update",
                     status.HTTP_409_CONFLICT,
                     "转账配对记录缺失，无法修改",
+                )
+            if any(key in fields for key in ("type", "account_id", "currency")):
+                raise AppError(
+                    "transaction.transfer_edit_unsupported",
+                    status.HTTP_400_BAD_REQUEST,
+                    "转账不支持改账户或币种，请删除后重新转账",
                 )
             # 统一以 type=transfer 的记录为主记录
             primary = row if row["type"] == "transfer" else pair
@@ -758,11 +776,59 @@ def update_transaction(
             )
             result_id = str(primary["id"])
         else:
-            new_amount = (
-                int(fields["amount"])
-                if "amount" in fields and fields["amount"] is not None
-                else int(row["amount"])
+            new_type = fields.get("type") or row["type"]
+            if new_type not in ("expense", "income"):
+                raise AppError(
+                    "transaction.type_change_unsupported",
+                    status.HTTP_400_BAD_REQUEST,
+                    "只能在支出和收入之间切换类型",
+                )
+
+            # 账户：显式传 account_id 才改绑，空串/None 表示解绑（不联动余额）。
+            if "account_id" in fields:
+                new_account_id = fields["account_id"]
+                if new_account_id:
+                    _validate_account(conn, user_id, new_account_id)
+            else:
+                new_account_id = row["account_id"]
+
+            old_amount = int(row["amount"])
+            old_currency = str(row["currency"] or "CNY").upper()
+            new_currency = str(fields.get("currency") or old_currency).upper()
+            old_original = row["original_amount"]
+            old_rate = float(row["rate"]) if row["rate"] is not None else 1.0
+            new_original = (
+                fields["original_amount"] if "original_amount" in fields else old_original
             )
+            new_rate = fields["rate"] if "rate" in fields else old_rate
+
+            if new_currency == "CNY":
+                # 人民币流水以 amount 为准，清掉历史外币字段。
+                new_original = None
+                new_rate = 1.0
+                new_amount = (
+                    int(fields["amount"])
+                    if "amount" in fields and fields["amount"] is not None
+                    else old_amount
+                )
+            else:
+                # 外币流水以「原币 × 汇率」为准，和创建时保持一致。
+                if new_original is None or new_rate is None:
+                    raise AppError(
+                        "transaction.fx_detail_required",
+                        status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        "外币记账需要同时填写原币金额和汇率",
+                    )
+                new_original = int(new_original)
+                new_rate = float(new_rate)
+                new_amount = int(round(new_original * new_rate))
+                if new_amount <= 0:
+                    raise AppError(
+                        "transaction.amount_invalid",
+                        status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        "折算后金额必须大于 0",
+                    )
+
             # 已有分账时必须保持「分账合计 = 流水金额」，否则钱对不上。
             split_row = conn.execute(
                 """
@@ -785,7 +851,10 @@ def update_transaction(
             if "category_id" in fields:
                 new_category_id = fields["category_id"]
                 if new_category_id:
-                    _validate_category(conn, user_id, new_category_id, row["type"])
+                    _validate_category(conn, user_id, new_category_id, new_type)
+            elif new_type != row["type"]:
+                # 类型变了却沿用旧分类，分类类型必然对不上，直接清空让用户重选。
+                new_category_id = None
             else:
                 new_category_id = row["category_id"]
 
@@ -796,24 +865,33 @@ def update_transaction(
             )
             new_note = (fields["note"] or "") if "note" in fields else row["note"]
 
-            old_amount = int(row["amount"])
-            # 未绑定账户的流水不联动余额，编辑时直接跳过。
-            if row["account_id"]:
-                if row["type"] == "expense":
-                    delta = -new_amount - (-old_amount)
-                else:
-                    delta = new_amount - old_amount
-                _change_balance(conn, row["account_id"], delta, timestamp)
+            # 余额按「符号化金额」结算：支出为负、收入为正，换账户时先冲回旧账户。
+            old_signed = -old_amount if row["type"] == "expense" else old_amount
+            new_signed = -new_amount if new_type == "expense" else new_amount
+            if row["account_id"] == new_account_id:
+                if new_account_id:
+                    _change_balance(conn, new_account_id, new_signed - old_signed, timestamp)
+            else:
+                if row["account_id"]:
+                    _change_balance(conn, row["account_id"], -old_signed, timestamp)
+                if new_account_id:
+                    _change_balance(conn, new_account_id, new_signed, timestamp)
 
             conn.execute(
                 """
                 UPDATE transactions
-                SET amount = ?, category_id = ?, occurred_at = ?, note = ?,
-                    updated_at = ?
+                SET amount = ?, type = ?, account_id = ?, currency = ?,
+                    original_amount = ?, rate = ?, category_id = ?, occurred_at = ?,
+                    note = ?, updated_at = ?
                 WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL
                 """,
                 (
                     new_amount,
+                    new_type,
+                    new_account_id,
+                    new_currency,
+                    new_original,
+                    new_rate,
                     new_category_id,
                     new_occurred_at,
                     new_note,
@@ -844,64 +922,175 @@ def delete_transaction(
     timestamp = now_iso()
 
     with db.transaction() as conn:
-        row = _get_active_transaction(conn, user_id, transaction_id)
+        row = _soft_delete_row(conn, user_id, transaction_id, timestamp)
 
-        if row["type"] in ("transfer", "transfer_in"):
-            pair = _find_transfer_pair(conn, user_id, row)
-            if pair is None:
-                raise AppError(
-                    "transaction.transfer_pair_missing_delete",
-                    status.HTTP_409_CONFLICT,
-                    "转账配对记录缺失，无法删除",
-                )
-            primary = row if row["type"] == "transfer" else pair
-
-            # 反向冲销：转出账户加回，转入账户扣回
-            _change_balance(conn, primary["account_id"], int(primary["amount"]), timestamp)
-            _change_balance(conn, primary["to_account_id"], -int(primary["amount"]), timestamp)
-            conn.execute(
-                """
-                UPDATE transactions
-                SET deleted_at = ?, updated_at = ?
-                WHERE id IN (?, ?) AND ledger_id = ? AND deleted_at IS NULL
-                """,
-                (
-                    timestamp,
-                    timestamp,
-                    row["id"],
-                    pair["id"],
-                    user_id,
-                ),
-            )
-            conn.execute(
-                """
-                UPDATE transaction_splits SET deleted_at = ?, updated_at = ?
-                WHERE ledger_id = ? AND transaction_id IN (?, ?) AND deleted_at IS NULL
-                """,
-                (timestamp, timestamp, user_id, row["id"], pair["id"]),
-            )
-        else:
-            # 反向 delta：支出把钱加回，收入把钱扣回；未绑定账户的流水不动余额。
-            if row["account_id"]:
-                reverse = int(row["amount"]) if row["type"] == "expense" else -int(row["amount"])
-                _change_balance(conn, row["account_id"], reverse, timestamp)
-            conn.execute(
-                """
-                UPDATE transactions
-                SET deleted_at = ?, updated_at = ?
-                WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL
-                """,
-                (timestamp, timestamp, transaction_id, user_id),
-            )
-            conn.execute(
-                """
-                UPDATE transaction_splits SET deleted_at = ?, updated_at = ?
-                WHERE ledger_id = ? AND transaction_id = ? AND deleted_at IS NULL
-                """,
-                (timestamp, timestamp, user_id, transaction_id),
-            )
+        record(
+            conn,
+            ledger_id=user_id,
+            user_id=str(user["id"]),
+            action="transaction.delete",
+            target=transaction_id,
+            detail={
+                "type": str(row["type"]),
+                "amount": int(row["amount"]),
+                "note": str(row["note"] or ""),
+            },
+            timestamp=timestamp,
+        )
 
     return {"ok": True, "id": transaction_id}
+
+
+def _soft_delete_row(
+    conn: sqlite3.Connection, user_id: str, transaction_id: str, timestamp: str
+) -> sqlite3.Row:
+    """把单条流水（含转账配对、分账）打成墓碑并冲销余额；返回被删的那一行。"""
+
+    row = _get_active_transaction(conn, user_id, transaction_id)
+
+    if row["type"] in ("transfer", "transfer_in"):
+        pair = _find_transfer_pair(conn, user_id, row)
+        if pair is None:
+            raise AppError(
+                "transaction.transfer_pair_missing_delete",
+                status.HTTP_409_CONFLICT,
+                "转账配对记录缺失，无法删除",
+            )
+        primary = row if row["type"] == "transfer" else pair
+
+        # 反向冲销：转出账户加回，转入账户扣回
+        _change_balance(conn, primary["account_id"], int(primary["amount"]), timestamp)
+        _change_balance(conn, primary["to_account_id"], -int(primary["amount"]), timestamp)
+        conn.execute(
+            """
+            UPDATE transactions
+            SET deleted_at = ?, updated_at = ?
+            WHERE id IN (?, ?) AND ledger_id = ? AND deleted_at IS NULL
+            """,
+            (
+                timestamp,
+                timestamp,
+                row["id"],
+                pair["id"],
+                user_id,
+            ),
+        )
+        conn.execute(
+            """
+            UPDATE transaction_splits SET deleted_at = ?, updated_at = ?
+            WHERE ledger_id = ? AND transaction_id IN (?, ?) AND deleted_at IS NULL
+            """,
+            (timestamp, timestamp, user_id, row["id"], pair["id"]),
+        )
+    else:
+        # 反向 delta：支出把钱加回，收入把钱扣回；未绑定账户的流水不动余额。
+        if row["account_id"]:
+            reverse = int(row["amount"]) if row["type"] == "expense" else -int(row["amount"])
+            _change_balance(conn, row["account_id"], reverse, timestamp)
+        conn.execute(
+            """
+            UPDATE transactions
+            SET deleted_at = ?, updated_at = ?
+            WHERE id = ? AND ledger_id = ? AND deleted_at IS NULL
+            """,
+            (timestamp, timestamp, transaction_id, user_id),
+        )
+        conn.execute(
+            """
+            UPDATE transaction_splits SET deleted_at = ?, updated_at = ?
+            WHERE ledger_id = ? AND transaction_id = ? AND deleted_at IS NULL
+            """,
+            (timestamp, timestamp, user_id, transaction_id),
+        )
+
+    return row
+
+
+@router.post("/batch-delete", summary="批量删除流水（逐条冲销余额，跳过不存在/已删）")
+def batch_delete_transactions(
+    payload: TransactionBatchIds,
+    user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    user_id = ledger_id
+    timestamp = now_iso()
+    deleted = 0
+    skipped: list[str] = []
+
+    with db.transaction() as conn:
+        for transaction_id in dict.fromkeys(payload.ids):
+            try:
+                _soft_delete_row(conn, user_id, transaction_id, timestamp)
+            except AppError:
+                # 已被别人删掉或不存在的 id 不打断整批，前端只看 skipped。
+                skipped.append(transaction_id)
+                continue
+            deleted += 1
+        if deleted:
+            record(
+                conn,
+                ledger_id=user_id,
+                user_id=str(user["id"]),
+                action="transaction.batch_delete",
+                detail={"count": deleted, "skipped": len(skipped)},
+                timestamp=timestamp,
+            )
+
+    return {"deleted": deleted, "skipped": skipped}
+
+
+@router.post("/batch-category", summary="批量改分类（转账与类型不匹配的跳过）")
+def batch_update_category(
+    payload: TransactionBatchCategory,
+    user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    user_id = ledger_id
+    timestamp = now_iso()
+
+    if not payload.category_id:
+        raise AppError(
+            "transaction.category_required",
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "请选择要应用的分类",
+        )
+
+    updated = 0
+    skipped: list[str] = []
+    with db.transaction() as conn:
+        for transaction_id in dict.fromkeys(payload.ids):
+            try:
+                row = _get_active_transaction(conn, user_id, transaction_id)
+            except AppError:
+                skipped.append(transaction_id)
+                continue
+            if row["type"] in ("transfer", "transfer_in"):
+                skipped.append(transaction_id)
+                continue
+            try:
+                _validate_category(conn, user_id, payload.category_id, str(row["type"]))
+            except AppError:
+                skipped.append(transaction_id)
+                continue
+            conn.execute(
+                "UPDATE transactions SET category_id = ?, updated_at = ? WHERE id = ?",
+                (payload.category_id, timestamp, transaction_id),
+            )
+            updated += 1
+        if updated:
+            record(
+                conn,
+                ledger_id=user_id,
+                user_id=str(user["id"]),
+                action="transaction.batch_category",
+                target=payload.category_id,
+                detail={"count": updated, "skipped": len(skipped)},
+                timestamp=timestamp,
+            )
+
+    return {"updated": updated, "skipped": skipped}
 
 
 @router.get("/deleted", summary="回收站：已软删除的流水")

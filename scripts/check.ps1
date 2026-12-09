@@ -1,4 +1,4 @@
-# 后端检查脚本。
+﻿# 后端检查脚本。
 # 前端编译/运行在 HBuilderX 中完成（HBuilderX 自带 cli.exe，需先启动 HBuilderX）；
 # -Frontend 只做前端静态检查（manifest / pages.json / 页面文件），不代表已编译。
 

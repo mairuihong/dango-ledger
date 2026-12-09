@@ -154,6 +154,8 @@ class TransactionCreate(BaseModel):
     currency: str = Field(default="CNY", min_length=3, max_length=3, pattern="^[A-Z]{3}$")
     original_amount: int | None = Field(default=None, gt=0, le=MAX_AMOUNT)
     rate: float | None = Field(default=None, gt=0, le=10**6)
+    # 记账来源标记：'' 手输 / 'ai' AI 草稿确认 / 'import' 导入，只做标记不参与校验。
+    source: str = Field(default="", max_length=16)
 
     @model_validator(mode="after")
     def _require_fx_detail(self) -> TransactionCreate:
@@ -199,17 +201,25 @@ class TransactionCreate(BaseModel):
 
 class TransactionPatch(BaseModel):
     amount: int | None = Field(default=None, gt=0, le=MAX_AMOUNT)
+    # 编辑时允许改类型/账户/币种：以前只能改金额、分类、日期、备注、标签。
+    type: Literal["expense", "income"] | None = None
+    account_id: str | None = Field(default=None, max_length=64)
+    currency: str | None = Field(default=None, min_length=3, max_length=3, pattern="^[A-Z]{3}$")
+    original_amount: int | None = Field(default=None, gt=0, le=MAX_AMOUNT)
+    rate: float | None = Field(default=None, gt=0, le=10**6)
     category_id: str | None = Field(default=None, max_length=64)
     occurred_at: str | None = None
     note: str | None = Field(default=None, max_length=MAX_NOTE_LENGTH)
     tags: list[str] | None = None
+    # 乐观锁：客户端可带上读取时的 updated_at，服务端不一致就拒绝，避免并发覆盖。
+    expected_updated_at: str | None = Field(default=None, max_length=64)
 
     @field_validator("tags")
     @classmethod
     def _clean_tag_list(cls, value: list[str] | None) -> list[str] | None:
         return None if value is None else clean_tags(value)
 
-    @field_validator("category_id", mode="before")
+    @field_validator("account_id", "category_id", mode="before")
     @classmethod
     def _blank_id_to_none(cls, value: object) -> object:
         if isinstance(value, str):
@@ -228,6 +238,26 @@ class TransactionPatch(BaseModel):
     @classmethod
     def _clean_note(cls, value: str | None) -> str | None:
         return value.strip() if value is not None else None
+
+
+MAX_BATCH_SIZE = 200
+
+
+class TransactionBatchIds(BaseModel):
+    """批量操作的 id 列表：一次最多 200 条，够用又不至于把单个请求拖太久。"""
+
+    ids: list[str] = Field(min_length=1, max_length=MAX_BATCH_SIZE)
+
+
+class TransactionBatchCategory(TransactionBatchIds):
+    category_id: str = Field(default="", max_length=64)
+
+    @field_validator("category_id", mode="before")
+    @classmethod
+    def _blank_category(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 MAX_TAG_LENGTH = 16
@@ -592,3 +622,55 @@ class SplitSettle(BaseModel):
     """结清 / 撤销结清。"""
 
     settled: bool = True
+
+
+class AISettingsUpdate(BaseModel):
+    """AI 模型配置：全部字段可选，只改传了的项。"""
+
+    enabled: bool | None = None
+    base_url: str | None = Field(default=None, max_length=200)
+    model_id: str | None = Field(default=None, alias="model", max_length=80)
+    # 传空字符串表示「不改」；要清空请用 clear_key=True，避免误清。
+    api_key: str | None = Field(default=None, max_length=200)
+    clear_key: bool = False
+    daily_quota: int | None = Field(default=None, ge=0, le=1000)
+
+    @field_validator("base_url", "model_id", "api_key", mode="before")
+    @classmethod
+    def _strip_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_url(cls, value: str | None) -> str | None:
+        if value and not value.startswith(("http://", "https://")):
+            raise ValueError("接口地址要以 http:// 或 https:// 开头")
+        return value
+
+
+class AITextRequest(BaseModel):
+    """一句话记账：文字按一句话控制长度，长文本走导入。"""
+
+    text: str = Field(min_length=1, max_length=500)
+
+    @field_validator("text")
+    @classmethod
+    def _clean_text(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("text 不能为空")
+        return text
+
+
+class AISuggestRequest(BaseModel):
+    """本地分类建议：不调模型，只查这个用户过去的「备注→分类」习惯。"""
+
+    note: str = Field(min_length=1, max_length=MAX_NOTE_LENGTH)
+    type: Literal["expense", "income"] = "expense"
+
+    @field_validator("note")
+    @classmethod
+    def _clean_note(cls, value: str) -> str:
+        return value.strip()

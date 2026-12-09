@@ -28,7 +28,9 @@
     "goals": "Savings Goals",
     "fx": "Exchange Rates",
     "ledgers": "Ledgers",
-    "splits": "Split Bill"
+    "splits": "Split Bill",
+    "audit": "Activity",
+    "ai": "AI entry"
   },
   "language": {
     "zh-Hans": "简体中文",
@@ -38,11 +40,14 @@
     "ko": "한국어"
   },
   "common": {
+    "collapse": "Collapse",
     "cancel": "Cancel",
     "confirm": "OK",
     "save": "Save",
     "delete": "Delete",
-    "edit": "Edit"
+    "edit": "Edit",
+    "offlineCache": "Offline: showing cache from {time}",
+    "close": "Close"
   },
   "theme": {
     "auto": "Follow system",
@@ -126,7 +131,9 @@
     "ledgers": "Ledgers",
     "ledgersTip": "Multiple ledgers & household sharing",
     "splits": "Split bill",
-    "splitsTip": "Share one expense with others"
+    "splitsTip": "Share one expense with others",
+    "ai": "AI entry",
+    "aiTip": "Log a bill from a photo or one sentence"
   },
   "index": {
     "monthExpense": "Spent this month",
@@ -194,7 +201,20 @@
     "deleteContent": "Balances will be adjusted accordingly",
     "deleted": "Deleted",
     "groupSummary": "Out {expense} · In {income}",
-    "unboundAccount": "No account"
+    "unboundAccount": "No account",
+    "copyOne": "Copy one",
+    "selectedCount": "{count} selected",
+    "selectAll": "Select all",
+    "unselectAll": "Clear selection",
+    "exitSelect": "Done",
+    "batchCategory": "Change category",
+    "batchCategoryTitle": "Pick a category",
+    "batchDeleteTitle": "Delete selected",
+    "batchDeleteContent": "Delete {count} selected transactions? You can restore them from the trash.",
+    "batchDeleted": "Deleted {count}",
+    "batchCategorized": "Recategorized {count}",
+    "batchSkipped": "Skipped {count} (transfers or category mismatch)",
+    "offlineCache": "Offline: showing cache from {time}"
   },
   "stats": {
     "expenseReport": "Expense report",
@@ -225,7 +245,15 @@
     "dimWeekday": "Weekday",
     "dimensionsEmpty": "Nothing in this view yet",
     "unboundAccount": "No account",
-    "weekLabel": "Week {n}"
+    "weekLabel": "Week {n}",
+    "expenseChange": "vs last month",
+    "savingsRate": "Savings rate",
+    "forecast": "Projected spend",
+    "forecastTip": "Linear projection from days elapsed in a {days}-day month",
+    "changeUp": "Up {percent}%",
+    "changeDown": "Down {percent}%",
+    "changeFlat": "Flat vs last month",
+    "changeNone": "No data last month"
   },
   "edit": {
     "noAccounts": "No accounts yet",
@@ -234,8 +262,6 @@
     "selectCategory": "Pick a category",
     "manageCategories": "Manage ›",
     "noCategories": "No categories yet — add one first",
-    "collapseCategories": "Show fewer",
-    "moreCategories": "More categories ({n})",
     "notePlaceholder": "Add a note, e.g. “lunch”",
     "clear": "Clear",
     "again": "Save & next",
@@ -253,22 +279,18 @@
     "needTwoAccountsTip": "A transfer moves money between two accounts. Add another account to continue.",
     "divideByZero": "Cannot divide by zero",
     "tags": "Tags",
-    "tagPlaceholder": "Add a tag, e.g. dinner",
+    "tagPlaceholder": "Add tag",
     "addTag": "Add",
     "tagTooLong": "Tags are limited to 16 characters",
     "tooManyTags": "Up to 8 tags per bill",
     "addReceipt": "Add receipt",
     "receiptTip": "Uploaded on save, visible only to you",
     "receiptFailed": "Entry saved, but the receipt upload failed",
-    "today": "Today",
-    "yesterday": "Yesterday",
     "subCategoryOf": "{name} · subcategories",
     "onlyParent": "Top only",
     "commonNotes": "Common notes",
     "saveNote": "Save",
     "commonNotesTip": "Notes you type are remembered here",
-    "showMoreTags": "More tags",
-    "showFewerTags": "Fewer tags",
     "noteRequired": "Write a note first",
     "deleteNoteTitle": "Delete this note?",
     "noteSaved": "Saved to common notes",
@@ -281,7 +303,6 @@
     "noteUnpin": "Unpin",
     "notePinned": "Pinned",
     "noteUnpinned": "Unpinned",
-    "currency": "Currency",
     "fxAmount": "Original amount",
     "fxRate": "Rate (1 unit = ? CNY)",
     "currencyTip": "Foreign currency: converted to CNY at the rate you enter.",
@@ -290,7 +311,14 @@
     "leaveTitle": "Discard this entry?",
     "leaveTip": "You have unsaved changes. Going back will lose them.",
     "leaveConfirm": "Discard",
-    "lockedTip": "Editing an existing entry: type and account are locked. Amount, date, category and note can still change."
+    "lockedTransferTip": "Transfers cannot change account or currency — delete and re-create to change",
+    "noteRename": "Rename",
+    "noteRenamed": "Renamed",
+    "noteSettings": "Settings",
+    "noteSettingsTip": "Tap a note to use it; pin, rename or delete on the right.",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "rename": "Rename"
   },
   "accounts": {
     "netAssets": "Net worth",
@@ -483,7 +511,7 @@
   },
   "notify": {
     "title": "Notifications",
-    "tip": "Split settlements, budget alerts, overdue debts, finished goals and new members land here.",
+    "tip": "Tap a notification to open it; long-press to toggle read",
     "unread": "no unread | {n} unread | {n} unread",
     "allRead": "Mark all read",
     "filterUnread": "Unread only",
@@ -514,6 +542,14 @@
       "splitSettled": {
         "title": "Split settled",
         "body": "{participant} settled {amount}"
+      },
+      "creditDue": {
+        "title": "Credit card payment due",
+        "body": "{name} is due in {days} day(s), ¥{amount} outstanding"
+      },
+      "added": {
+        "title": "You were added to a ledger",
+        "body": "{name} added you to “{ledger}”"
       }
     }
   },
@@ -569,7 +605,11 @@
       "transfer_pair_missing_restore": "Transfer pair is missing, cannot restore",
       "fx_not_allowed": "Transfers do not support foreign currency yet",
       "fx_detail_required": "Foreign-currency entries need original amount and rate",
-      "amount_invalid": "Invalid amount"
+      "amount_invalid": "Invalid amount",
+      "version_conflict": "This transaction was changed by someone else — refresh and try again",
+      "transfer_edit_unsupported": "Transfers cannot change account or currency; delete and re-create it",
+      "type_change_unsupported": "Changing the transaction type is not supported",
+      "category_required": "Pick a category to apply"
     },
     "validation": {
       "invalid": "Invalid request parameters"
@@ -585,7 +625,8 @@
       "file_empty": "The file is empty",
       "file_too_large": "The file is larger than 8MB",
       "file_invalid": "Could not parse the file",
-      "encoding_error": "Unknown file encoding — save it as UTF-8"
+      "encoding_error": "Unknown file encoding — save it as UTF-8",
+      "category_not_found": "A category in the import does not exist. Create it first."
     },
     "recurring": {
       "not_found": "Recurring rule not found",
@@ -613,7 +654,8 @@
     },
     "quick_note": {
       "pin_limit": "You can pin up to 5 quick notes",
-      "not_found": "Note not found"
+      "not_found": "Note not found",
+      "duplicate": "A common note with the same text already exists"
     },
     "trash": {
       "not_found": "That item is not in the trash",
@@ -630,11 +672,12 @@
       "default_cannot_delete": "The default ledger cannot be deleted",
       "last_one": "Keep at least one ledger",
       "member_limit": "Member limit reached",
-      "invite_invalid": "Invite code not found",
-      "invite_used": "Invite code already used",
-      "invite_expired": "Invite code expired",
       "member_not_found": "Member not found",
-      "owner_cannot_leave": "The owner cannot leave — transfer or delete the ledger first"
+      "owner_cannot_leave": "The owner cannot leave — transfer or delete the ledger first",
+      "read_only": "This ledger is read-only. Ask the owner to change your role.",
+      "owner_cannot_modify": "The ledger owner’s role cannot be changed",
+      "user_not_found": "No such username",
+      "member_exists": "Already in this ledger"
     },
     "template": {
       "name_exists": "Template name already exists",
@@ -663,11 +706,22 @@
       "duplicate_participant": "Duplicate participant",
       "member_not_found": "That participant is not in this ledger",
       "amount_mismatch": "Split total must equal the transaction amount"
+    },
+    "ai": {
+      "disabled": "AI bookkeeping is turned off in settings",
+      "not_configured": "No AI model configured yet",
+      "quota_exceeded": "Daily limit reached, try tomorrow",
+      "upstream_failed": "Model service unavailable",
+      "timeout": "Model timed out, try again",
+      "bad_response": "Could not read the model response",
+      "image_unsupported": "Only JPG / PNG / WebP",
+      "image_too_large": "Image too large, pick another",
+      "nothing_found": "No bill found, try again"
     }
   },
   "import": {
     "title": "Paste bill text",
-    "tip": "Paste the CSV exported from Alipay / WeChat",
+    "tip": "Paste an Alipay / WeChat CSV, or pick a JSON snapshot to restore",
     "placeholder": "Paste the CSV here, header and note lines are fine",
     "clear": "Clear",
     "preview": "Preview",
@@ -699,9 +753,11 @@
       "generic": "Generic CSV"
     },
     "pickFile": "Choose file",
-    "fileTip": "csv / txt / xlsx supported",
+    "fileTip": "csv / txt / xlsx / json supported",
     "fileLoaded": "Loaded {name}",
-    "pickAppTip": "On the app, paste the table content below"
+    "pickAppTip": "On the app, paste the table content below",
+    "statusSkipped": "Cannot restore",
+    "jsonAccountHint": "Accounts in the snapshot that no longer exist are left unbound"
   },
   "recurring": {
     "title": "Recurring bills",
@@ -936,9 +992,6 @@
     "switch": "Switch",
     "manage": "Manage this ledger",
     "renamed": "Saved",
-    "invite": "Create invite code",
-    "inviteTip": "Valid for 7 days — share it and let them join below",
-    "inviteDone": "Invite code ready",
     "members": "Members",
     "removeMember": "Remove",
     "removeMemberTitle": "Remove member",
@@ -952,12 +1005,7 @@
     "removeTitle": "Delete ledger",
     "removeContent": "All bills, accounts and budgets in this ledger will be deleted permanently. Continue?",
     "removed": "Ledger deleted",
-    "join": "Join a ledger",
-    "joinPlaceholder": "Enter the 8-character code",
-    "joinAction": "Join",
-    "joinDone": "Joined the ledger",
     "needName": "Enter a ledger name",
-    "needCode": "Enter the invite code",
     "needLogin": "Sign in to manage ledgers",
     "empty": "No ledgers yet",
     "count": "no ledgers | {n} ledger | {n} ledgers",
@@ -965,7 +1013,18 @@
     "roleOwner": "Owner",
     "roleAdmin": "Admin",
     "roleMember": "Member",
-    "defaultTag": "Default"
+    "defaultTag": "Default",
+    "roleViewer": "Viewer",
+    "roleChanged": "Role updated",
+    "roleSetTitle": "Change member role",
+    "roleHint": "Viewers can read the ledger and reports but cannot edit anything",
+    "audit": "Activity",
+    "readOnly": "This ledger is read-only",
+    "addMember": "Add a member",
+    "addMemberPlaceholder": "The username they signed up with",
+    "addMemberAction": "Add to ledger",
+    "addMemberHint": "Pull an existing account straight in — no code, no confirmation. New members start as member; tap a member to change the role.",
+    "addMemberDone": "Added {name} to the ledger"
   },
   "splits": {
     "editTitle": "Split details",
@@ -996,5 +1055,69 @@
     "needAmount": "Participant amount must be above 0",
     "saved": "Split saved",
     "cleared": "Split cleared"
+  },
+  "audit": {
+    "title": "Activity",
+    "tip": "Only collaboration changes are logged: members, ledger settings and deleted entries. Kept for 90 days.",
+    "empty": "No activity yet",
+    "loadMore": "Load more",
+    "inviteCreate": "Created invite {code}",
+    "inviteRevoke": "Revoked invite {code}",
+    "memberJoin": "{name} joined as {role}",
+    "memberRemove": "Removed member {name}",
+    "memberLeave": "{name} left the ledger",
+    "memberRole": "Role changed from {from} to {to}",
+    "ledgerRename": "Renamed ledger to \"{name}\"",
+    "ledgerIcon": "Changed the ledger icon",
+    "ledgerDelete": "Deleted the ledger",
+    "transactionDelete": "Deleted an entry of {amount}",
+    "memberAdd": "{name} was added as {role}"
+  },
+  "ai": {
+    "expandHint": "Quick entry · receipt scan",
+    "entryTitle": "Quick AI entry",
+    "working": "Recognizing…",
+    "textPlaceholder": "e.g. lunch 32, taxi 18",
+    "textAction": "Recognize",
+    "receiptAction": "📷 Scan receipt",
+    "draftTip": "Fills the form only — saved when you tap save",
+    "textRequired": "Type a sentence first",
+    "nothingFound": "No amount found, try rephrasing",
+    "applied": "AI filled the form, please review",
+    "receiptFailed": "Could not open the picker",
+    "title": "AI bookkeeping",
+    "tip": "Turn a receipt or a sentence into a draft. Nothing is written until you confirm.",
+    "usedToday": "Used today",
+    "dailyQuota": "Daily limit",
+    "keySource": "Key source",
+    "enable": "Enable AI bookkeeping",
+    "enableTip": "Hides the AI entry on the edit page",
+    "stateOff": "Off",
+    "stateUnset": "No API key",
+    "stateReady": "Ready",
+    "sourceUser": "My key",
+    "sourceServer": "Server key",
+    "sourceNone": "Not set",
+    "quotaUnlimited": "Unlimited",
+    "presets": "Quick fill",
+    "presetsTip": "Tap to fill endpoint and model",
+    "config": "Model settings",
+    "baseUrl": "Endpoint",
+    "baseUrlPlaceholder": "https://api.openai.com/v1",
+    "model": "Model",
+    "modelPlaceholder": "e.g. gpt-4o-mini",
+    "apiKey": "API key",
+    "apiKeyPlaceholder": "Paste your API key",
+    "clearKey": "Clear",
+    "quotaField": "Requests per day",
+    "quotaPlaceholder": "0 = unlimited",
+    "test": "Test connection",
+    "presetApplied": "Filled {name}",
+    "saved": "Saved",
+    "quotaInvalid": "Enter 0 or a positive number",
+    "keyCleared": "Key cleared",
+    "testOk": "Connected: {model}",
+    "privacyTitle": "Privacy",
+    "privacy": "Images go only to your model provider. The server stores neither images nor logs; the key stays in your account."
   }
 }

@@ -16,13 +16,16 @@
 					<view class="tab-plus-slot"></view>
 
 					<view class="tab-item" :class="{ 'tab-item-active': current === 'stats' }" hover-class="tab-item-hover" hover-stay-time="70" @click="go('/pages/stats/stats')">
-						<image class="tab-icon" :src="current === 'stats' ? '/static/tabbar/stats-active.png' : '/static/tabbar/stats.png'" mode="aspectFit"></image>
+						<image class="tab-icon" :src="current === 'stats' ? '/static/tabbar/report-active.png' : '/static/tabbar/report.png'" mode="aspectFit"></image>
 						<text class="tab-label" :class="{ 'tab-label-active': current === 'stats' }">{{ t('nav.stats') }}</text>
 					</view>
 
 					<view class="tab-item" :class="{ 'tab-item-active': current === 'mine' }" hover-class="tab-item-hover" hover-stay-time="70" @click="go('/pages/mine/mine')">
 						<image class="tab-icon" :src="current === 'mine' ? '/static/tabbar/mine-active.png' : '/static/tabbar/mine.png'" mode="aspectFit"></image>
 						<text class="tab-label" :class="{ 'tab-label-active': current === 'mine' }">{{ t('nav.mine') }}</text>
+						<view v-if="unread > 0" class="tab-badge">
+							<text class="tab-badge-text">{{ unread > 99 ? '99+' : unread.toString() }}</text>
+						</view>
 					</view>
 				</view>
 			</view>
@@ -37,9 +40,10 @@
 </template>
 
 <script setup lang="uts">
-	import { computed, ref } from 'vue'
+	import { computed, onMounted, ref } from 'vue'
 	import { isRtl, t } from '@/i18n/index'
 	import { themeClass } from '@/utils/theme'
+	import { useNotifyStore } from '@/stores/notify.uts'
 
 	const props = defineProps({
 		active: {
@@ -49,6 +53,13 @@
 	})
 
 	const current = computed((): string => props.active)
+
+	// 未读红点：「我的」tab 右上角，60 秒节流，切 tab 不会每次都请求
+	const notify = useNotifyStore()
+	const unread = computed((): number => notify.unread)
+	onMounted(() => {
+		notify.refresh()
+	})
 
 	// 方向与形态适配：RTL 语言镜像排列；横屏（平板/横放手机）收窄胶囊并避开左右刘海
 	const rtl = computed((): boolean => isRtl())
@@ -157,6 +168,7 @@
 	}
 
 	.tab-item {
+		position: relative;
 		flex: 1;
 		min-height: 96rpx;
 		padding: 6rpx 0;
@@ -201,6 +213,28 @@
 	.tab-label-active {
 		color: var(--brand-deep);
 		font-weight: 600;
+	}
+
+	.tab-badge {
+		position: absolute;
+		top: 0;
+		right: 8rpx;
+		min-width: 32rpx;
+		height: 32rpx;
+		border-radius: 16rpx;
+		padding-left: 8rpx;
+		padding-right: 8rpx;
+		background-color: var(--expense);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.tab-badge-text {
+		font-size: 20rpx;
+		color: #FFFFFF;
+		font-weight: 600;
+		line-height: 1;
 	}
 
 	.tab-plus-slot {

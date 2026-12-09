@@ -28,7 +28,9 @@
     "goals": "储蓄目标",
     "fx": "汇率设置",
     "ledgers": "账本",
-    "splits": "AA 分账"
+    "splits": "AA 分账",
+    "audit": "操作记录",
+    "ai": "AI 记账"
   },
   "language": {
     "zh-Hans": "简体中文",
@@ -38,11 +40,14 @@
     "ko": "한국어"
   },
   "common": {
+    "collapse": "收起",
     "cancel": "取消",
     "confirm": "确定",
     "save": "保存",
     "delete": "删除",
-    "edit": "编辑"
+    "edit": "编辑",
+    "offlineCache": "离线：显示 {time} 的缓存",
+    "close": "关闭"
   },
   "theme": {
     "auto": "跟随系统",
@@ -126,7 +131,9 @@
     "ledgers": "账本",
     "ledgersTip": "多账本与家庭共享",
     "splits": "AA 分账",
-    "splitsTip": "把一笔支出拆给几个人"
+    "splitsTip": "把一笔支出拆给几个人",
+    "ai": "AI 记账",
+    "aiTip": "拍照或一句话就能记账"
   },
   "index": {
     "monthExpense": "本月支出",
@@ -194,7 +201,20 @@
     "deleteContent": "删除后余额会同步冲销",
     "deleted": "已删除",
     "groupSummary": "支 {expense} · 收 {income}",
-    "unboundAccount": "未绑定账户"
+    "unboundAccount": "未绑定账户",
+    "copyOne": "复制一笔",
+    "selectedCount": "已选 {count} 项",
+    "selectAll": "全选",
+    "unselectAll": "取消全选",
+    "exitSelect": "完成",
+    "batchCategory": "改分类",
+    "batchCategoryTitle": "选择分类",
+    "batchDeleteTitle": "批量删除",
+    "batchDeleteContent": "确定删除选中的 {count} 笔流水吗？删除后可在回收站恢复。",
+    "batchDeleted": "已删除 {count} 笔",
+    "batchCategorized": "已修改 {count} 笔分类",
+    "batchSkipped": "跳过 {count} 笔（转账或分类不匹配）",
+    "offlineCache": "离线：显示 {time} 的缓存"
   },
   "stats": {
     "expenseReport": "支出报表",
@@ -225,7 +245,15 @@
     "dimWeekday": "星期",
     "dimensionsEmpty": "这个维度下还没有数据",
     "unboundAccount": "未绑定账户",
-    "weekLabel": "第 {n} 周"
+    "weekLabel": "第 {n} 周",
+    "expenseChange": "支出较上月",
+    "savingsRate": "储蓄率",
+    "forecast": "预计本月支出",
+    "forecastTip": "按当月已过天数线性外推，{days} 天口径",
+    "changeUp": "增加 {percent}%",
+    "changeDown": "减少 {percent}%",
+    "changeFlat": "与上月持平",
+    "changeNone": "上月无数据"
   },
   "edit": {
     "noAccounts": "还没有账户",
@@ -234,8 +262,6 @@
     "selectCategory": "选择分类",
     "manageCategories": "管理分类 ›",
     "noCategories": "还没有分类，先去添加一个吧",
-    "collapseCategories": "收起分类",
-    "moreCategories": "更多分类（{n}）",
     "notePlaceholder": "写点备注，比如「午餐」",
     "clear": "清空",
     "again": "再记",
@@ -253,22 +279,18 @@
     "needTwoAccountsTip": "转账发生在两个账户之间，先去多建一个账户吧。",
     "divideByZero": "除零了：先改除数再按等号",
     "tags": "标签",
-    "tagPlaceholder": "加标签，如 聚餐",
+    "tagPlaceholder": "加标签",
     "addTag": "添加",
     "tagTooLong": "标签最多 16 个字",
     "tooManyTags": "一笔最多 8 个标签",
     "addReceipt": "添加小票",
     "receiptTip": "保存时一起上传，只有自己能看到",
     "receiptFailed": "账单已保存，但小票上传失败",
-    "today": "今天",
-    "yesterday": "昨天",
     "subCategoryOf": "「{name}」的细分",
     "onlyParent": "只记大类",
     "commonNotes": "常用备注",
     "saveNote": "存为常用",
     "commonNotesTip": "填过的备注会自动留在这里",
-    "showMoreTags": "更多标签",
-    "showFewerTags": "收起标签",
     "noteRequired": "先写备注再保存",
     "deleteNoteTitle": "删除常用备注？",
     "noteSaved": "已存为常用备注",
@@ -281,7 +303,6 @@
     "noteUnpin": "取消置顶",
     "notePinned": "已置顶",
     "noteUnpinned": "已取消置顶",
-    "currency": "币种",
     "fxAmount": "原币金额",
     "fxRate": "汇率（1 外币 = ? 人民币）",
     "currencyTip": "外币记账：按填写的汇率折算成人民币入账。",
@@ -290,7 +311,14 @@
     "leaveTitle": "放弃这笔记录？",
     "leaveTip": "表单里还有没保存的内容，返回后会丢失。",
     "leaveConfirm": "放弃",
-    "lockedTip": "编辑已有记录：流水类型和账户不可修改，金额、日期、分类、备注可以改。"
+    "lockedTransferTip": "转账不支持修改账户或币种，需要改请删除后重记",
+    "noteRename": "重命名",
+    "noteRenamed": "已改名",
+    "noteSettings": "设置",
+    "noteSettingsTip": "点一下填入备注，右侧可置顶、改名或删除",
+    "pin": "置顶",
+    "unpin": "取消置顶",
+    "rename": "改名"
   },
   "accounts": {
     "netAssets": "净资产",
@@ -483,7 +511,7 @@
   },
   "notify": {
     "title": "消息中心",
-    "tip": "分账结清、预算超支、借还逾期、目标达成、成员加入都会落在这里。",
+    "tip": "点击通知进入相关页面，长按标记已读/未读",
     "unread": "{n} 条未读",
     "allRead": "全部已读",
     "filterUnread": "只看未读",
@@ -514,6 +542,14 @@
       "splitSettled": {
         "title": "分账已结清",
         "body": "{participant} 的 {amount} 已结清"
+      },
+      "creditDue": {
+        "title": "信用卡还款提醒",
+        "body": "{name} 还有 {days} 天到还款日，待还 ¥{amount}"
+      },
+      "added": {
+        "title": "你被加入了一个账本",
+        "body": "{name} 把你加进了「{ledger}」"
       }
     }
   },
@@ -569,7 +605,11 @@
       "transfer_pair_missing_restore": "转账配对记录缺失，无法恢复",
       "fx_not_allowed": "转账暂不支持外币",
       "fx_detail_required": "外币记账要填原币金额和汇率",
-      "amount_invalid": "金额无效"
+      "amount_invalid": "金额无效",
+      "version_conflict": "流水已被其他人修改，请刷新后重试",
+      "transfer_edit_unsupported": "转账不支持改账户或币种，请删除后重新转账",
+      "type_change_unsupported": "不支持修改流水类型",
+      "category_required": "请选择要应用的分类"
     },
     "validation": {
       "invalid": "请求参数不合法"
@@ -585,7 +625,8 @@
       "file_empty": "文件是空的",
       "file_too_large": "文件超过 8MB",
       "file_invalid": "文件解析失败",
-      "encoding_error": "文件编码无法识别，请另存为 UTF-8"
+      "encoding_error": "文件编码无法识别，请另存为 UTF-8",
+      "category_not_found": "导入数据里的分类不存在，请先创建分类"
     },
     "recurring": {
       "not_found": "周期规则不存在",
@@ -613,7 +654,8 @@
     },
     "quick_note": {
       "pin_limit": "最多置顶 5 条常用备注",
-      "not_found": "常用备注不存在"
+      "not_found": "常用备注不存在",
+      "duplicate": "已存在同名常用备注"
     },
     "trash": {
       "not_found": "回收站里找不到这条记录",
@@ -630,11 +672,12 @@
       "default_cannot_delete": "默认账本不能删除",
       "last_one": "至少要保留一个账本",
       "member_limit": "成员数量已达上限",
-      "invite_invalid": "邀请码不存在",
-      "invite_used": "邀请码已被使用",
-      "invite_expired": "邀请码已过期",
       "member_not_found": "成员不存在",
-      "owner_cannot_leave": "所有者不能退出，请先转让或删除账本"
+      "owner_cannot_leave": "所有者不能退出，请先转让或删除账本",
+      "read_only": "当前账本是只读权限，请联系账本创建者调整角色",
+      "owner_cannot_modify": "不能修改账本创建者的角色",
+      "user_not_found": "用户名不存在",
+      "member_exists": "TA 已经在账本里了"
     },
     "template": {
       "name_exists": "模板名称已存在",
@@ -663,11 +706,22 @@
       "duplicate_participant": "参与方重复了",
       "member_not_found": "参与方不在这个账本里",
       "amount_mismatch": "分账合计必须等于流水金额"
+    },
+    "ai": {
+      "disabled": "已在设置里关闭 AI 记账",
+      "not_configured": "还没配置 AI 模型",
+      "quota_exceeded": "今日次数用完了，明天再来",
+      "upstream_failed": "模型服务暂时不可用",
+      "timeout": "模型响应超时，请重试",
+      "bad_response": "模型返回的内容看不懂",
+      "image_unsupported": "只支持 JPG / PNG / WebP",
+      "image_too_large": "图片太大了，换一张",
+      "nothing_found": "没识别出账单，再试一次"
     }
   },
   "import": {
     "title": "粘贴账单文本",
-    "tip": "支付宝 / 微信导出的 CSV 直接粘进来",
+    "tip": "支付宝 / 微信导出的 CSV 直接粘进来，也可以选 JSON 快照回灌",
     "placeholder": "把 CSV 内容粘贴到这里，可包含表头与说明行",
     "clear": "清空",
     "preview": "解析预览",
@@ -699,9 +753,11 @@
       "generic": "通用 CSV"
     },
     "pickFile": "选文件",
-    "fileTip": "支持 csv / txt / xlsx",
+    "fileTip": "支持 csv / txt / xlsx / json",
     "fileLoaded": "已读取 {name}",
-    "pickAppTip": "App 端请把表格内容粘贴到下面"
+    "pickAppTip": "App 端请把表格内容粘贴到下面",
+    "statusSkipped": "无法回灌",
+    "jsonAccountHint": "快照里的账户名与现有账户对不上的，导入后不绑定账户"
   },
   "recurring": {
     "title": "周期账单",
@@ -936,9 +992,6 @@
     "switch": "切换",
     "manage": "管理当前账本",
     "renamed": "已保存",
-    "invite": "生成邀请码",
-    "inviteTip": "7 天内有效，对方在下方「加入账本」里输入即可",
-    "inviteDone": "邀请码已生成",
     "members": "成员",
     "removeMember": "移除",
     "removeMemberTitle": "移除成员",
@@ -952,12 +1005,7 @@
     "removeTitle": "删除账本",
     "removeContent": "账本下的账单、账户、预算都会一起删除，且不可恢复。确定？",
     "removed": "账本已删除",
-    "join": "加入账本",
-    "joinPlaceholder": "输入 8 位邀请码",
-    "joinAction": "加入",
-    "joinDone": "已加入账本",
     "needName": "请输入账本名称",
-    "needCode": "请输入邀请码",
     "needLogin": "登录后才能管理账本",
     "empty": "还没有账本",
     "count": "共 {n} 个",
@@ -965,7 +1013,18 @@
     "roleOwner": "所有者",
     "roleAdmin": "管理员",
     "roleMember": "成员",
-    "defaultTag": "默认"
+    "defaultTag": "默认",
+    "roleViewer": "只读",
+    "roleChanged": "角色已更新",
+    "roleSetTitle": "调整成员角色",
+    "roleHint": "只读成员能看账和报表，不能记账或修改",
+    "audit": "操作记录",
+    "readOnly": "当前账本只读",
+    "addMember": "添加成员",
+    "addMemberPlaceholder": "对方注册时用的用户名",
+    "addMemberAction": "加入账本",
+    "addMemberHint": "直接把已注册的账号拉进来，对方无需确认；默认是成员，添加后点成员可调整角色",
+    "addMemberDone": "已把 {name} 加入账本"
   },
   "splits": {
     "editTitle": "分账明细",
@@ -996,5 +1055,69 @@
     "needAmount": "参与方金额要大于 0",
     "saved": "分账已保存",
     "cleared": "分账已清空"
+  },
+  "audit": {
+    "title": "操作记录",
+    "tip": "只记录协作类改动：成员、账本设置与流水删除，保留 90 天。",
+    "empty": "还没有操作记录",
+    "loadMore": "加载更多",
+    "inviteCreate": "生成了邀请码 {code}",
+    "inviteRevoke": "撤销了邀请码 {code}",
+    "memberJoin": "{name} 以{role}身份加入",
+    "memberRemove": "移除了成员 {name}",
+    "memberLeave": "{name} 退出了账本",
+    "memberRole": "角色从{from}改为{to}",
+    "ledgerRename": "账本改名为「{name}」",
+    "ledgerIcon": "更换了账本图标",
+    "ledgerDelete": "删除了账本",
+    "transactionDelete": "删除了一笔 {amount} 的流水",
+    "memberAdd": "{name} 以{role}身份被加入"
+  },
+  "ai": {
+    "expandHint": "一句话记账 · 拍照识别",
+    "entryTitle": "一句话 / 拍照记账",
+    "working": "识别中…",
+    "textPlaceholder": "例如：午饭 32 元，打车 18 元",
+    "textAction": "识别",
+    "receiptAction": "📷 识别小票",
+    "draftTip": "只回填表单，点保存才入账",
+    "textRequired": "先说一句话",
+    "nothingFound": "没识别出金额，换个说法试试",
+    "applied": "AI 已识别，请核对后保存",
+    "receiptFailed": "选图失败，请重试",
+    "title": "AI 记账",
+    "tip": "用小票或一句话生成草稿，确认后才入账，不会自动改动你的账。",
+    "usedToday": "今日已用",
+    "dailyQuota": "每日额度",
+    "keySource": "密钥来源",
+    "enable": "启用 AI 记账",
+    "enableTip": "关掉后编辑页不再显示 AI 入口",
+    "stateOff": "已关闭",
+    "stateUnset": "未配置密钥",
+    "stateReady": "就绪",
+    "sourceUser": "我的密钥",
+    "sourceServer": "服务端密钥",
+    "sourceNone": "未设置",
+    "quotaUnlimited": "不限",
+    "presets": "快速填充",
+    "presetsTip": "点一下填入地址和模型",
+    "config": "模型配置",
+    "baseUrl": "接口地址",
+    "baseUrlPlaceholder": "https://api.openai.com/v1",
+    "model": "模型名",
+    "modelPlaceholder": "如 gpt-4o-mini",
+    "apiKey": "密钥",
+    "apiKeyPlaceholder": "粘贴 API Key",
+    "clearKey": "清除",
+    "quotaField": "每日次数",
+    "quotaPlaceholder": "0 表示不限",
+    "test": "测试连通",
+    "presetApplied": "已填入 {name}",
+    "saved": "已保存",
+    "quotaInvalid": "每日次数填 0 或正整数",
+    "keyCleared": "已清除密钥",
+    "testOk": "连通正常：{model}",
+    "privacyTitle": "隐私",
+    "privacy": "图片只发给你的模型服务商做识别，服务端不保存；密钥只存在你的账号下。"
   }
 }

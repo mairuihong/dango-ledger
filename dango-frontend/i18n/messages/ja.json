@@ -28,7 +28,9 @@
     "goals": "貯蓄目標",
     "fx": "為替レート",
     "ledgers": "帳簿",
-    "splits": "割り勘"
+    "splits": "割り勘",
+    "audit": "操作履歴",
+    "ai": "AI 記帳"
   },
   "language": {
     "zh-Hans": "简体中文",
@@ -38,11 +40,14 @@
     "ko": "한국어"
   },
   "common": {
+    "collapse": "閉じる",
     "cancel": "キャンセル",
     "confirm": "OK",
     "save": "保存",
     "delete": "削除",
-    "edit": "編集"
+    "edit": "編集",
+    "offlineCache": "オフライン：{time} のキャッシュを表示中",
+    "close": "閉じる"
   },
   "theme": {
     "auto": "システムに従う",
@@ -126,7 +131,9 @@
     "ledgers": "帳簿",
     "ledgersTip": "複数帳簿と家族で共有",
     "splits": "割り勘",
-    "splitsTip": "1件の支出を複数人で分ける"
+    "splitsTip": "1件の支出を複数人で分ける",
+    "ai": "AI 記帳",
+    "aiTip": "レシートやひとことで記帳"
   },
   "index": {
     "monthExpense": "今月の支出",
@@ -194,7 +201,20 @@
     "deleteContent": "残高も連動して調整されます",
     "deleted": "削除しました",
     "groupSummary": "支出 {expense} · 収入 {income}",
-    "unboundAccount": "口座なし"
+    "unboundAccount": "口座なし",
+    "copyOne": "コピーして記録",
+    "selectedCount": "{count} 件選択中",
+    "selectAll": "すべて選択",
+    "unselectAll": "選択解除",
+    "exitSelect": "完了",
+    "batchCategory": "分類を変更",
+    "batchCategoryTitle": "分類を選択",
+    "batchDeleteTitle": "まとめて削除",
+    "batchDeleteContent": "選択した {count} 件を削除しますか？ゴミ箱から復元できます。",
+    "batchDeleted": "{count} 件を削除しました",
+    "batchCategorized": "{count} 件の分類を変更しました",
+    "batchSkipped": "{count} 件をスキップ（振替または分類不一致）",
+    "offlineCache": "オフライン：{time} のキャッシュを表示中"
   },
   "stats": {
     "expenseReport": "支出レポート",
@@ -225,7 +245,15 @@
     "dimWeekday": "曜日",
     "dimensionsEmpty": "この軸のデータはまだありません",
     "unboundAccount": "口座未設定",
-    "weekLabel": "第 {n} 週"
+    "weekLabel": "第 {n} 週",
+    "expenseChange": "前月比",
+    "savingsRate": "貯蓄率",
+    "forecast": "今月の支出見込み",
+    "forecastTip": "経過日数からの線形予測（{days} 日換算）",
+    "changeUp": "{percent}% 増加",
+    "changeDown": "{percent}% 減少",
+    "changeFlat": "前月と同じ",
+    "changeNone": "前月データなし"
   },
   "edit": {
     "noAccounts": "口座がありません",
@@ -234,8 +262,6 @@
     "selectCategory": "カテゴリを選択",
     "manageCategories": "カテゴリ管理 ›",
     "noCategories": "カテゴリがありません。先に追加してください",
-    "collapseCategories": "折りたたむ",
-    "moreCategories": "その他のカテゴリ（{n}）",
     "notePlaceholder": "メモを入力（例：「ランチ」）",
     "clear": "クリア",
     "again": "続けて記録",
@@ -253,22 +279,18 @@
     "needTwoAccountsTip": "振替は2つの口座間の移動です。先にもう1つ口座を追加してください。",
     "divideByZero": "0 では割れません",
     "tags": "タグ",
-    "tagPlaceholder": "タグを追加（例：外食）",
+    "tagPlaceholder": "タグ追加",
     "addTag": "追加",
     "tagTooLong": "タグは 16 文字まで",
     "tooManyTags": "1 件につき最大 8 個のタグ",
     "addReceipt": "レシートを追加",
     "receiptTip": "保存時にアップロード（自分のみ閲覧可）",
     "receiptFailed": "記録は保存しましたが、レシートの送信に失敗しました",
-    "today": "今日",
-    "yesterday": "昨日",
     "subCategoryOf": "「{name}」の内訳",
     "onlyParent": "大分類のみ",
     "commonNotes": "よく使うメモ",
     "saveNote": "保存",
     "commonNotesTip": "入力したメモは自動で残ります",
-    "showMoreTags": "もっと見る",
-    "showFewerTags": "閉じる",
     "noteRequired": "メモを入力してください",
     "deleteNoteTitle": "このメモを削除？",
     "noteSaved": "よく使うメモに保存しました",
@@ -281,7 +303,6 @@
     "noteUnpin": "ピン留め解除",
     "notePinned": "ピン留めしました",
     "noteUnpinned": "ピン留めを解除しました",
-    "currency": "通貨",
     "fxAmount": "外貨金額",
     "fxRate": "レート（外貨 1 = ? 人民元）",
     "currencyTip": "外貨記帳：入力したレートで人民元に換算して記帳します。",
@@ -290,7 +311,14 @@
     "leaveTitle": "この記録を破棄しますか？",
     "leaveTip": "保存されていない変更があります。戻ると失われます。",
     "leaveConfirm": "破棄",
-    "lockedTip": "既存の記録を編集中：種別と口座は変更できません。金額・日付・カテゴリ・メモは変更できます。"
+    "lockedTransferTip": "振替は口座・通貨の変更に対応していません。変更する場合は削除して作り直してください",
+    "noteRename": "名前を変更",
+    "noteRenamed": "名前を変更しました",
+    "noteSettings": "設定",
+    "noteSettingsTip": "タップでメモに入力。右側でピン留め・名前変更・削除",
+    "pin": "ピン留め",
+    "unpin": "ピン解除",
+    "rename": "名前変更"
   },
   "accounts": {
     "netAssets": "純資産",
@@ -483,7 +511,7 @@
   },
   "notify": {
     "title": "お知らせ",
-    "tip": "割り勘の精算、予算オーバー、貸し借りの期限切れ、目標達成、メンバー参加がここに届きます。",
+    "tip": "通知をタップすると該当ページへ移動します。長押しで既読/未読を切り替え",
     "unread": "{n} 件の未読",
     "allRead": "すべて既読",
     "filterUnread": "未読のみ",
@@ -514,6 +542,14 @@
       "splitSettled": {
         "title": "割り勘を精算済み",
         "body": "{participant} の {amount} を精算しました"
+      },
+      "creditDue": {
+        "title": "クレジットカードの返済提醒",
+        "body": "{name} の返済日まであと {days} 日、未返済 ¥{amount}"
+      },
+      "added": {
+        "title": "帳簿に追加されました",
+        "body": "{name} があなたを「{ledger}」に追加しました"
       }
     }
   },
@@ -569,7 +605,11 @@
       "transfer_pair_missing_restore": "振替の対になる明細がないため復元できません",
       "fx_not_allowed": "振替は外貨に対応していません",
       "fx_detail_required": "外貨記帳には外貨金額とレートが必要です",
-      "amount_invalid": "金額が無効です"
+      "amount_invalid": "金額が無効です",
+      "version_conflict": "他のユーザーがこの取引を変更しました。更新してから再度お試しください",
+      "transfer_edit_unsupported": "振替は口座・通貨を変更できません。削除して作り直してください",
+      "type_change_unsupported": "取引タイプの変更には対応していません",
+      "category_required": "適用する分類を選択してください"
     },
     "validation": {
       "invalid": "リクエストのパラメータが不正です"
@@ -585,7 +625,8 @@
       "file_empty": "ファイルが空です",
       "file_too_large": "ファイルが 8MB を超えています",
       "file_invalid": "ファイルを解析できません",
-      "encoding_error": "ファイルの文字コードを判別できません。UTF-8 で保存してください"
+      "encoding_error": "ファイルの文字コードを判別できません。UTF-8 で保存してください",
+      "category_not_found": "インポート内の分類が存在しません。先に分類を作成してください。"
     },
     "recurring": {
       "not_found": "定期ルールがありません",
@@ -613,7 +654,8 @@
     },
     "quick_note": {
       "pin_limit": "ピン留めできるのは 5 件までです",
-      "not_found": "メモが見つかりません"
+      "not_found": "メモが見つかりません",
+      "duplicate": "同じ内容のよく使うメモがすでにあります"
     },
     "trash": {
       "not_found": "ごみ箱にその項目はありません",
@@ -630,11 +672,12 @@
       "default_cannot_delete": "既定の帳簿は削除できません",
       "last_one": "帳簿は最低1つ必要です",
       "member_limit": "メンバーの上限に達しました",
-      "invite_invalid": "招待コードが存在しません",
-      "invite_used": "招待コードは使用済みです",
-      "invite_expired": "招待コードの有効期限が切れています",
       "member_not_found": "メンバーが見つかりません",
-      "owner_cannot_leave": "オーナーは退出できません。譲渡か削除を先に行ってください"
+      "owner_cannot_leave": "オーナーは退出できません。譲渡か削除を先に行ってください",
+      "read_only": "この帳簿は閲覧のみです。オーナーに役割の変更を依頼してください",
+      "owner_cannot_modify": "帳簿のオーナーの役割は変更できません",
+      "user_not_found": "ユーザー名が見つかりません",
+      "member_exists": "すでにこの帳簿のメンバーです"
     },
     "template": {
       "name_exists": "テンプレート名が既に存在します",
@@ -663,11 +706,22 @@
       "duplicate_participant": "参加者が重複しています",
       "member_not_found": "その参加者はこの帳簿にいません",
       "amount_mismatch": "割り勘の合計は取引金額と一致する必要があります"
+    },
+    "ai": {
+      "disabled": "設定で AI 記帳がオフです",
+      "not_configured": "AI モデルが未設定です",
+      "quota_exceeded": "本日の上限に達しました",
+      "upstream_failed": "モデルサービスが利用できません",
+      "timeout": "モデルの応答がタイムアウトしました",
+      "bad_response": "応答を解釈できません",
+      "image_unsupported": "JPG / PNG / WebP のみ",
+      "image_too_large": "画像が大きすぎます",
+      "nothing_found": "記帳内容を認識できませんでした"
     }
   },
   "import": {
     "title": "明細テキストを貼り付け",
-    "tip": "Alipay / WeChat から出力した CSV をそのまま貼れます",
+    "tip": "Alipay / WeChat の CSV を貼り付けるか、JSON スナップショットを選択して復元",
     "placeholder": "CSV の中身をここに貼り付け（見出しや説明行が含まれていても可）",
     "clear": "クリア",
     "preview": "解析プレビュー",
@@ -699,9 +753,11 @@
       "generic": "汎用 CSV"
     },
     "pickFile": "ファイルを選ぶ",
-    "fileTip": "csv / txt / xlsx に対応",
+    "fileTip": "csv / txt / xlsx / json に対応",
     "fileLoaded": "{name} を読み込みました",
-    "pickAppTip": "アプリでは表の内容を下に貼り付けてください"
+    "pickAppTip": "アプリでは表の内容を下に貼り付けてください",
+    "statusSkipped": "復元できません",
+    "jsonAccountHint": "スナップショットの口座名が見つからない場合、口座は紐付けされません"
   },
   "recurring": {
     "title": "定期明細",
@@ -936,9 +992,6 @@
     "switch": "切り替え",
     "manage": "この帳簿を管理",
     "renamed": "保存しました",
-    "invite": "招待コードを作成",
-    "inviteTip": "7日間有効です。下の「帳簿に参加」で入力してもらってください",
-    "inviteDone": "招待コードを作成しました",
     "members": "メンバー",
     "removeMember": "削除",
     "removeMemberTitle": "メンバーを削除",
@@ -952,12 +1005,7 @@
     "removeTitle": "帳簿を削除",
     "removeContent": "この帳簿の明細・口座・予算もすべて削除され、元に戻せません。よろしいですか？",
     "removed": "帳簿を削除しました",
-    "join": "帳簿に参加",
-    "joinPlaceholder": "8桁の招待コードを入力",
-    "joinAction": "参加",
-    "joinDone": "帳簿に参加しました",
     "needName": "帳簿名を入力してください",
-    "needCode": "招待コードを入力してください",
     "needLogin": "ログインすると帳簿を管理できます",
     "empty": "帳簿がありません",
     "count": "{n} 冊",
@@ -965,7 +1013,18 @@
     "roleOwner": "オーナー",
     "roleAdmin": "管理者",
     "roleMember": "メンバー",
-    "defaultTag": "既定"
+    "defaultTag": "既定",
+    "roleViewer": "閲覧のみ",
+    "roleChanged": "役割を更新しました",
+    "roleSetTitle": "メンバーの役割を変更",
+    "roleHint": "閲覧のみのメンバーは記録の閲覧と集計のみ可能です",
+    "audit": "操作履歴",
+    "readOnly": "この帳簿は閲覧のみです",
+    "addMember": "メンバーを追加",
+    "addMemberPlaceholder": "相手が登録したユーザー名",
+    "addMemberAction": "帳簿に追加",
+    "addMemberHint": "登録済みのアカウントをそのまま追加します。相手の承認は不要です。既定はメンバーで、追加後にタップすれば役割を変更できます。",
+    "addMemberDone": "{name} を帳簿に追加しました"
   },
   "splits": {
     "editTitle": "割り勘の内訳",
@@ -996,5 +1055,69 @@
     "needAmount": "参加者の金額は0より大きくしてください",
     "saved": "割り勘を保存しました",
     "cleared": "割り勘をクリアしました"
+  },
+  "audit": {
+    "title": "操作履歴",
+    "tip": "記録するのは共同作業の変更のみ：メンバー、帳簿設定、明細の削除。90 日間保存します。",
+    "empty": "操作履歴はまだありません",
+    "loadMore": "もっと見る",
+    "inviteCreate": "招待コード {code} を発行しました",
+    "inviteRevoke": "招待コード {code} を取り消しました",
+    "memberJoin": "{name} が{role}として参加しました",
+    "memberRemove": "メンバー {name} を削除しました",
+    "memberLeave": "{name} が帳簿から退出しました",
+    "memberRole": "役割を{from}から{to}に変更しました",
+    "ledgerRename": "帳簿名を「{name}」に変更しました",
+    "ledgerIcon": "帳簿のアイコンを変更しました",
+    "ledgerDelete": "帳簿を削除しました",
+    "transactionDelete": "{amount} の記録を削除しました",
+    "memberAdd": "{name} が{role}として追加されました"
+  },
+  "ai": {
+    "expandHint": "ひとことで記帳 · レシート読み取り",
+    "entryTitle": "ひとこと／写真で記帳",
+    "working": "認識中…",
+    "textPlaceholder": "例：昼食 32、タクシー 18",
+    "textAction": "認識",
+    "receiptAction": "📷 レシート認識",
+    "draftTip": "保存するまで記帳されません",
+    "textRequired": "先に入力してください",
+    "nothingFound": "金額を認識できません",
+    "applied": "AI 入力済み。確認して保存",
+    "receiptFailed": "画像を開けません",
+    "title": "AI 記帳",
+    "tip": "レシートやひとことから下書きを作り、確認後に記帳します。",
+    "usedToday": "今日",
+    "dailyQuota": "1日の上限",
+    "keySource": "キー",
+    "enable": "AI 記帳を使う",
+    "enableTip": "オフで入口を隠す",
+    "stateOff": "オフ",
+    "stateUnset": "キー未設定",
+    "stateReady": "使用可能",
+    "sourceUser": "自分のキー",
+    "sourceServer": "サーバー",
+    "sourceNone": "未設定",
+    "quotaUnlimited": "無制限",
+    "presets": "クイック入力",
+    "presetsTip": "タップで入力",
+    "config": "モデル設定",
+    "baseUrl": "エンドポイント",
+    "baseUrlPlaceholder": "https://api.openai.com/v1",
+    "model": "モデル",
+    "modelPlaceholder": "例 gpt-4o-mini",
+    "apiKey": "API キー",
+    "apiKeyPlaceholder": "API キーを貼付",
+    "clearKey": "削除",
+    "quotaField": "1日の回数",
+    "quotaPlaceholder": "0 は無制限",
+    "test": "接続テスト",
+    "presetApplied": "{name} を入力",
+    "saved": "保存しました",
+    "quotaInvalid": "0 か正の整数",
+    "keyCleared": "キーを削除",
+    "testOk": "接続OK：{model}",
+    "privacyTitle": "プライバシー",
+    "privacy": "画像はモデル提供元にのみ送り、サーバーに保存しません。キーは自分のアカウントにのみ保存されます。"
   }
 }

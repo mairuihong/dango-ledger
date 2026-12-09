@@ -1,0 +1,352 @@
+<template>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+		<net-banner></net-banner>
+
+		<view class="card">
+			<view class="row-between">
+				<text class="section-title">{{ t('ai.title') }}</text>
+				<text class="tiny" :class="statusClass">{{ statusText }}</text>
+			</view>
+			<text class="tiny ai-tip">{{ t('ai.tip') }}</text>
+			<view class="ai-stat-row">
+				<view class="ai-stat">
+					<text class="ai-stat-num">{{ usedToday }}</text>
+					<text class="tiny">{{ t('ai.usedToday') }}</text>
+				</view>
+				<view class="ai-stat">
+					<text class="ai-stat-num">{{ quotaText }}</text>
+					<text class="tiny">{{ t('ai.dailyQuota') }}</text>
+				</view>
+				<view class="ai-stat">
+					<text class="ai-stat-num">{{ keySourceText }}</text>
+					<text class="tiny">{{ t('ai.keySource') }}</text>
+				</view>
+			</view>
+			<view class="ai-row">
+				<view class="ai-main">
+					<text class="ai-label">{{ t('ai.enable') }}</text>
+					<text class="tiny">{{ t('ai.enableTip') }}</text>
+				</view>
+				<switch :checked="enabled" color="#4F8A6B" @change="toggleEnabled" />
+			</view>
+		</view>
+
+		<view class="card">
+			<view class="row-between">
+				<text class="section-title">{{ t('ai.presets') }}</text>
+				<text class="tiny">{{ t('ai.presetsTip') }}</text>
+			</view>
+			<view class="ai-preset-row">
+				<text
+					v-for="item in presets"
+					:key="item.label"
+					class="ai-preset"
+					@click="usePreset(item)"
+				>{{ item.label }}</text>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="section-title">{{ t('ai.config') }}</text>
+			<view class="ai-field">
+				<text class="tiny">{{ t('ai.baseUrl') }}</text>
+				<input
+					class="ai-input"
+					v-model="baseUrl"
+					:placeholder="t('ai.baseUrlPlaceholder')"
+				/>
+			</view>
+			<view class="ai-field">
+				<text class="tiny">{{ t('ai.model') }}</text>
+				<input class="ai-input" v-model="model" :placeholder="t('ai.modelPlaceholder')" />
+			</view>
+			<view class="ai-field">
+				<view class="row-between">
+					<text class="tiny">{{ t('ai.apiKey') }}</text>
+					<text v-if="maskedKey !== ''" class="tiny ai-clear" @click="clearKey">{{ t('ai.clearKey') }}</text>
+				</view>
+				<input
+					class="ai-input"
+					v-model="apiKey"
+					password
+					:placeholder="maskedKey !== '' ? maskedKey : t('ai.apiKeyPlaceholder')"
+				/>
+			</view>
+			<view class="ai-field">
+				<text class="tiny">{{ t('ai.quotaField') }}</text>
+				<input class="ai-input" v-model="quotaInput" type="number" :placeholder="t('ai.quotaPlaceholder')" />
+			</view>
+			<view class="ai-actions">
+				<button class="btn-soft form-btn" :disabled="busy" @click="testConnection">{{ t('ai.test') }}</button>
+				<button class="btn-primary form-btn" :disabled="busy" @click="save">{{ t('common.save') }}</button>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="section-title">{{ t('ai.privacyTitle') }}</text>
+			<text class="tiny ai-tip">{{ t('ai.privacy') }}</text>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import NetBanner from '@/components/NetBanner.uvue'
+	import { computed, ref } from 'vue'
+	import { useAuthStore } from '@/stores/auth.uts'
+	import { api } from '@/services/api.uts'
+	import { t } from '@/i18n/index'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
+	import { toast } from '@/utils/toast'
+	import { aiPresets } from '@/utils/ai-presets.uts'
+
+	const auth = useAuthStore()
+	const presets: any[] = aiPresets
+
+	const busy = ref(false)
+	const enabled = ref(true)
+	const configured = ref(false)
+	const keySource = ref('none')
+	const maskedKey = ref('')
+	const baseUrl = ref('')
+	const model = ref('')
+	const apiKey = ref('')
+	const quotaInput = ref('30')
+	const usedToday = ref(0)
+	const dailyQuota = ref(30)
+
+	const statusText = computed((): string => {
+		if (!enabled.value) {
+			return t('ai.stateOff')
+		}
+		if (!configured.value) {
+			return t('ai.stateUnset')
+		}
+		return t('ai.stateReady')
+	})
+
+	const statusClass = computed((): string => {
+		return enabled.value && configured.value ? 'ai-ok' : 'ai-warn'
+	})
+
+	const keySourceText = computed((): string => {
+		if (keySource.value == 'user') {
+			return t('ai.sourceUser')
+		}
+		if (keySource.value == 'server') {
+			return t('ai.sourceServer')
+		}
+		return t('ai.sourceNone')
+	})
+
+	const quotaText = computed((): string => {
+		return dailyQuota.value <= 0 ? t('ai.quotaUnlimited') : dailyQuota.value.toString()
+	})
+
+	onPageShow(() => {
+		useChrome('nav.ai')
+		load()
+	})
+
+	async function load(): Promise<void> {
+		if (!auth.loggedIn) {
+			toast(t('mine.needLogin'))
+			return
+		}
+		try {
+			const data = await api.ai.settings()
+			enabled.value = data.enabled as boolean
+			configured.value = data.configured as boolean
+			keySource.value = data.source as string
+			maskedKey.value = data.api_key_masked as string
+			baseUrl.value = data.base_url as string
+			model.value = data.model as string
+			usedToday.value = data.used_today as number
+			dailyQuota.value = data.daily_quota as number
+			quotaInput.value = (data.daily_quota as number).toString()
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function usePreset(item: any): void {
+		baseUrl.value = item.baseUrl as string
+		model.value = item.model as string
+		toast(t('ai.presetApplied', { name: item.label as string }))
+	}
+
+	async function toggleEnabled(e: any): Promise<void> {
+		if (busy.value) {
+			return
+		}
+		const next = e.detail.value as boolean
+		busy.value = true
+		try {
+			await api.ai.updateSettings({ enabled: next })
+			enabled.value = next
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	async function save(): Promise<void> {
+		if (busy.value) {
+			return
+		}
+		const quota = parseInt(quotaInput.value)
+		if (isNaN(quota) || quota < 0) {
+			toast(t('ai.quotaInvalid'))
+			return
+		}
+		busy.value = true
+		try {
+			await api.ai.updateSettings({
+				base_url: baseUrl.value,
+				model: model.value,
+				api_key: apiKey.value,
+				daily_quota: quota
+			})
+			apiKey.value = ''
+			await load()
+			toast(t('ai.saved'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	async function clearKey(): Promise<void> {
+		if (busy.value) {
+			return
+		}
+		busy.value = true
+		try {
+			await api.ai.updateSettings({ clear_key: true })
+			await load()
+			toast(t('ai.keyCleared'))
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+
+	async function testConnection(): Promise<void> {
+		if (busy.value) {
+			return
+		}
+		busy.value = true
+		try {
+			const data = await api.ai.test()
+			toast(t('ai.testOk', { model: data.model as string }), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			busy.value = false
+		}
+	}
+</script>
+
+<style>
+	.ai-tip {
+		margin-top: 8rpx;
+		line-height: 1.6;
+	}
+
+	.ai-stat-row {
+		display: flex;
+		flex-direction: row;
+		margin-top: 20rpx;
+	}
+
+	.ai-stat {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding: 16rpx 0;
+		background-color: var(--surface-2);
+		border-radius: 20rpx;
+		margin-right: 12rpx;
+	}
+
+	.ai-stat-num {
+		font-size: 30rpx;
+		font-weight: 600;
+		color: var(--brand-deep);
+		margin-bottom: 6rpx;
+	}
+
+	.ai-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-top: 24rpx;
+	}
+
+	.ai-main {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.ai-label {
+		font-size: 28rpx;
+		color: var(--ink);
+		margin-bottom: 4rpx;
+	}
+
+	.ai-preset-row {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		margin-top: 16rpx;
+	}
+
+	.ai-preset {
+		padding: 12rpx 26rpx;
+		margin-right: 12rpx;
+		margin-bottom: 12rpx;
+		border-radius: 999rpx;
+		background-color: var(--brand-tint);
+		color: var(--brand-deep);
+		font-size: 24rpx;
+	}
+
+	.ai-field {
+		margin-top: 20rpx;
+	}
+
+	.ai-input {
+		height: 84rpx;
+		margin-top: 8rpx;
+		padding-left: 20rpx;
+		padding-right: 20rpx;
+		background-color: var(--surface-2);
+		border-radius: 18rpx;
+		font-size: 26rpx;
+		color: var(--ink);
+	}
+
+	.ai-clear {
+		color: var(--expense);
+	}
+
+	.ai-actions {
+		display: flex;
+		flex-direction: row;
+		margin-top: 28rpx;
+	}
+
+	.ai-ok {
+		color: var(--tone-green);
+	}
+
+	.ai-warn {
+		color: var(--tone-amber);
+	}
+</style>

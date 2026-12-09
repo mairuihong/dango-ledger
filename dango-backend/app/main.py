@@ -19,10 +19,12 @@ from .config import BASE_DIR, Settings
 from .db import Database
 from .errors import AppError, app_error_handler
 from .hardening import REQUEST_ID_HEADER, request_context_middleware
+from .maintenance import maintenance_loop
 from .ratelimit import SlidingWindowLimiter
 from .recurring_service import apply_for_all_users
 from .routers import (
     accounts,
+    ai,
     auth,
     budgets,
     categories,
@@ -84,6 +86,9 @@ def create_app(
     dev_token_enabled: bool | None = None,
     recurring_scheduler: bool | None = None,
     refresh_grace_minutes: int | None = None,
+    backup_enabled: bool | None = None,
+    trash_retention_days: int | None = None,
+    credit_remind_days: int | None = None,
 ) -> FastAPI:
     """创建应用；测试可传入独立的临时 SQLite 路径。"""
 
@@ -96,6 +101,12 @@ def create_app(
         current = replace(current, recurring_scheduler=recurring_scheduler)
     if refresh_grace_minutes is not None:
         current = replace(current, refresh_grace_minutes=max(0, refresh_grace_minutes))
+    if backup_enabled is not None:
+        current = replace(current, backup_enabled=backup_enabled)
+    if trash_retention_days is not None:
+        current = replace(current, trash_retention_days=max(0, trash_retention_days))
+    if credit_remind_days is not None:
+        current = replace(current, credit_remind_days=max(0, credit_remind_days))
 
     logging.basicConfig(
         level=getattr(logging, current.log_level, logging.INFO),
@@ -126,15 +137,28 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
-        task: asyncio.Task[None] | None = None
+        tasks: list[asyncio.Task[None]] = []
         if current.recurring_scheduler:
-            task = asyncio.create_task(
-                _recurring_loop(application, current.recurring_interval_seconds)
+            tasks.append(
+                asyncio.create_task(
+                    _recurring_loop(application, current.recurring_interval_seconds)
+                )
+            )
+        # 备份、回收站清理、还款提醒：启动先跑一次，之后按小时轮询
+        if (
+            current.backup_enabled
+            or current.trash_retention_days > 0
+            or current.credit_remind_days > 0
+        ):
+            tasks.append(
+                asyncio.create_task(
+                    maintenance_loop(application, current.maintenance_interval_seconds)
+                )
             )
         try:
             yield
         finally:
-            if task is not None:
+            for task in tasks:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
@@ -172,6 +196,8 @@ def create_app(
             "Accept",
             "Accept-Language",
             REQUEST_ID_HEADER,
+            # 多账本：前端切换账本后每个请求都带这个头，缺失会让 H5 跨域预检直接 400
+            "X-Ledger-Id",
         ],
         expose_headers=[REQUEST_ID_HEADER],
         max_age=600,
@@ -237,6 +263,7 @@ def create_app(
     application.include_router(goals.router, prefix="/api")
     application.include_router(fx.router, prefix="/api")
     application.include_router(notifications.router, prefix="/api")
+    application.include_router(ai.router, prefix="/api")
 
     return application
 

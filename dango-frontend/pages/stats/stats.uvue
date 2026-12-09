@@ -2,6 +2,9 @@
 	<view class="page" :class="themeClass">
 		<view class="page-fill"></view>
 		<net-banner></net-banner>
+		<view v-if="offlineAt > 0" class="offline-bar">
+			<text class="offline-text">{{ t('common.offlineCache', { time: cacheClock(offlineAt) }) }}</text>
+		</view>
 		<view class="month-bar">
 			<view class="month-arrow" @click="prevMonth">‹</view>
 			<text class="month-title">{{ monthTitle(month) }}</text>
@@ -24,6 +27,22 @@
 			<view v-if="items.length > 0" class="allocation-bar">
 				<view v-for="item in items" :key="item.category_id" class="allocation-seg" :style="'width:' + item.percent + '%;background-color:' + item.color"></view>
 			</view>
+		</view>
+
+		<view class="card insight-card">
+			<view class="insight-row">
+				<text class="tiny">{{ t('stats.expenseChange') }}</text>
+				<text class="insight-value" :class="changeClass(overview.expense_change)">{{ changeText(overview.expense_change) }}</text>
+			</view>
+			<view class="insight-row">
+				<text class="tiny">{{ t('stats.savingsRate') }}</text>
+				<text class="insight-value">{{ overview.savings_rate }}%</text>
+			</view>
+			<view class="insight-row">
+				<text class="tiny">{{ t('stats.forecast') }}</text>
+				<text class="insight-value">{{ formatCents(overview.forecast_expense) }}</text>
+			</view>
+			<text class="tiny insight-tip">{{ t('stats.forecastTip', { days: overview.days_in_month }) }}</text>
 		</view>
 
 		<view class="card">
@@ -137,6 +156,7 @@
 	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
 	import { settleAll } from '@/utils/async.uts'
+	import { cacheClock, readScope, saveScope } from '@/utils/offline.uts'
 
 	const auth = useAuthStore()
 	const stats = useStatsStore()
@@ -148,6 +168,8 @@
 	const dimension = ref('category')
 	const dimItems = ref<any[]>([])
 	const dimTotal = ref(0)
+	/** >0 表示报表整屏来自缓存，值是缓存时间戳 */
+	const offlineAt = ref(0)
 
 	const dimensions = computed((): any[] => {
 		const result: any[] = []
@@ -169,7 +191,17 @@
 
 	const overview = computed((): any => {
 		if (stats.overview == null) {
-			return { income: 0, expense: 0, balance: 0, transaction_count: 0, categories: [] }
+			return {
+				income: 0,
+				expense: 0,
+				balance: 0,
+				transaction_count: 0,
+				categories: [],
+				savings_rate: 0,
+				expense_change: null,
+				forecast_expense: 0,
+				days_in_month: 30
+			}
 		}
 		return stats.overview
 	})
@@ -212,6 +244,26 @@
 		uni.stopPullDownRefresh()
 	})
 
+	function saveStatsSnapshot(): void {
+		saveScope('stats.' + month.value, {
+			overview: stats.overview,
+			incomeItems: stats.incomeItems,
+			incomeTotal: stats.incomeTotal,
+			budget: budget.amount
+		})
+	}
+
+	function restoreStatsSnapshot(monthValue: string): boolean {
+		const cached = readScope('stats.' + monthValue)
+		if (cached == null) return false
+		const data = cached.data
+		stats.hydrate(data.overview, data.incomeItems as any[], data.incomeTotal as number)
+		budget.hydrate(data.budget as number)
+		budgetInput.value = budget.amount > 0 ? (budget.amount / 100).toFixed(2) : ''
+		offlineAt.value = cached.at as number
+		return true
+	}
+
 	async function load(): Promise<void> {
 		if (!auth.loggedIn) return
 		try {
@@ -223,8 +275,11 @@
 			]
 			await settleAll(tasks)
 			budgetInput.value = budget.amount > 0 ? (budget.amount / 100).toFixed(2) : ''
+			offlineAt.value = 0
+			saveStatsSnapshot()
 		} catch (error) {
-			toast((error as Error).message)
+			// 离线时先还原本月的缓存；换月且没缓存才提示失败
+			if (!restoreStatsSnapshot(month.value)) toast((error as Error).message)
 		}
 	}
 
@@ -241,6 +296,23 @@
 	function switchMonth(target: string): void {
 		month.value = target
 		load()
+	}
+
+	/** 环比文案：null 表示上月无数据，不当成 0% 处理 */
+	function changeText(change: any): string {
+		if (change == null) return t('stats.changeNone')
+		const value = change as number
+		if (value > 0) return t('stats.changeUp', { percent: value })
+		if (value < 0) return t('stats.changeDown', { percent: -value })
+		return t('stats.changeFlat')
+	}
+
+	function changeClass(change: any): string {
+		if (change == null) return 'insight-flat'
+		const value = change as number
+		if (value > 0) return 'insight-up'
+		if (value < 0) return 'insight-down'
+		return 'insight-flat'
 	}
 
 	function switchKind(value: string): void {
@@ -266,7 +338,8 @@
 			dimItems.value = rows == null ? [] : rows
 			dimTotal.value = data.total as number
 		} catch (error) {
-			toast((error as Error).message)
+			// 维度排行不进离线缓存：整屏已经是缓存态时，不再叠一层错误提示
+			if (offlineAt.value == 0) toast((error as Error).message)
 		}
 	}
 
@@ -321,6 +394,20 @@
 </script>
 
 <style>
+	/* ---------- 离线只读提示 ---------- */
+	.offline-bar {
+		margin-top: 8rpx;
+		margin-bottom: 8rpx;
+		padding: 12rpx 20rpx;
+		border-radius: 16rpx;
+		background-color: var(--surface-2);
+	}
+
+	.offline-text {
+		font-size: 22rpx;
+		color: var(--ink-2);
+	}
+
 	.month-bar {
 		display: flex;
 		flex-direction: row;
@@ -558,4 +645,41 @@
 		padding-left: 30rpx;
 		padding-right: 30rpx;
 	}
+	/* ---------- 环比 / 储蓄率 ---------- */
+	.insight-card {
+		padding-top: 20rpx;
+		padding-bottom: 20rpx;
+	}
+
+	.insight-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding-top: 10rpx;
+		padding-bottom: 10rpx;
+	}
+
+	.insight-value {
+		font-size: 26rpx;
+		font-weight: 600;
+		color: var(--ink);
+	}
+
+	.insight-up {
+		color: var(--expense);
+	}
+
+	.insight-down {
+		color: var(--tone-green);
+	}
+
+	.insight-flat {
+		color: var(--ink-2);
+	}
+
+	.insight-tip {
+		margin-top: 8rpx;
+	}
+
 </style>

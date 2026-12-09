@@ -25,7 +25,7 @@
 			<view class="card">
 				<empty-state v-if="!loading && items.length === 0" icon="🔔" :title="unreadOnly ? t('notify.emptyUnread') : t('notify.empty')"></empty-state>
 
-				<view v-for="item in items" :key="item.id" class="note-row" @click="toggleRead(item)">
+				<view v-for="item in items" :key="item.id" class="note-row" @click="openItem(item)" @longpress="toggleRead(item)">
 					<view class="note-icon" :class="item.read ? '' : 'note-icon-unread'">
 						<text class="note-emoji">{{ iconOf(item) }}</text>
 					</view>
@@ -54,6 +54,7 @@
 	import { ref } from 'vue'
 	import EmptyState from '@/components/EmptyState.uvue'
 	import { useAuthStore } from '@/stores/auth.uts'
+	import { useNotifyStore } from '@/stores/notify.uts'
 	import { api } from '@/services/api.uts'
 	import { formatCents } from '@/utils/money.uts'
 	import { t, tn } from '@/i18n/index'
@@ -62,6 +63,7 @@
 	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
+	const notify = useNotifyStore()
 	const items = ref<any[]>([])
 	const unread = ref(0)
 	const page = ref(1)
@@ -93,6 +95,7 @@
 			const next = rows == null ? [] : rows
 			items.value = reset ? next : items.value.concat(next)
 			unread.value = data.unread as number
+			notify.setUnread(unread.value)
 			hasMore.value = data.has_more == true
 		} catch (error) {
 			toast((error as Error).message)
@@ -124,6 +127,7 @@
 			}
 			items.value = unreadOnly.value ? [] : rows
 			unread.value = 0
+			notify.setUnread(0)
 			toast(t('notify.allReadDone'), 'success')
 		} catch (error) {
 			toast((error as Error).message)
@@ -139,6 +143,7 @@
 			const data = await api.notifications.toggleRead(item.id)
 			item.read = data.read == true
 			unread.value = data.unread as number
+			notify.setUnread(unread.value)
 			if (unreadOnly.value && item.read) {
 				items.value = items.value.filter((row: any): boolean => row.id != item.id)
 			}
@@ -169,12 +174,32 @@
 			const data = await api.notifications.remove(item.id)
 			items.value = items.value.filter((row: any): boolean => row.id != item.id)
 			unread.value = data.unread as number
+			notify.setUnread(unread.value)
 			toast(t('notify.deleted'), 'success')
 		} catch (error) {
 			toast((error as Error).message)
 		} finally {
 			busy.value = false
 		}
+	}
+
+	/** 通知点进去落到对应页面；没有对应页面的（如未来新增类型）保持只标已读。 */
+	function routeOf(item: any): string {
+		const kind = item.kind.toString()
+		if (kind === 'goal.achieved') return '/pages/goals/goals'
+		if (kind === 'budget.over') return '/pages/budget/budget'
+		if (kind === 'debt.overdue') return '/pages/debts/debts'
+		if (kind === 'ledger.added') return '/pages/ledgers/ledgers'
+		if (kind === 'ledger.member_joined') return '/pages/ledgers/ledgers'
+		if (kind === 'split.settled') return '/pages/splits/splits'
+		if (kind === 'credit.due') return '/pages/accounts/accounts'
+		return ''
+	}
+
+	async function openItem(item: any): Promise<void> {
+		if (!item.read) await toggleRead(item)
+		const url = routeOf(item)
+		if (url !== '') uni.navigateTo({ url: url })
 	}
 
 	function payloadOf(item: any): any {
@@ -186,8 +211,10 @@
 		if (kind === 'goal.achieved') return '🎯'
 		if (kind === 'budget.over') return '📉'
 		if (kind === 'debt.overdue') return '⏰'
+		if (kind === 'ledger.added') return '👥'
 		if (kind === 'ledger.member_joined') return '👥'
 		if (kind === 'split.settled') return '🧾'
+		if (kind === 'credit.due') return '💳'
 		return '🔔'
 	}
 
@@ -200,8 +227,10 @@
 		if (kind === 'goal.achieved') return t('notify.kinds.goalAchieved.title')
 		if (kind === 'budget.over') return t('notify.kinds.budgetOver.title')
 		if (kind === 'debt.overdue') return t('notify.kinds.debtOverdue.title')
+		if (kind === 'ledger.added') return t('notify.kinds.added.title')
 		if (kind === 'ledger.member_joined') return t('notify.kinds.memberJoined.title')
 		if (kind === 'split.settled') return t('notify.kinds.splitSettled.title')
+		if (kind === 'credit.due') return t('notify.kinds.creditDue.title')
 		return item.title.toString()
 	}
 
@@ -227,6 +256,12 @@
 				amount: centsOf(data.remaining)
 			})
 		}
+		if (kind === 'ledger.added') {
+			return t('notify.kinds.added.body', {
+				name: textOf(data.name),
+				ledger: textOf(data.ledger)
+			})
+		}
 		if (kind === 'ledger.member_joined') {
 			return t('notify.kinds.memberJoined.body', {
 				name: textOf(data.name),
@@ -236,6 +271,13 @@
 		if (kind === 'split.settled') {
 			return t('notify.kinds.splitSettled.body', {
 				participant: textOf(data.participant),
+				amount: centsOf(data.amount)
+			})
+		}
+		if (kind === 'credit.due') {
+			return t('notify.kinds.creditDue.body', {
+				name: textOf(data.account_name),
+				days: textOf(data.days_left),
 				amount: centsOf(data.amount)
 			})
 		}

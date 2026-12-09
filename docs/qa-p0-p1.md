@@ -7,8 +7,8 @@
 > | 项 | 本文当时 | 现状（2026-12-01） |
 > | --- | --- | --- |
 > | 页面 | 8 | 22 |
-> | 语言包 | 305 key × 5 | 880 key × 5（188.1KB） |
-> | 后端测试 | 110 passed | 223 passed（覆盖率 89%） |
+> | 语言包 | 305 key × 5 | 936 key × 5（204.2KB） |
+> | 后端测试 | 110 passed | 262 passed（覆盖率 89%） |
 > | 前端单测 | 19 checks | 71 checks |
 > | 前端契约 | 14 条 CSS | 14 条 CSS + 8 条交互 + toast 3 条 |
 > | CI Node | 20 | 24（`stripTypeScriptTypes` 需 22.13+） |
@@ -101,7 +101,7 @@ cd dango-ledger
 
 当时输出：`ruff` 28 files formatted / `All checks passed` / **110 passed** / 前端静态检查（manifest、8 页面、305 key × 5 语言、10 个 uvue script 语法、模板无中文字面量、14 条 CSS 契约）/ 前端单测 19 checks / `patch-dist --check` 仅 drift 告警 / `All checks passed`。
 
-当前输出（2026-12-01）：`ruff format --check` + `ruff check` 全绿 / **223 passed（覆盖率 89.22%，门槛 87%）** / 前端静态检查（manifest、**22 页面**、**880 key × 5 语言**、29 个 `.uvue` script 语法、模板无中文字面量、**14 条 CSS 契约 + 8 条交互契约**、包体预算）/ 前端单测 **71 checks** / `patch-dist --check` 仅 drift 告警 / `All checks passed`。
+当前输出（2026-12-01）：`ruff format --check` + `ruff check` 全绿 / **262 passed（覆盖率 89.43%，门槛 87%）** / 前端静态检查（manifest、**23 页面**、**936 key × 5 语言**、29 个 `.uvue` script 语法、模板无中文字面量、**14 条 CSS 契约 + 8 条交互契约**、包体预算）/ 前端单测 **71 checks** / `patch-dist --check` 仅 drift 告警 / `All checks passed`。
 
 底栏几何另跑：`node _tools\dock-mock.mjs; node _tools\dock-verify.mjs`（9 checks）。
 

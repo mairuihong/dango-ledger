@@ -1,6 +1,119 @@
 {
   "components": {
     "schemas": {
+      "AISettingsUpdate": {
+        "description": "AI 模型配置：全部字段可选，只改传了的项。",
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "clear_key": {
+            "default": false,
+            "title": "Clear Key",
+            "type": "boolean"
+          },
+          "daily_quota": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Quota"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "title": "AISettingsUpdate",
+        "type": "object"
+      },
+      "AISuggestRequest": {
+        "description": "本地分类建议：不调模型，只查这个用户过去的「备注→分类」习惯。",
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "type": {
+            "default": "expense",
+            "enum": [
+              "expense",
+              "income"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "AISuggestRequest",
+        "type": "object"
+      },
+      "AITextRequest": {
+        "description": "一句话记账：文字按一句话控制长度，长文本走导入。",
+        "properties": {
+          "text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "AITextRequest",
+        "type": "object"
+      },
       "AccountCreate": {
         "properties": {
           "bill_day": {
@@ -155,6 +268,25 @@
           }
         },
         "title": "AccountPatch",
+        "type": "object"
+      },
+      "Body_draft_from_receipt_api_ai_receipt_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_draft_from_receipt_api_ai_receipt_post",
         "type": "object"
       },
       "Body_preview_import_file_api_imports_file_post": {
@@ -808,21 +940,6 @@
         "title": "ImportRow",
         "type": "object"
       },
-      "InviteJoin": {
-        "properties": {
-          "code": {
-            "maxLength": 16,
-            "minLength": 4,
-            "title": "Code",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "title": "InviteJoin",
-        "type": "object"
-      },
       "LedgerCreate": {
         "properties": {
           "icon": {
@@ -895,6 +1012,40 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "MemberAdd": {
+        "description": "把已有账号直接拉进账本：不需要邀请码，也不需要对方先操作。",
+        "properties": {
+          "role": {
+            "default": "member",
+            "title": "Role",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "title": "MemberAdd",
+        "type": "object"
+      },
+      "MemberRolePatch": {
+        "properties": {
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "MemberRolePatch",
         "type": "object"
       },
       "PasswordChange": {
@@ -1452,6 +1603,49 @@
         "title": "TemplatePatch",
         "type": "object"
       },
+      "TransactionBatchCategory": {
+        "properties": {
+          "category_id": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Category Id",
+            "type": "string"
+          },
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "TransactionBatchCategory",
+        "type": "object"
+      },
+      "TransactionBatchIds": {
+        "description": "批量操作的 id 列表：一次最多 200 条，够用又不至于把单个请求拖太久。",
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "TransactionBatchIds",
+        "type": "object"
+      },
       "TransactionCreate": {
         "properties": {
           "account_id": {
@@ -1548,6 +1742,12 @@
             ],
             "title": "Rate"
           },
+          "source": {
+            "default": "",
+            "maxLength": 16,
+            "title": "Source",
+            "type": "string"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -1586,6 +1786,18 @@
       },
       "TransactionPatch": {
         "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
           "amount": {
             "anyOf": [
               {
@@ -1611,6 +1823,32 @@
             ],
             "title": "Category Id"
           },
+          "currency": {
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "minLength": 3,
+                "pattern": "^[A-Z]{3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Updated At"
+          },
           "note": {
             "anyOf": [
               {
@@ -1634,6 +1872,32 @@
             ],
             "title": "Occurred At"
           },
+          "original_amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate"
+          },
           "tags": {
             "anyOf": [
               {
@@ -1647,6 +1911,21 @@
               }
             ],
             "title": "Tags"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "expense",
+                  "income"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
           }
         },
         "title": "TransactionPatch",
@@ -1913,6 +2192,280 @@
         "summary": "修改账户",
         "tags": [
           "账户"
+        ]
+      }
+    },
+    "/api/ai/receipt": {
+      "post": {
+        "operationId": "draft_from_receipt_api_ai_receipt_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_draft_from_receipt_api_ai_receipt_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Draft From Receipt Api Ai Receipt Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "拍照记账：小票图片 → 记账草稿（不落库）",
+        "tags": [
+          "AI 记账"
+        ]
+      }
+    },
+    "/api/ai/settings": {
+      "get": {
+        "operationId": "read_settings_api_ai_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Settings Api Ai Settings Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "读取 AI 模型配置（密钥只回掩码）",
+        "tags": [
+          "AI 记账"
+        ]
+      },
+      "put": {
+        "operationId": "update_settings_api_ai_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AISettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Settings Api Ai Settings Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "保存 AI 模型配置（地址 / 模型 / 密钥 / 每日上限）",
+        "tags": [
+          "AI 记账"
+        ]
+      }
+    },
+    "/api/ai/status": {
+      "get": {
+        "operationId": "read_status_api_ai_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Status Api Ai Status Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "AI 记账状态：能否使用、用的谁的密钥、今天还剩几次",
+        "tags": [
+          "AI 记账"
+        ]
+      }
+    },
+    "/api/ai/suggest-category": {
+      "post": {
+        "operationId": "suggest_category_api_ai_suggest_category_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AISuggestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Suggest Category Api Ai Suggest Category Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "按历史备注猜分类（纯本地，不调模型、不占额度）",
+        "tags": [
+          "AI 记账"
+        ]
+      }
+    },
+    "/api/ai/test": {
+      "post": {
+        "operationId": "test_connection_api_ai_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Test Connection Api Ai Test Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "连通性测试：用当前配置发一个最小请求",
+        "tags": [
+          "AI 记账"
+        ]
+      }
+    },
+    "/api/ai/text": {
+      "post": {
+        "operationId": "draft_from_text_api_ai_text_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AITextRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Draft From Text Api Ai Text Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "一句话记账：文字 → 记账草稿（不落库）",
+        "tags": [
+          "AI 记账"
         ]
       }
     },
@@ -3238,7 +3791,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "上传账单文件（CSV / Excel）并预览",
+        "summary": "上传账单文件（CSV / Excel / JSON）并预览",
         "tags": [
           "导入"
         ]
@@ -3361,54 +3914,6 @@
           }
         ],
         "summary": "新建账本",
-        "tags": [
-          "账本"
-        ]
-      }
-    },
-    "/api/ledgers/join": {
-      "post": {
-        "operationId": "join_ledger_api_ledgers_join_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InviteJoin"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Join Ledger Api Ledgers Join Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "用邀请码加入账本",
         "tags": [
           "账本"
         ]
@@ -3567,9 +4072,10 @@
         ]
       }
     },
-    "/api/ledgers/{ledger_id}/invites": {
-      "post": {
-        "operationId": "create_invite_api_ledgers__ledger_id__invites_post",
+    "/api/ledgers/{ledger_id}/audit": {
+      "get": {
+        "description": "只有 admin / owner 能看：member 与 viewer 没有审计视角。",
+        "operationId": "list_audit_api_ledgers__ledger_id__audit_get",
         "parameters": [
           {
             "in": "path",
@@ -3579,15 +4085,41 @@
               "title": "Ledger Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
           }
         ],
         "responses": {
-          "201": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Create Invite Api Ledgers  Ledger Id  Invites Post",
+                  "title": "Response List Audit Api Ledgers  Ledger Id  Audit Get",
                   "type": "object"
                 }
               }
@@ -3610,7 +4142,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "生成邀请码",
+        "summary": "操作记录",
         "tags": [
           "账本"
         ]
@@ -3660,6 +4192,64 @@
           }
         ],
         "summary": "成员列表",
+        "tags": [
+          "账本"
+        ]
+      },
+      "post": {
+        "description": "直接把已有账号加进账本 —— 不走邀请码，管理员输入用户名即可。\n\n- admin 只能加 member / viewer，只有 owner 能任命 admin；\n- 已在账本里的成员返回 409，不静默改角色（改角色走 PATCH）；\n- 被移除过的成员重新加入时复用原记录，避免成员表堆积重复行。",
+        "operationId": "add_member_api_ledgers__ledger_id__members_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ledger_id",
+            "required": true,
+            "schema": {
+              "title": "Ledger Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberAdd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Add Member Api Ledgers  Ledger Id  Members Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "按用户名添加成员",
         "tags": [
           "账本"
         ]
@@ -3718,6 +4308,73 @@
           }
         ],
         "summary": "移除成员 / 退出账本",
+        "tags": [
+          "账本"
+        ]
+      },
+      "patch": {
+        "description": "owner 可以改任意非 owner 成员；admin 只能在自己的权限范围内调 member / viewer。",
+        "operationId": "patch_member_role_api_ledgers__ledger_id__members__member_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ledger_id",
+            "required": true,
+            "schema": {
+              "title": "Ledger Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "title": "Member Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRolePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Patch Member Role Api Ledgers  Ledger Id  Members  Member Id  Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "调整成员角色",
         "tags": [
           "账本"
         ]
@@ -4116,6 +4773,63 @@
           }
         ],
         "summary": "删除常用备注",
+        "tags": [
+          "常用备注"
+        ]
+      },
+      "put": {
+        "operationId": "rename_quick_note_api_quick_notes__note_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "title": "Note Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuickNoteCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Rename Quick Note Api Quick Notes  Note Id  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "重命名常用备注",
         "tags": [
           "常用备注"
         ]
@@ -5827,6 +6541,102 @@
           }
         ],
         "summary": "新增流水（转账自动配对；支持 client_request_id 幂等）",
+        "tags": [
+          "流水"
+        ]
+      }
+    },
+    "/api/transactions/batch-category": {
+      "post": {
+        "operationId": "batch_update_category_api_transactions_batch_category_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionBatchCategory"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Batch Update Category Api Transactions Batch Category Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "批量改分类（转账与类型不匹配的跳过）",
+        "tags": [
+          "流水"
+        ]
+      }
+    },
+    "/api/transactions/batch-delete": {
+      "post": {
+        "operationId": "batch_delete_transactions_api_transactions_batch_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionBatchIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Batch Delete Transactions Api Transactions Batch Delete Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "批量删除流水（逐条冲销余额，跳过不存在/已删）",
         "tags": [
           "流水"
         ]

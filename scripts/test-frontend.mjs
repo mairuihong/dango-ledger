@@ -54,6 +54,25 @@ const STUB_SOURCE = [
   "const MONTH_STUB = globalThis.__MONTH_STUB",
 ].join('\n')
 
+/** api.uts 桩：offline.uts 只需要当前账本 id。 */
+function stubApi(source) {
+  if (!source.includes("'@/services/api.uts'")) return source
+  return source.replace(
+    /import \{[^}]*\} from '@\/services\/api\.uts'/m,
+    // 空串是合法值（还没切过账本），只有 undefined 才当默认账本，否则离线分区测试失真
+    "export function getCurrentLedgerId() { return globalThis.__dangoLedger === undefined ? 'L1' : globalThis.__dangoLedger }"
+  )
+}
+
+/** session.uts 桩：offline.uts 只用 loadSession() 里的 username 做缓存分区。 */
+function stubSession(source) {
+  if (!source.includes("'@/utils/session.uts'")) return source
+  return source.replace(
+    /import \{[^}]*\} from '@\/utils\/session\.uts'/m,
+    "function loadSession() { return { username: globalThis.__dangoUser || '' } }"
+  )
+}
+
 function stubI18n(source) {
   if (!source.includes("'@/i18n/index'")) return source
   globalThis.__WEEK_STUB = WEEK_STUB
@@ -63,13 +82,27 @@ function stubI18n(source) {
 
 async function loadUts(rel) {
   let source = fs.readFileSync(path.join(root, rel), 'utf8')
-  source = stubI18n(source)
+  source = stubSession(stubApi(stubI18n(source)))
   const js = stripTypeScriptTypes(source, { mode: 'strip' })
   const tmp = path.join(os.tmpdir(), 'dango-test-' + rel.replace(/[\\/]/g, '_') + '.mts')
   fs.writeFileSync(tmp, js, 'utf8')
   const mod = await import(pathToFileURL(tmp).href)
   fs.rmSync(tmp, { force: true })
   return mod
+}
+
+// 离线缓存用到的 uni 存储：node 里没有，用 Map 顶替
+const storage = new Map()
+globalThis.uni = {
+  setStorageSync(key, value) {
+    storage.set(key, value)
+  },
+  getStorageSync(key) {
+    return storage.has(key) ? storage.get(key) : ''
+  },
+  removeStorageSync(key) {
+    storage.delete(key)
+  },
 }
 
 const calc = await loadUts('dango-frontend/utils/calc.uts')
@@ -186,6 +219,33 @@ check('en 复数三段', enCount.split('|').length, 3)
 check('en 复数带 {n}', enCount.includes('{n}'), true)
 check('en 单数段', enCount.split('|')[1].trim(), '{n} entry')
 check('zh 无复数管道', zhMsgs.stats.countEntries.includes('|'), false)
+// ---- 离线页面快照：写读一致、账本隔离、坏数据兜底 ----
+const offline = await loadUts('dango-frontend/utils/offline.uts')
+globalThis.__dangoLedger = 'L1'
+offline.saveScope('home', { overview: { expense: 1200 }, budget: 5000 })
+const homeSnap = offline.readScope('home')
+check('快照能读回', homeSnap.data.overview.expense, 1200)
+check('快照盖了时间戳', typeof homeSnap.at, 'number')
+check('没存过的 scope 返回 null', offline.readScope('stats.2026-12'), null)
+globalThis.__dangoLedger = 'L2'
+check('换账本读不到别人的快照', offline.readScope('home'), null)
+globalThis.__dangoLedger = 'L1'
+storage.set('dango.cache.scope.L1.broken', 'not json')
+check('坏 JSON 退回 null', offline.readScope('broken'), null)
+offline.clearScope('home')
+check('清掉后读不到', offline.readScope('home'), null)
+check('时间戳格式化 HH:mm', offline.cacheClock(new Date(2026, 11, 2, 9, 5).getTime()), '09:05')
+
+// 没手动切过账本时 getCurrentLedgerId() 为空，分区要退回用户名，否则同设备换账号会串缓存
+globalThis.__dangoLedger = ''
+globalThis.__dangoUser = 'alice'
+offline.saveScope('home', { overview: { expense: 999 } })
+check('未切账本按用户名分区', offline.readScope('home') !== null, true)
+globalThis.__dangoUser = 'bob'
+check('换账号读不到上一个账号的快照', offline.readScope('home'), null)
+globalThis.__dangoUser = ''
+check('没有用户名时退回 anon 分区', offline.readScope('home'), null)
+
 console.log('')
 if (failed) {
   console.log('frontend tests FAILED: ' + failed + ' failed, ' + passed + ' passed')

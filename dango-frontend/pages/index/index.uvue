@@ -2,6 +2,9 @@
 	<view class="page" :class="themeClass">
 		<view class="page-fill"></view>
 		<net-banner></net-banner>
+		<view v-if="offlineAt > 0" class="offline-bar">
+			<text class="offline-text">{{ t('common.offlineCache', { time: cacheClock(offlineAt) }) }}</text>
+		</view>
 		<view class="row-between page-head">
 			<view class="col">
 				<text class="page-title">{{ greeting }}</text>
@@ -91,7 +94,7 @@
 	import EmptyState from '@/components/EmptyState.uvue'
 	import LoginHint from '@/components/LoginHint.uvue'
 	import TransactionRow from '@/components/TransactionRow.uvue'
-	import { computed } from 'vue'
+	import { computed, ref } from 'vue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useLedgerStore } from '@/stores/ledger.uts'
 	import { useStatsStore } from '@/stores/stats.uts'
@@ -104,12 +107,15 @@
 	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
 	import { settleAll } from '@/utils/async.uts'
+	import { cacheClock, readScope, saveScope } from '@/utils/offline.uts'
 
 	const auth = useAuthStore()
 	const ledger = useLedgerStore()
 	const stats = useStatsStore()
 	const budget = useBudgetStore()
 	const month = localMonth()
+	/** >0 表示当前展示的是缓存，值是缓存时间戳 */
+	const offlineAt = ref(0)
 
 	const summary = computed((): any => {
 		if (stats.overview == null) {
@@ -164,6 +170,31 @@
 		return result
 	})
 
+	/** 首页一屏要的 5 份数据，键名固定，便于离线时整屏还原 */
+	function saveHomeSnapshot(): void {
+		saveScope('home', {
+			transactions: ledger.transactions,
+			total: ledger.total,
+			overview: stats.overview,
+			budget: budget.amount,
+			categories: ledger.categories,
+			accounts: ledger.accounts,
+			balance: ledger.totalBalance
+		})
+	}
+
+	function restoreHomeSnapshot(): boolean {
+		const cached = readScope('home')
+		if (cached == null) return false
+		const data = cached.data
+		ledger.hydrateTransactions(data.transactions as any[], data.total as number)
+		ledger.hydrateDicts(data.categories as any[], data.accounts as any[], data.balance as number)
+		stats.hydrate(data.overview, [], 0)
+		budget.hydrate(data.budget as number)
+		offlineAt.value = cached.at as number
+		return true
+	}
+
 	async function load(): Promise<void> {
 		if (!auth.loggedIn) return
 		try {
@@ -176,8 +207,11 @@
 				budget.load(month)
 			]
 			await settleAll(tasks)
+			offlineAt.value = 0
+			saveHomeSnapshot()
 		} catch (error) {
-			toast((error as Error).message)
+			// 地铁/电梯里进来：能还原上次整屏就还原，并标明缓存时间
+			if (!restoreHomeSnapshot()) toast((error as Error).message)
 		}
 	}
 
@@ -222,6 +256,20 @@
 </script>
 
 <style>
+	/* ---------- 离线只读提示 ---------- */
+	.offline-bar {
+		margin-top: 8rpx;
+		margin-bottom: 8rpx;
+		padding: 12rpx 20rpx;
+		border-radius: 16rpx;
+		background-color: var(--surface-2);
+	}
+
+	.offline-text {
+		font-size: 22rpx;
+		color: var(--ink-2);
+	}
+
 	.page-head {
 		margin-bottom: 22rpx;
 	}

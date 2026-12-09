@@ -18,5 +18,10 @@ export const useBudgetStore = defineStore('budget', () => {
 		amount.value = data.amount
 	}
 
-	return { month, amount, load, save }
+	/** 离线兜底：只恢复金额，不覆盖月份（月份由页面持有）。 */
+	function hydrate(cents: number): void {
+		amount.value = cents
+	}
+
+	return { month, amount, load, save, hydrate }
 })

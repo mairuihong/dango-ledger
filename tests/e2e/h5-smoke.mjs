@@ -40,6 +40,10 @@ const SPECS = [
   { name: 'debts', path: '/pages/debts/debts', expect: ['待收', '待还'] },
   { name: 'goals', path: '/pages/goals/goals', expect: ['新建储蓄目标'] },
   { name: 'fx', path: '/pages/fx/fx', expect: ['汇率', '基准币种'] },
+  // P1：操作审计（owner/admin 可见）
+  { name: 'audit', path: '/pages/audit/audit', expect: ['操作记录'] },
+  // AI 记账：模型配置页
+  { name: 'ai', path: '/pages/ai/ai', expect: ['AI 记账'], loginOnly: ['模型配置'] },
 ]
 
 const BAD_MARKERS = ['¥NaN', 'NaN.NaN', 'undefined']

@@ -8,9 +8,35 @@
 			<view class="seg-item" :class="{ 'seg-item-active': txType === 'transfer' }" @click="switchType('transfer')">{{ t('list.typeTransfer') }}</view>
 		</view>
 
-		<!-- 编辑已有流水时流水类型锁定，给一行说明，免得用户反复点三段选择器没反应 -->
-		<view v-if="txId !== ''" class="lock-tip">
-			<text class="lock-tip-text">🔒 {{ t('edit.lockedTip') }}</text>
+		<!-- 转账的账户/币种不支持编辑，给一行说明；支出/收入可直接改类型 -->
+		<view v-if="txId !== '' && txType === 'transfer'" class="lock-tip">
+			<text class="lock-tip-text">🔒 {{ t('edit.lockedTransferTip') }}</text>
+		</view>
+
+		<!-- AI 记账：只在新记账时出现，识别结果先回填表单，用户核对后才保存 -->
+		<view v-if="txId === '' && !aiExpanded" class="ai-collapsed" hover-class="ai-collapsed-hover" hover-stay-time="70" @click="aiExpanded = true">
+			<text class="ai-collapsed-icon">✨</text>
+			<text class="ai-collapsed-text">{{ t('ai.expandHint') }}</text>
+			<text class="ai-collapsed-more">▾</text>
+		</view>
+		<view v-else-if="txId === ''" class="card ai-card">
+			<view class="row-between">
+				<text class="section-title">{{ t('ai.entryTitle') }}</text>
+				<text v-if="aiBusy" class="tiny">{{ t('ai.working') }}</text>
+				<text v-else class="tiny ai-collapse-btn" @click="aiExpanded = false">{{ t('common.collapse') }}</text>
+			</view>
+			<view class="ai-line">
+				<input class="ai-text" v-model="aiText" :placeholder="t('ai.textPlaceholder')" maxlength="200" @confirm="aiFromText" />
+				<view class="ai-btn" hover-class="ai-btn-hover" hover-stay-time="70" @click="aiFromText">
+					<text class="ai-btn-text">{{ t('ai.textAction') }}</text>
+				</view>
+			</view>
+			<view class="ai-line">
+				<view class="ai-btn ai-btn-soft" hover-class="ai-btn-hover" hover-stay-time="70" @click="aiFromReceipt">
+					<text class="ai-btn-text">{{ t('ai.receiptAction') }}</text>
+				</view>
+				<text class="tiny ai-note">{{ t('ai.draftTip') }}</text>
+			</view>
 		</view>
 
 		<view v-if="txType !== 'transfer'" class="card">
@@ -19,94 +45,120 @@
 				<text class="tiny" @click="goCategories">{{ t('edit.manageCategories') }}</text>
 			</view>
 			<empty-state v-if="parentCategories.length === 0" :title="t('edit.noCategories')"></empty-state>
-			<view v-else class="cat-grid">
-				<view v-for="(cat, index) in visibleParents" :key="cat.id" class="cat-item" @click="selectParent(cat)">
-					<view class="cat-icon" :class="[toneClass(index), activeParent != null && activeParent.id === cat.id ? 'cat-selected' : '']">
-						<text class="cat-emoji">{{ cat.icon }}</text>
+			<view v-else class="cat-box">
+				<scroll-view class="cat-vscroll" scroll-y :show-scrollbar="false" @scroll="onCatScroll">
+					<view class="cat-row">
+						<view v-for="(cat, index) in parentCategories" :key="cat.id" class="cat-item" @click="selectParent(cat)">
+							<view class="cat-icon" :class="[toneClass(index), activeParent != null && activeParent.id === cat.id ? 'cat-selected' : '']">
+								<text class="cat-emoji">{{ cat.icon }}</text>
+							</view>
+							<text class="cat-name">{{ categoryLabel(cat) }}</text>
+						</view>
 					</view>
-					<text class="cat-name">{{ categoryLabel(cat) }}</text>
-				</view>
-			</view>
-			<view v-if="parentCategories.length > 8" class="cat-more" @click="showAllCategories = !showAllCategories">
-				{{ showAllCategories ? t('edit.collapseCategories') : t('edit.moreCategories', { n: parentCategories.length - 8 }) }}
+				</scroll-view>
+				<!-- 底部渐隐：一眼看出分类区下面还有内容，可以上下滑；滑到底就撤掉，别挡最后一排 -->
+				<view v-if="!catAtEnd" class="cat-fade"></view>
 			</view>
 			<view v-if="activeParent != null" class="sub-block">
 				<view class="sub-head">
 					<text class="tiny">{{ t('edit.subCategoryOf', { name: activeParentLabel }) }}</text>
 					<text class="tiny sub-only" @click="selectParentOnly">{{ t('edit.onlyParent') }}</text>
 				</view>
-				<view v-if="activeSubCategories.length > 0" class="sub-chips">
-					<view v-for="item in activeSubCategories" :key="item.id" class="sub-chip" :class="{ 'sub-chip-active': selectedCategoryId === item.id }" @click="selectParent(item)">
-						<text class="sub-chip-text" :class="{ 'sub-chip-text-on': selectedCategoryId === item.id }">{{ categoryLabel(item) }}</text>
-					</view>
+				<view v-if="activeSubCategories.length > 0" class="hscroll">
+					<scroll-view class="sub-scroll" scroll-x :show-scrollbar="false" @scroll="onSubScroll">
+						<view class="sub-chips">
+							<view v-for="item in activeSubCategories" :key="item.id" class="sub-chip" :class="{ 'sub-chip-active': selectedCategoryId === item.id }" @click="selectParent(item)">
+								<text class="sub-chip-text" :class="{ 'sub-chip-text-on': selectedCategoryId === item.id }">{{ categoryLabel(item) }}</text>
+							</view>
+							<!-- 尾部占位：让滑到尽头时最后一枚 chip 完全越过渐隐层 -->
+							<view class="row-tail"></view>
+						</view>
+					</scroll-view>
+					<view v-if="!subAtEnd" class="hscroll-fade"></view>
 				</view>
 			</view>
 		</view>
 
 			<view class="card">
-				<input class="note-input" v-model="note" :placeholder="t('edit.notePlaceholder')" maxlength="100" />
-			<view class="note-bar">
-				<text class="tiny">{{ t('edit.commonNotes') }}</text>
-				<text v-if="canSaveNote" class="note-save" @click="saveNote">{{ t('edit.saveNote') }} ＋</text>
-			</view>
-			<view v-if="quickNotes.length > 0" class="suggest-row">
-				<view v-for="item in quickNotes" :key="item.id" class="suggest-chip" @longpress="openNoteMenu(item)">
-					<text class="suggest-text" @click="useNote(item.text)">{{ item.pinned === true ? '📌 ' + item.text : item.text }}</text>
-					<view class="suggest-del" @click.stop="confirmRemoveNote(item)">×</view>
-				</view>
-			</view>
-			<view v-else class="tiny suggest-empty">{{ t('edit.commonNotesTip') }}</view>
-				<view class="tag-block">
-					<view class="row-between">
-						<text class="tiny">{{ t('edit.tags') }}</text>
-						<text v-if="tagPresets.length > 8" class="tiny preset-toggle" @click="showAllPresets = !showAllPresets">{{ showAllPresets ? t('edit.showFewerTags') : t('edit.showMoreTags') }}</text>
-					</view>
-					<view class="tag-chips">
-						<view v-for="tag in tags" :key="'sel-' + tag" class="tag-chip tag-chip-on" @click="removeTag(tag)">
-							<text class="tag-text tag-text-on">{{ tagLabelOf(tag) }}</text>
-							<text class="tag-x">✕</text>
-						</view>
-						<input class="tag-input" v-model="tagInput" :placeholder="t('edit.tagPlaceholder')" maxlength="16" @confirm="addTag" />
-						<text v-if="tagInput !== ''" class="tag-add" @click="addTag">{{ t('edit.addTag') }}</text>
-					</view>
-					<view v-if="tagPresets.length > 0" class="preset-chips">
-						<view v-for="preset in visiblePresets" :key="preset.i18n_key" class="preset-chip" :class="{ 'preset-chip-on': hasTag(preset.tag) }" @click="togglePreset(preset)">
-							<text class="preset-text">{{ presetLabel(preset) }}</text>
-						</view>
-					</view>
-				</view>
+				<!-- 日期 / 币种 / 账户排成一行 -->
 				<view class="chips">
-					<picker v-if="txId === '' && canPickAccount" :range="accountNames" :value="accountIndex" @change="onAccountChange">
+					<picker mode="date" :value="date" @change="onDateChange">
+						<view class="chip">📅 {{ date.slice(5) }}</view>
+					</picker>
+					<picker v-if="txType !== 'transfer'" :range="currencyCodes" :value="currencyIndex" @change="onCurrencyChange">
+						<view class="chip">💱 {{ currency }}</view>
+					</picker>
+					<picker v-if="txType !== 'transfer' && canPickAccount" :range="accountNames" :value="accountIndex" @change="onAccountChange">
 						<view class="chip" :class="selectedAccountId === '' ? 'chip-soft' : ''">💳 {{ accountLabel }}</view>
 					</picker>
-					<view v-else-if="txId === ''" class="chip chip-soft" @click="promptAccounts">💳 {{ accountLabel }}</view>
+					<view v-else-if="txType !== 'transfer'" class="chip chip-soft" @click="promptAccounts">💳 {{ accountLabel }}</view>
 					<view v-else class="chip" :class="selectedAccountId === '' ? 'chip-soft' : ''">💳 {{ accountLabel }}</view>
-
 					<picker v-if="txType === 'transfer' && txId === '' && canPickAccount" :range="accountNames" :value="toIndex" @change="onToAccountChange">
 						<view class="chip">→ {{ toAccountLabel }}</view>
 					</picker>
 					<view v-else-if="txType === 'transfer' && txId === ''" class="chip chip-soft" @click="promptAccounts">→ {{ toAccountLabel }}</view>
-
-					<picker mode="date" :value="date" @change="onDateChange">
-						<view class="chip">📅 {{ date.slice(5) }}</view>
-					</picker>
 				</view>
 
 				<!-- 币种：外币记账按填写的汇率折算成人民币入账，转账不支持外币 -->
-				<view v-if="txType !== 'transfer'" class="fx-block">
-					<picker :range="currencyCodes" :value="currencyIndex" @change="onCurrencyChange">
-						<view class="chip">{{ t('edit.currency') }} {{ currency }}</view>
-					</picker>
-					<view v-if="currency !== 'CNY'" class="fx-inputs">
+				<view v-if="txType !== 'transfer' && currency !== 'CNY'" class="fx-block">
+					<view class="fx-inputs">
 						<input class="fx-input" v-model="fxAmountText" type="digit" :placeholder="t('edit.fxAmount')" />
 						<input class="fx-input" v-model="fxRateText" type="digit" :placeholder="t('edit.fxRate')" />
 					</view>
-					<text v-if="currency !== 'CNY'" class="tiny fx-tip">{{ t('edit.currencyTip') }}</text>
+					<text class="tiny fx-tip">{{ t('edit.currencyTip') }}</text>
 				</view>
 
-				<view class="date-quick">
-					<view class="quick-chip" hover-class="quick-chip-hover" hover-stay-time="70" @click="pickDate(0)">{{ t('edit.today') }}</view>
-					<view class="quick-chip" hover-class="quick-chip-hover" hover-stay-time="70" @click="pickDate(-1)">{{ t('edit.yesterday') }}</view>
+				<input class="note-input" v-model="note" :placeholder="t('edit.notePlaceholder')" maxlength="100" />
+
+				<view class="note-bar">
+					<text class="tiny">{{ t('edit.commonNotes') }}</text>
+					<view class="note-bar-actions">
+						<text v-if="canSaveNote" class="note-save" @click="saveNote">{{ t('edit.saveNote') }} ＋</text>
+						<text class="note-setting" @click="noteSettingsOpen = true">⚙ {{ t('edit.noteSettings') }}</text>
+					</view>
+				</view>
+
+				<!-- 常用备注一行高，超出横向滑；最近用过的排前面 -->
+				<view v-if="quickNotes.length > 0" class="hscroll">
+					<scroll-view class="suggest-scroll" scroll-x :show-scrollbar="false" @scroll="onSuggestScroll">
+						<view class="suggest-row">
+							<view v-for="item in quickNotes" :key="item.id" class="suggest-chip" @longpress="openNoteMenu(item)">
+								<input v-if="editingNoteId === item.id" class="suggest-input" :value="noteDraft" :focus="true" maxlength="100" :placeholder="t('edit.notePlaceholder')" @input="onNoteDraft" @confirm="commitRename(item)" @blur="commitRename(item)" />
+								<text v-else class="suggest-text" @click="useNote(item.text)">{{ item.pinned === true ? '📌 ' + item.text : item.text }}</text>
+								<view v-if="editingNoteId !== item.id" class="suggest-del" @click.stop="confirmRemoveNote(item)">×</view>
+							</view>
+							<view class="row-tail"></view>
+						</view>
+					</scroll-view>
+					<!-- 右缘渐隐：一眼看出这行还能左右滑；滑到尽头撤掉，别压住最后一枚 -->
+					<view v-if="!suggestAtEnd" class="hscroll-fade"></view>
+				</view>
+				<view v-else class="tiny suggest-empty">{{ t('edit.commonNotesTip') }}</view>
+
+				<view class="tag-block">
+					<view class="row-between">
+						<text class="tiny">{{ t('edit.tags') }}</text>
+						<view class="tag-input-row">
+							<input class="tag-input" v-model="tagInput" :placeholder="t('edit.tagPlaceholder')" maxlength="16" @confirm="addTag" />
+							<text v-if="tagInput !== ''" class="tag-add" @click="addTag">{{ t('edit.addTag') }}</text>
+						</view>
+					</view>
+					<!-- 标签一行高：已选在前，未选预设随后（最近用过的靠前），超出横向滑 -->
+					<view v-if="tagChipTotal > 0" class="hscroll">
+						<scroll-view class="tag-scroll" scroll-x :show-scrollbar="false" @scroll="onTagScroll">
+							<view class="tag-chips">
+								<view v-for="tag in tags" :key="'sel-' + tag" class="tag-chip tag-chip-on" @click="removeTag(tag)">
+									<text class="tag-text tag-text-on">{{ tagLabelOf(tag) }}</text>
+									<text class="tag-x">✕</text>
+								</view>
+								<view v-for="preset in idlePresets" :key="'pre-' + preset.tag" class="preset-chip" @click="togglePreset(preset)">
+									<text class="preset-text">{{ presetLabel(preset) }}</text>
+								</view>
+								<view class="row-tail"></view>
+							</view>
+						</scroll-view>
+						<view v-if="!tagAtEnd" class="hscroll-fade"></view>
+					</view>
 				</view>
 
 				<receipt-block :pending-paths="pendingPaths" :server-receipts="serverReceipts" :total="receiptTotal" @add="pickReceipt" @remove-pending="removePending" @remove-server="removeServerReceipt"></receipt-block>
@@ -118,7 +170,29 @@
 				<view v-if="txId !== ''" class="tx-danger" hover-class="tx-danger-hover" hover-stay-time="70" @click="confirmDeleteTx">
 					<text class="tx-danger-text">{{ t('edit.deleteTx') }}</text>
 				</view>
+			</view>
 
+			<!-- 常用备注设置：完整管理入口（置顶 / 改名 / 删除），长按胶囊走同一套动作 -->
+			<view v-if="noteSettingsOpen" class="sheet-mask" @click="noteSettingsOpen = false">
+				<view class="sheet" @click.stop>
+					<view class="sheet-head">
+						<text class="sheet-title">{{ t('edit.commonNotes') }}</text>
+						<text class="sheet-close" @click="noteSettingsOpen = false">{{ t('common.close') }}</text>
+					</view>
+					<text class="tiny sheet-tip">{{ t('edit.noteSettingsTip') }}</text>
+					<view v-if="quickNotes.length === 0" class="tiny sheet-empty">{{ t('edit.commonNotesTip') }}</view>
+					<scroll-view v-else class="sheet-body" scroll-y :show-scrollbar="false">
+						<view v-for="item in quickNotes" :key="'ns-' + item.id" class="ns-row">
+							<input v-if="editingNoteId === item.id" class="ns-input" :value="noteDraft" :focus="true" maxlength="100" :placeholder="t('edit.notePlaceholder')" @input="onNoteDraft" @confirm="commitRename(item)" @blur="commitRename(item)" />
+							<text v-else class="ns-text" @click="pickQuickNote(item)">{{ item.pinned === true ? '📌 ' + item.text : item.text }}</text>
+							<view class="ns-actions">
+								<text class="ns-btn" @click="pinNote(item, item.pinned !== true)">{{ item.pinned === true ? t('edit.unpin') : t('edit.pin') }}</text>
+								<text class="ns-btn" @click="startRename(item)">{{ t('edit.rename') }}</text>
+								<text class="ns-btn ns-danger" @click="confirmRemoveNote(item)">{{ t('common.delete') }}</text>
+							</view>
+						</view>
+					</scroll-view>
+				</view>
 			</view>
 
 			<view class="keypad">
@@ -176,7 +250,7 @@
 	import { useLedgerStore } from '@/stores/ledger.uts'
 	import { centsToInput, yuanToCents } from '@/utils/money.uts'
 	import { DIVIDE_BY_ZERO, applyOperator, evaluateFormula, isOperatorKey, percentOf } from '@/utils/calc.uts'
-	import { localDate, localMonth, localNoonIso, shiftDate } from '@/utils/date.uts'
+	import { localDate, localMonth, localNoonIso } from '@/utils/date.uts'
 	import { t } from '@/i18n/index'
 	import { themeClass } from '@/utils/theme'
 	import { useChrome } from '@/utils/chrome'
@@ -216,7 +290,153 @@
 	const fxAmountText = ref('')
 	const fxRateText = ref('')
 	const templateId = ref('')
-	const showAllCategories = ref(false)
+	// 编辑时带上的版本号：保存时回传，服务端发现别人先改过就拒绝覆盖
+	const loadedUpdatedAt = ref('')
+	// 「复制上一笔」的来源流水 id，只在新记账模式下生效
+	const copyFromId = ref('')
+	// 常用备注就地改名：正在改的备注 id + 草稿
+	const editingNoteId = ref('')
+	const noteDraft = ref('')
+	// AI 卡默认折叠成一行入口，点开才展开（记账主路径是数字 + 分类，AI 是低频增强）
+	const aiExpanded = ref(false)
+
+	// 滚动区渐隐层的显隐：滑到尽头（或内容本来就没溢出）就撤掉，别压住最后一枚 chip / 最后一排分类。
+	// 两个坑：① scroll 事件的 detail 只有 scrollWidth/scrollHeight，没有可视宽高；
+	// ② 内容行（.tag-chips 等）的 width 被压成可视宽度，子元素是「溢出」而不是把盒子撑开，
+	// 所以内容行 width 不能用来判断有没有溢出，得看最后一枚 chip 的 right 边。
+	const catAtEnd = ref(false)
+	const subAtEnd = ref(false)
+	const suggestAtEnd = ref(false)
+	const tagAtEnd = ref(false)
+	// 量到的可视宽 / 高；0 表示还没量到（节点尚未渲染）
+	const catViewH = ref(0)
+	const tagViewW = ref(0)
+	const suggestViewW = ref(0)
+	const subViewW = ref(0)
+
+	function pxOf(value: number | null): number {
+		return value != null ? (value as number) : 0
+	}
+
+	/** 一组 chip 里最靠右的 right 边；没有 chip 时返回 0。 */
+	function lastRightOf(list: NodeInfo[] | null): number {
+		if (list == null) return 0
+		let right = 0
+		for (let index = 0; index < list.length; index++) {
+			const item = pxOf(list[index].right)
+			if (item > right) right = item
+		}
+		return right
+	}
+
+	// 量一次可视尺寸与各行 chip 的右边界：内容没溢出就直接把渐隐收掉，溢出则等滑到头再收。
+	// 分类区 / 标签行 / 备注行可能是 v-if 渲染的，量不到就退避重试几次。
+	function measureRows(retry: number = 0) {
+		uni.createSelectorQuery()
+			.select('.tag-scroll').boundingClientRect()
+			.select('.suggest-scroll').boundingClientRect()
+			.select('.sub-scroll').boundingClientRect()
+			.select('.cat-vscroll').boundingClientRect()
+			.select('.cat-row').boundingClientRect()
+			.selectAll('.tag-chip').boundingClientRect()
+			.selectAll('.preset-chip').boundingClientRect()
+			.selectAll('.suggest-chip').boundingClientRect()
+			.selectAll('.sub-chip').boundingClientRect()
+			.exec((ret) => {
+				const list = ret as any[]
+				if (list == null || list.length < 9) return
+				let missing = false
+				const tagView = list[0] as NodeInfo
+				if (tagView != null) {
+					const viewW = pxOf(tagView.width)
+					if (viewW > 0) {
+						tagViewW.value = viewW
+						let last = lastRightOf(list[5] as NodeInfo[])
+						const presetLast = lastRightOf(list[6] as NodeInfo[])
+						if (presetLast > last) last = presetLast
+						if (last > 0) tagAtEnd.value = last <= pxOf(tagView.left) + viewW + 1
+					} else {
+						missing = true
+					}
+				} else {
+					missing = true
+				}
+				const suggestView = list[1] as NodeInfo
+				if (suggestView != null) {
+					const viewW = pxOf(suggestView.width)
+					if (viewW > 0) {
+						suggestViewW.value = viewW
+						const last = lastRightOf(list[7] as NodeInfo[])
+						if (last > 0) suggestAtEnd.value = last <= pxOf(suggestView.left) + viewW + 1
+					} else {
+						missing = true
+					}
+				} else {
+					missing = true
+				}
+				const subView = list[2] as NodeInfo
+				if (subView != null) {
+					const viewW = pxOf(subView.width)
+					if (viewW > 0) {
+						subViewW.value = viewW
+						const last = lastRightOf(list[8] as NodeInfo[])
+						if (last > 0) subAtEnd.value = last <= pxOf(subView.left) + viewW + 1
+					} else {
+						missing = true
+					}
+				} else {
+					missing = true
+				}
+				const catView = list[3] as NodeInfo
+				const catRow = list[4] as NodeInfo
+				if (catView != null && catRow != null) {
+					const viewH = pxOf(catView.height)
+					if (viewH > 0) {
+						catViewH.value = viewH
+						catAtEnd.value = pxOf(catRow.height) <= viewH + 1
+					} else {
+						missing = true
+					}
+				} else {
+					missing = true
+				}
+				if (missing && retry < 4) {
+					setTimeout(() => {
+						measureRows(retry + 1)
+					}, 260)
+				}
+			})
+	}
+
+	// 内容换了一批（切分类、加删标签）时量两遍：第一遍往往还在旧布局上，第二遍才是新内容。
+	function refreshRowFades() {
+		measureRows()
+		setTimeout(() => {
+			measureRows()
+		}, 120)
+	}
+
+	// 滑到头 / 滑回去都只改一个标记，避免用 scrolltolower —— H5 横向滚到底不触发它。
+	function onCatScroll(e: UniScrollEvent) {
+		const viewH = catViewH.value
+		if (viewH <= 0) return
+		catAtEnd.value = e.detail.scrollTop + viewH >= e.detail.scrollHeight - 2
+	}
+	function onSubScroll(e: UniScrollEvent) {
+		const viewW = subViewW.value
+		if (viewW <= 0) return
+		subAtEnd.value = e.detail.scrollLeft + viewW >= e.detail.scrollWidth - 2
+	}
+	function onSuggestScroll(e: UniScrollEvent) {
+		const viewW = suggestViewW.value
+		if (viewW <= 0) return
+		suggestAtEnd.value = e.detail.scrollLeft + viewW >= e.detail.scrollWidth - 2
+	}
+	function onTagScroll(e: UniScrollEvent) {
+		const viewW = tagViewW.value
+		if (viewW <= 0) return
+		tagAtEnd.value = e.detail.scrollLeft + viewW >= e.detail.scrollWidth - 2
+	}
 	const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '.', '0', '=', '+']
 	// 计算器引擎：按运算符优先级求值；金额统一用「分」整数，避免浮点误差。
 	const pendingValues = ref<number[]>([])
@@ -225,6 +445,10 @@
 	// 按过 '=' 之后记住「上次运算符 + 上次操作数」，再按 '=' 可以重复运算
 	const lastOperator = ref('')
 	const lastOperand = ref(0)
+	// AI 记账：一句话/拍照识别只回填表单，用户在页面上核对后才保存
+	const aiText = ref('')
+	const aiBusy = ref(false)
+	const aiSource = ref(false)
 
 	const receiptTotal = computed((): number => pendingPaths.value.length + serverReceipts.value.length)
 
@@ -334,14 +558,6 @@
 		return result
 	})
 
-	const visibleParents = computed((): any[] => {
-		if (showAllCategories.value) return parentCategories.value
-		const result: any[] = []
-		const limit = parentCategories.value.length < 8 ? parentCategories.value.length : 8
-		for (let index = 0; index < limit; index++) result.push(parentCategories.value[index])
-		return result
-	})
-
 	const selectedCategory = computed((): any => {
 		let found: any = null
 		for (let index = 0; index < categoryList.value.length; index++) {
@@ -385,20 +601,12 @@
 	// ---------- 预设标签 / 常用备注 ----------
 	const tagPresets = computed((): any[] => ledger.tagPresets)
 	const quickNotes = computed((): any[] => ledger.quickNotes)
-	const showAllPresets = ref(false)
+	// 标签只有一行：已选的用可删胶囊表示，剩下的预设胶囊排在后面（后端按最近使用排序）
+	const idlePresets = computed((): any[] => tagPresets.value.filter((preset: any): boolean => !hasTag(preset.tag)))
+	const tagChipTotal = computed((): number => tags.value.length + idlePresets.value.length)
 	const canSaveNote = computed((): boolean => note.value.trim() !== '')
-
-	// 已选中的标签常驻显示，其余先给 12 个，点「更多」展开全部
-	const visiblePresets = computed((): any[] => {
-		const all = tagPresets.value
-		if (showAllPresets.value) return all
-		const result: any[] = []
-		for (let index = 0; index < all.length; index++) {
-			const item = all[index]
-			if (hasTag(item.tag) || result.length < 12) result.push(item)
-		}
-		return result
-	})
+	// 常用备注设置面板：置顶 / 改名 / 删除都收在这里，长按胶囊走同一套动作
+	const noteSettingsOpen = ref(false)
 
 	function hasTag(tag: string): boolean {
 		return tags.value.indexOf(tag) >= 0
@@ -422,16 +630,27 @@
 
 	function selectParent(cat: any): void {
 		selectedCategoryId.value = cat.id
+		// 金额和分类都定了，把键盘收起来，避免挡住下一行要核对的账户 / 日期 / 备注
+		keypadOpen.value = false
+		// 选中父分类后子分类行才渲染出来，重新量一次才知道它要不要渐隐
+		refreshRowFades()
 	}
 
 	// 只记在一级分类上：选中子分类时点它可以退回父分类
 	function selectParentOnly(): void {
 		const parent = activeParent.value
 		if (parent != null) selectedCategoryId.value = parent.id
+		keypadOpen.value = false
+		refreshRowFades()
 	}
 
 	function useNote(text: string): void {
 		note.value = text
+	}
+
+	function pickQuickNote(item: any): void {
+		note.value = item.text
+		noteSettingsOpen.value = false
 	}
 
 	async function saveNote(): Promise<void> {
@@ -448,18 +667,42 @@
 		}
 	}
 
-	// 长按备注：可以置顶（最多 5 条）或删除；桌面鼠标长按不生效，所以点 × 也能删
+	// 长按备注：置顶（最多 5 条）/ 重命名 / 删除；桌面鼠标长按不生效，所以点 × 也能删
 	function openNoteMenu(item: any): void {
 		const pinned = item.pinned === true
-		const options: string[] = [pinned ? t('edit.noteUnpin') : t('edit.notePin'), t('common.delete')]
+		const options: string[] = [pinned ? t('edit.noteUnpin') : t('edit.notePin'), t('edit.noteRename'), t('common.delete')]
 		uni.showActionSheet({
 			itemList: options,
 			cancelText: t('common.cancel'),
 			success: (res: ShowActionSheetSuccess): void => {
 				if (res.tapIndex === 0) pinNote(item, !pinned)
-				if (res.tapIndex === 1) confirmRemoveNote(item)
+				if (res.tapIndex === 1) startRename(item)
+				if (res.tapIndex === 2) confirmRemoveNote(item)
 			}
 		})
+	}
+
+	// 就地改名：胶囊变成输入框，回车或失焦提交；uni.showModal 的 editable 在各端支持不一，不用它
+	function startRename(item: any): void {
+		editingNoteId.value = item.id
+		noteDraft.value = item.text
+	}
+
+	function onNoteDraft(value: string): void {
+		noteDraft.value = value
+	}
+
+	async function commitRename(item: any): Promise<void> {
+		if (editingNoteId.value !== item.id) return
+		editingNoteId.value = ''
+		const text = noteDraft.value.trim()
+		if (text === '' || text === item.text) return
+		try {
+			await ledger.renameQuickNote(item.id, text)
+			toast(t('edit.noteRenamed'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		}
 	}
 
 	async function pinNote(item: any, pinned: boolean): Promise<void> {
@@ -533,6 +776,9 @@
 		if (options != null && options.templateId != null) {
 			templateId.value = options.templateId.toString()
 		}
+		if (options != null && options.from != null) {
+			copyFromId.value = options.from.toString()
+		}
 		init()
 	})
 
@@ -552,6 +798,8 @@
 			await settleAll(tasks)
 			if (txId.value !== '') {
 				await loadForEdit()
+			} else if (copyFromId.value !== '') {
+				await applyCopyFrom()
 			} else {
 				setDefaultCategory()
 				if (accounts.value.length > 1) toIndex.value = 1
@@ -559,6 +807,7 @@
 				if (templateId.value !== '') await applyTemplate()
 			}
 			initialFingerprint.value = fingerprint()
+			refreshRowFades()
 		} catch (error) {
 			toast((error as Error).message)
 		}
@@ -622,14 +871,16 @@
 		selectedCategoryId.value = found.category_id != null ? found.category_id : ''
 		date.value = found.occurred_at.slice(0, 10)
 		note.value = found.note
+		loadedUpdatedAt.value = found.updated_at != null ? found.updated_at.toString() : ''
+		applyCurrency(found)
 		if (found.has_receipt == true) await loadReceipts()
 		const loadedTags = found.tags as string[]
 			tags.value = loadedTags == null ? [] : loadedTags
-		for (let index = 0; index < categoryList.value.length; index++) {
-			if (categoryList.value[index].id == selectedCategoryId.value && index >= 8) {
-				showAllCategories.value = true
-			}
-		}
+		syncAccountIndex(found)
+	}
+
+	/** 把服务端流水里的账户写到选择器下标（支出/收入首项是「不绑定」）。 */
+	function syncAccountIndex(found: any): void {
 		accountIndex.value = 0
 		for (let index = 0; index < accounts.value.length; index++) {
 			if (found.account_id != null && accounts.value[index].id == found.account_id) {
@@ -637,6 +888,43 @@
 			}
 			if (found.to_account_id != null && accounts.value[index].id == found.to_account_id) toIndex.value = index
 		}
+	}
+
+	/** 把服务端的币种/原币金额/汇率回填到表单，编辑外币流水时不能丢这两项。 */
+	function applyCurrency(found: any): void {
+		const code = found.currency != null ? found.currency.toString() : 'CNY'
+		currency.value = code
+		const at = currencyCodes.indexOf(code)
+		currencyIndex.value = at >= 0 ? at : 0
+		if (code !== 'CNY') {
+			fxAmountText.value = found.original_amount != null ? centsToInput(found.original_amount) : ''
+			fxRateText.value = found.rate != null ? found.rate.toString() : ''
+		} else {
+			fxAmountText.value = ''
+			fxRateText.value = ''
+		}
+	}
+
+	/** 「复制一笔」：按来源流水预填一张新单据，日期用今天，金额/分类/账户/币种照抄。 */
+	async function applyCopyFrom(): Promise<void> {
+		let found: any = null
+		try {
+			found = await api.transactions.get(copyFromId.value)
+		} catch (error) {
+			found = null
+		}
+		if (found == null) {
+			setDefaultCategory()
+			return
+		}
+		txType.value = found.type
+		amountText.value = centsToInput(found.amount)
+		selectedCategoryId.value = found.category_id != null ? found.category_id : ''
+		note.value = found.note != null ? found.note.toString() : ''
+		applyCurrency(found)
+		syncAccountIndex(found)
+		if (found.tags != null) tags.value = found.tags as string[]
+		if (selectedCategoryId.value === '') setDefaultCategory()
 	}
 
 	function setDefaultCategory(): void {
@@ -649,7 +937,13 @@
 	}
 
 	function switchType(type: string): void {
-		if (txId.value !== '') return
+		if (txId.value !== '') {
+			// 转账一旦落库就带配对记录，改类型/账户只能删了重记
+			if (txType.value === 'transfer' || type === 'transfer') {
+				toast(t('edit.lockedTransferTip'))
+				return
+			}
+		}
 		// 先按旧类型取到已选账户 id，再切换类型，避免下标错位。
 		const previousAccountId = selectedAccountId.value
 		txType.value = type
@@ -663,7 +957,6 @@
 			}
 		}
 		selectedCategoryId.value = ''
-		showAllCategories.value = false
 		resetFormula()
 		lastOperator.value = ''
 		lastOperand.value = 0
@@ -792,6 +1085,8 @@
 		for (let index = 0; index < tags.value.length; index++) next.push(tags.value[index])
 		next.push(value)
 		tags.value = next
+		// 标签行内容变了，宽度也变了，重新判定「还要不要渐隐」
+		refreshRowFades()
 	}
 
 	function addTag(): void {
@@ -806,6 +1101,7 @@
 			if (tags.value[index] !== tag) next.push(tags.value[index])
 		}
 		tags.value = next
+		refreshRowFades()
 	}
 
 	function onAccountChange(event: any): void {
@@ -832,7 +1128,7 @@
 			return
 		}
 		const cents = yuanToCents(amountText.value)
-		if (currency.value !== 'CNY' && txId.value === '') {
+		if (currency.value !== 'CNY') {
 			const fxCents = yuanToCents(fxAmountText.value)
 			const fxRate = fxRateOf()
 			if (fxCents <= 0 || fxRate <= 0) {
@@ -861,12 +1157,21 @@
 		let receiptFailed = false
 		try {
 			if (txId.value !== '') {
+				// 编辑：账户/类型/币种都能改；转账配对记录不动，只允许改金额/日期/备注
 				const payload: any = {
 					amount: cents,
 					tags: tags.value,
-					category_id: txType.value === 'transfer' ? null : selectedCategoryId.value,
 					occurred_at: localNoonIso(date.value),
-					note: note.value
+					note: note.value,
+					expected_updated_at: loadedUpdatedAt.value
+				}
+				if (txType.value !== 'transfer') {
+					payload.type = txType.value
+					payload.account_id = selectedAccountId.value === '' ? null : selectedAccountId.value
+					payload.category_id = selectedCategoryId.value
+					payload.currency = currency.value
+					payload.original_amount = currency.value === 'CNY' ? null : yuanToCents(fxAmountText.value)
+					payload.rate = currency.value === 'CNY' ? 1.0 : fxRateOf()
 				}
 				await api.transactions.update(txId.value, payload)
 				savedId = txId.value
@@ -882,7 +1187,8 @@
 					to_account_id: txType.value === 'transfer' ? accounts.value[toIndex.value].id : null,
 					category_id: txType.value === 'transfer' ? null : selectedCategoryId.value,
 					occurred_at: localNoonIso(date.value),
-					note: note.value
+					note: note.value,
+					source: aiSource.value ? 'ai' : ''
 				}
 				const created = await api.transactions.create(payload)
 				if (created != null && created.id != null) savedId = created.id.toString()
@@ -899,11 +1205,13 @@
 				pendingPaths.value = []
 				await loadReceipts()
 			}
-			// 保存后省请求：继续记下一笔才需要立刻刷新余额与常用备注；
-			// 直接返回的场景由列表页 onPageShow 重建，不必在这里多等两个 RTT
+			// 保存后省请求：继续记下一笔才需要立刻刷新余额、常用备注与标签顺序
+			// （备注/标签都是最近使用在前，刚用过的那条要立刻挪到最前面）；
+			// 直接返回的场景由列表页 onPageShow 重建，不必在这里多等 RTT
 			if (again && txId.value === '') {
-				const refresh: Promise<any>[] = [ledger.loadAccounts(true), ledger.loadQuickNotes()]
+				const refresh: Promise<any>[] = [ledger.loadAccounts(true), ledger.loadQuickNotes(), ledger.loadTags()]
 				await settleAll(refresh)
+				refreshRowFades()
 			}
 			leaveConfirmed = true
 			toast(t('edit.saved'), 'success')
@@ -916,6 +1224,7 @@
 				lastOperator.value = ''
 				lastOperand.value = 0
 				note.value = ''
+				aiSource.value = false
 			} else {
 				setTimeout(() => uni.navigateBack(), 250)
 			}
@@ -924,11 +1233,6 @@
 		} finally {
 			saving.value = false
 		}
-	}
-
-	// 今天 / 昨天：0 = 今天，-1 = 昨天（相对今天的偏移）
-	function pickDate(delta: number): void {
-		date.value = shiftDate(localDate(), delta)
 	}
 
 	function fxRateOf(): number {
@@ -1009,6 +1313,107 @@
 		}
 	}
 
+	// ---------- AI 记账 ----------
+	// 把一条 AI 草稿回填到表单；金额非法时不回填，避免出现 0 元流水
+	function applyDraft(draft: any): boolean {
+		const rawAmount = draft.amount
+		const amount = rawAmount == null ? 0 : (rawAmount as number)
+		if (amount <= 0) return false
+		const rawType = draft.type
+		const type = rawType == null ? 'expense' : (rawType as string)
+		txType.value = type == 'income' ? 'income' : 'expense'
+		amountText.value = centsToInput(amount)
+		const rawCategory = draft.category_id
+		const categoryId = rawCategory == null ? '' : (rawCategory as string)
+		if (categoryId !== '') selectedCategoryId.value = categoryId
+		const rawNote = draft.note
+		const noteText = rawNote == null ? '' : (rawNote as string)
+		if (noteText !== '') note.value = noteText
+		const rawAccount = draft.account_id
+		const accountId = rawAccount == null ? '' : (rawAccount as string)
+		if (accountId !== '') {
+			for (let index = 0; index < accounts.value.length; index++) {
+				if (accounts.value[index].id == accountId) accountIndex.value = index + 1
+			}
+		}
+		const rawDate = draft.occurred_at
+		const occurred = rawDate == null ? '' : (rawDate as string)
+		if (occurred.length >= 10) date.value = occurred.slice(0, 10)
+		aiSource.value = true
+		return true
+	}
+
+	function applyDraftList(data: any): void {
+		const rawItems = data.items
+		const items = rawItems == null ? [] : (rawItems as any[])
+		if (items.length < 1) {
+			toast(t('ai.nothingFound'))
+			return
+		}
+		if (!applyDraft(items[0])) {
+			toast(t('ai.nothingFound'))
+			return
+		}
+		toast(t('ai.applied'), 'success')
+	}
+
+	async function aiFromText(): Promise<void> {
+		if (aiBusy.value) return
+		if (!auth.loggedIn) {
+			toast(t('list.pleaseLogin'))
+			return
+		}
+		const text = aiText.value.trim()
+		if (text == '') {
+			toast(t('ai.textRequired'))
+			return
+		}
+		aiBusy.value = true
+		try {
+			const data = await api.ai.draftFromText(text)
+			applyDraftList(data)
+			aiText.value = ''
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			aiBusy.value = false
+		}
+	}
+
+	async function aiRecognizeReceipt(path: string): Promise<void> {
+		if (aiBusy.value) return
+		aiBusy.value = true
+		try {
+			const data = await api.ai.draftFromReceipt(path)
+			applyDraftList(data)
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			aiBusy.value = false
+		}
+	}
+
+	function aiFromReceipt(): void {
+		if (aiBusy.value) return
+		if (!auth.loggedIn) {
+			toast(t('list.pleaseLogin'))
+			return
+		}
+		try {
+			uni.chooseImage({
+				count: 1,
+				sizeType: ['compressed'],
+				success: (res: any) => {
+					const paths = res.tempFilePaths as string[]
+					if (paths == null || paths.length < 1) return
+					aiRecognizeReceipt(paths[0])
+				}
+			})
+		} catch (error) {
+			toast(t('ai.receiptFailed'))
+		}
+	}
+
 	function removePending(index: number): void {
 		const next = pendingPaths.value.slice()
 		next.splice(index, 1)
@@ -1070,17 +1475,49 @@
 		padding: 4rpx 8rpx;
 	}
 
-	.sub-chips {
-		display: flex;
-		flex-direction: row;
-		flex-wrap: wrap;
+	/* 横滑行通用外壳：右缘渐隐提示「还能往左滑」。
+	   内容不溢出时渐隐色 = 卡片底色，视觉上等于不存在 */
+	.hscroll {
+		position: relative;
+		width: 100%;
 		margin-top: 10rpx;
 	}
 
+	/* 渐隐层宽度：行尾留同样宽的内边距，滑到尽头时渐隐只压住空白，
+	   不会盖住最后一个 chip（见「滑到尽头不遮内容」契约） */
+	/* 行尾占位：必须是有宽度的真实子元素。
+	   给行容器加 padding-right 不管用——容器宽度取满可视区，内边距落在可视区内，
+	   不会把可滚动宽度撑到渐隐层之外。 */
+	.row-tail {
+		flex-shrink: 0;
+		width: 72rpx;
+	}
+
+	.hscroll-fade {
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		width: 56rpx;
+		pointer-events: none;
+		background-image: linear-gradient(90deg, var(--surface-0), var(--surface));
+	}
+
+	.sub-scroll {
+		width: 100%;
+	}
+
+	.sub-chips {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: nowrap;
+		overflow: visible;
+	}
+
 	.sub-chip {
+		flex-shrink: 0;
 		padding: 8rpx 20rpx;
 		margin-right: 12rpx;
-		margin-bottom: 10rpx;
 		border-radius: 999rpx;
 		background-color: var(--surface);
 	}
@@ -1112,23 +1549,12 @@
 		color: var(--brand-deep);
 	}
 
-	.preset-chips {
-		display: flex;
-		flex-direction: row;
-		flex-wrap: wrap;
-		margin-top: 12rpx;
-	}
-
 	.preset-chip {
+		flex-shrink: 0;
 		padding: 8rpx 20rpx;
 		margin-right: 12rpx;
-		margin-bottom: 10rpx;
 		border-radius: 999rpx;
 		background-color: var(--surface-2);
-	}
-
-	.preset-chip-on {
-		background-color: var(--brand-tint);
 	}
 
 	.preset-text {
@@ -1145,17 +1571,31 @@
 		margin-top: 14rpx;
 	}
 
+	.note-bar-actions {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
 	.note-save {
 		color: var(--brand-deep);
 		font-size: 24rpx;
 		padding: 4rpx 10rpx;
 	}
 
+	.note-setting {
+		color: var(--ink-3);
+		font-size: 24rpx;
+		padding: 4rpx 10rpx;
+		margin-left: 8rpx;
+	}
+
 	.suggest-empty {
 		margin-top: 8rpx;
 	}
+	/* 键盘收起时底部仍常驻「再记 / 保存」条，留够高度避免压住最后一个字段 */
 	.edit-page {
-		padding-bottom: 260rpx;
+		padding-bottom: 360rpx;
 	}
 
 	.edit-keys {
@@ -1167,25 +1607,6 @@
 	}
 
 	/* ---------- 日期快捷 + 小票 ---------- */
-	.date-quick {
-		display: flex;
-		flex-direction: row;
-		margin-top: 16rpx;
-	}
-
-	.quick-chip {
-		padding: 8rpx 24rpx;
-		margin-right: 16rpx;
-		border-radius: 999rpx;
-		background-color: var(--surface-2);
-		font-size: 24rpx;
-		color: var(--ink-2);
-	}
-
-	.quick-chip-hover {
-		background-color: var(--brand-tint);
-		color: var(--brand-deep);
-	}
 
 .fx-block {
 		display: flex;
@@ -1216,11 +1637,34 @@
 	}
 
 	/* ---------- 分类九宫格 ---------- */
-	.cat-grid {
+	/* 分类固定两行高：4 列 × 2 行，更多分类在容器内纵向滚 */
+	.cat-box {
+		height: 386rpx;
+		margin-top: 16rpx;
+		position: relative;
+	}
+
+	.cat-vscroll {
+		height: 386rpx;
+		width: 100%;
+	}
+
+	/* 底部渐隐：第三行露半截 + 渐隐，明确「下面还有分类」 */
+	.cat-fade {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 64rpx;
+		pointer-events: none;
+		background-image: linear-gradient(180deg, var(--surface-0), var(--surface));
+	}
+
+	.cat-row {
 		display: flex;
 		flex-direction: row;
 		flex-wrap: wrap;
-		margin-top: 16rpx;
+		padding-bottom: 72rpx;
 	}
 
 	.cat-item {
@@ -1228,7 +1672,7 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		margin-top: 18rpx;
+		margin-top: 14rpx;
 	}
 
 	.cat-icon {
@@ -1338,23 +1782,33 @@
 		margin-top: 14rpx;
 	}
 
+	.tag-scroll {
+		width: 100%;
+	}
+
+	.tag-input-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
 	.tag-chips {
 		display: flex;
 		flex-direction: row;
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
 		align-items: center;
-		margin-top: 8rpx;
+		overflow: visible;
 	}
 
 	.tag-chip {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
+		flex-shrink: 0;
 		padding: 8rpx 16rpx;
 		background-color: var(--surface-2);
 		border-radius: 999rpx;
 		margin-right: 10rpx;
-		margin-bottom: 8rpx;
 	}
 
 	.tag-text {
@@ -1373,6 +1827,7 @@
 		height: 56rpx;
 		font-size: 24rpx;
 		color: var(--ink);
+		background-color: transparent;
 	}
 
 	.tag-add {
@@ -1384,7 +1839,11 @@
 	.note-input {
 		height: 76rpx;
 		font-size: 28rpx;
-		border-bottom-width: 1rpx;
+		color: var(--ink);
+		background-color: transparent;
+		margin-top: 8rpx;
+		padding-left: 4rpx;
+			border-bottom-width: 1rpx;
 		border-bottom-style: solid;
 		border-bottom-color: var(--hairline);
 	}
@@ -1425,26 +1884,36 @@
 	.suggest-row {
 		display: flex;
 		flex-direction: row;
-		flex-wrap: wrap;
-		margin-top: 10rpx;
+		flex-wrap: nowrap;
+		overflow: visible;
 	}
 
 	.suggest-chip {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
+		flex-shrink: 0;
 		background-color: var(--tone-violet);
 		height: 58rpx;
 		padding-left: 20rpx;
 		padding-right: 8rpx;
 		border-radius: 999rpx;
 		margin-right: 12rpx;
-		margin-bottom: 8rpx;
 	}
 
 	.suggest-text {
 		font-size: 22rpx;
 		color: var(--violet-ink);
+	}
+
+	/* 就地改名用的输入框：宽度跟着内容走，避免撑破胶囊 */
+	.suggest-input {
+		width: 260rpx;
+		height: 58rpx;
+		font-size: 22rpx;
+		color: var(--violet-ink);
+		background-color: transparent;
+		padding-left: 4rpx;
 	}
 
 	/* 鼠标/触摸都能用的删除按钮：H5 长按不可靠，必须给一个可点区域 */
@@ -1725,4 +2194,198 @@
 	.key-save-text {
 		color: var(--on-brand);
 	}
+
+	/* ---------- AI 记账 ---------- */
+	.ai-card {
+		border-width: 1px;
+		border-style: solid;
+		border-color: var(--brand-tint);
+	}
+
+	/* 折叠态：一行入口，点开才露出完整 AI 卡 */
+	.ai-collapsed {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-top: 16rpx;
+		padding-left: 24rpx;
+		padding-right: 24rpx;
+		height: 84rpx;
+		border-radius: 24rpx;
+		background-color: var(--brand-tint);
+	}
+
+	.ai-collapsed-hover {
+		opacity: 0.7;
+	}
+
+	.ai-collapsed-icon {
+		font-size: 26rpx;
+		margin-right: 12rpx;
+	}
+
+	.ai-collapsed-text {
+		flex: 1;
+		font-size: 24rpx;
+		color: var(--brand-deep);
+	}
+
+	.ai-collapsed-more {
+		font-size: 24rpx;
+		color: var(--brand-deep);
+	}
+
+	.ai-collapse-btn {
+		color: var(--brand-deep);
+		font-weight: 600;
+	}
+
+	.ai-line {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-top: 16rpx;
+	}
+
+	.ai-text {
+		flex: 1;
+		height: 84rpx;
+		padding-left: 22rpx;
+		padding-right: 22rpx;
+		background-color: var(--surface-2);
+		border-radius: 18rpx;
+		font-size: 26rpx;
+		color: var(--ink);
+	}
+
+	.ai-btn {
+		height: 84rpx;
+		padding-left: 26rpx;
+		padding-right: 26rpx;
+		margin-left: 12rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 18rpx;
+		background-color: var(--brand-tint);
+	}
+
+	.ai-btn-soft {
+		background-color: var(--surface-2);
+	}
+
+	.ai-btn-hover {
+		opacity: 0.7;
+	}
+
+	.ai-btn-text {
+		font-size: 26rpx;
+		color: var(--brand-deep);
+	}
+
+	.ai-note {
+		flex: 1;
+		margin-left: 14rpx;
+		line-height: 1.5;
+	}
+
+	/* 常用备注一行高，多出来的横向滑 */
+	.suggest-scroll {
+		width: 100%;
+	}
+
+	.sheet-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		background-color: rgba(0, 0, 0, 0.35);
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		z-index: 60;
+	}
+
+	.sheet {
+		background-color: var(--surface);
+		border-top-left-radius: 28rpx;
+		border-top-right-radius: 28rpx;
+		padding: 26rpx 28rpx 40rpx 28rpx;
+	}
+
+	.sheet-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.sheet-title {
+		font-size: 30rpx;
+		font-weight: 600;
+		color: var(--ink);
+	}
+
+	.sheet-close {
+		font-size: 24rpx;
+		color: var(--ink-3);
+		padding: 6rpx 10rpx;
+	}
+
+	.sheet-tip {
+		margin-top: 8rpx;
+	}
+
+	.sheet-empty {
+		margin-top: 20rpx;
+	}
+
+	.sheet-body {
+		height: 520rpx;
+		margin-top: 14rpx;
+	}
+
+	.ns-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding-top: 12rpx;
+		padding-bottom: 12rpx;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline);
+	}
+
+	.ns-text {
+		flex: 1;
+		font-size: 26rpx;
+		color: var(--ink);
+	}
+
+	.ns-input {
+		flex: 1;
+		height: 56rpx;
+		font-size: 26rpx;
+		color: var(--ink);
+		background-color: transparent;
+	}
+
+	.ns-actions {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.ns-btn {
+		font-size: 22rpx;
+		color: var(--brand-deep);
+		padding: 8rpx 12rpx;
+	}
+
+	.ns-danger {
+		color: #c0392b;
+	}
+
 </style>

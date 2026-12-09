@@ -2,33 +2,33 @@
 
 在线账本：所有平台的数据都走 HTTP 接口，服务端 SQLite 是唯一数据源；前端不落盘、不做离线同步。
 
-当前规模：**22 个页面**、**21 组后端接口**、**20 张表**、**5 种语言**、后端 **223 个 pytest 用例（覆盖率 89%）**、前端 **71 项单测 + 20 项静态检查**。
+当前规模：**24 个页面**、**21 组后端接口**、**23 张表**、**5 种语言**、后端 **275 个 pytest 用例（覆盖率 89%）**、前端 **81 项单测 + 12 段静态检查**。
 
 ## 现在能做什么
 
 | 模块 | 内容 |
 | --- | --- |
 | 记账 | 支出 / 收入 / 转账；四则运算键盘（`÷ × − + = %`）；账户可选（不绑账户只影响统计）；日期快捷（今天 / 昨天）；常用备注；标签；小票附件 |
-| 账本 | 多账本切换与新建、邀请码加入、成员管理、改名 / 删除；请求头 `X-Ledger-Id` 隔离数据 |
+| 账本 | 多账本切换与新建、按用户名添加成员、成员管理与角色（所有者 / 管理员 / 成员 / 只读）、操作记录、改名 / 删除；请求头 `X-Ledger-Id` 隔离数据 |
 | AA 分账 | 一笔支出拆给多人、按人汇总应收应付、结清、删除；结清时给对方推通知 |
-| 明细与统计 | 月份切换、类型 / 分类 / 标签筛选、关键词搜索、分页；月度概览、分类排行、维度统计、近 6 月趋势、年度报告 |
+| 明细与统计 | 月份切换、类型 / 分类 / 标签筛选、关键词搜索、分页、长按多选批量改分类 / 删除、复制一笔；月度概览（含环比 / 储蓄率 / 月底预测）、分类排行、维度统计、近 6 月趋势、年度报告 |
 | 预算 | 整月总额 + 按支出分类的单类额度，超支高亮 |
-| 自动化 | 账单导入（支付宝 / 微信 / 通用 CSV，指纹去重）、周期账单（按月幂等补记）、模板（一键复用一笔） |
+| 自动化 | 账单导入（支付宝 / 微信 / 通用 CSV / Excel / JSON 快照，指纹 + 内容双去重，可回灌导出文件）、周期账单（按月幂等补记）、模板（一键复用一笔） |
 | 资产与负债 | 账户增删改、按流水重算、净资产 / 总资产 / 总负债；债务借入借出与分期结清；储蓄目标与存入 |
-| 其他 | 回收站、标签库、快捷备注置顶、外币汇率（`fx_rates`）、导出 CSV / JSON、账号安全（改密 / 刷新令牌 / 全端登出）、注销账号 |
-| 通知 | 预算超支、债务逾期、目标达成、成员加入、AA 结清自动生成消息；未读角标、只看未读、全部已读、单条删除 |
-| 体验 | 5 语言（简体 / 繁体 / English / 日本語 / 한국어）、浅色 / 深色 / 跟随系统、磨砂玻璃底栏、下拉刷新 / 触底续页、断网横幅、空态组件、提交幂等 |
+| 其他 | 每日自动备份（保留 7 份）、回收站 30 天自动清理、回收站、标签库、快捷备注置顶 / 重命名、外币汇率（`fx_rates`）、导出 CSV / JSON、账号安全（改密 / 刷新令牌 / 全端登出）、注销账号 |
+| 通知 | 预算超支、债务逾期、目标达成、成员加入、AA 结清、信用卡还款提醒自动生成消息；点击深链到目标页、底栏未读红点、只看未读、全部已读、单条删除 |
+| 体验 | 5 语言（简体 / 繁体 / English / 日本語 / 한국어）、浅色 / 深色 / 跟随系统、磨砂玻璃底栏、下拉刷新 / 触底续页、断网横幅、断网时首页 / 账单 / 报表回填离线缓存（账单页列表 + 页面级快照，分区到账本或用户名）、空态组件、记住登录、提交幂等 |
 
 ## 结构
 
 ```
 dango-ledger/
-├── dango-backend/       FastAPI + SQLite（21 组接口 / 20 张表 / 223 用例 / 89% 覆盖）
-├── dango-frontend/      uni-app x 蒸汽模式（22 页面 / 29 个 .uvue / 5 语言）
+├── dango-backend/       FastAPI + SQLite（21 组接口 / 23 张表 / 275 用例 / 89% 覆盖）
+├── dango-frontend/      uni-app x 蒸汽模式（24 页面 / 31 个 .uvue / 5 语言）
 ├── design/icon/         三彩团子图标（SVG + 多尺寸 PNG）
 ├── deploy/              部署样例（Docker Compose / systemd / Caddy / nginx）
 ├── docs/                i18n 方案、体验优化记录、QA 报告、底栏规范、设计代币
-├── scripts/             check / test-frontend / patch-dist / publish / lan-preview
+├── scripts/             check / test-frontend / patch-dist / publish / serve-dist / lan-preview
 ├── tests/e2e/           H5 冒烟与多视口布局体检（CDP 驱动）
 └── .github/workflows/   CI（后端 Ruff + pytest，前端静态检查 + 单测）
 ```
@@ -38,7 +38,8 @@ dango-ledger/
 - **后端**：Python 3.10+ / FastAPI / Uvicorn / 标准库 `sqlite3`（不用 ORM）/ PyJWT（HS256）/ Pydantic v2 / pytest
 - **前端**：uni-app x 蒸汽模式（`"uni-app-x": { "vapor": true }`）、Vue3 组合式 API、`<script setup lang="uts">`、Pinia 2、vue-i18n 11
 - **数据**：全部走 `/api/*`；前端无本地数据库、无业务数据缓存；token 只在内存
-- **多语言**：zh-Hans（源语言）/ zh-Hant / en（兜底）/ ja / ko，各 **880 key**；H5 端非源语言按需拉 chunk，小程序 / App 静态打包
+- **多语言**：zh-Hans（源语言）/ zh-Hant / en（兜底）/ ja / ko，各 **993 key**；H5 端非源语言按需拉 chunk，小程序 / App 静态打包
+- **AI 记账**：拍照或一句话生成草稿（OpenAI 兼容接口），只回填表单、确认后才入账；模型地址 / 模型名 / 密钥 / 每日次数按用户配置，密钥掩码返回、图片不落盘
 
 ## 开发工具
 
@@ -68,9 +69,10 @@ dango-ledger/
 | 债务 `debts` | 借入 / 借出、分期结清、超额校验 |
 | 目标 `goals` | 储蓄目标、存入进度 |
 | 外币 `fx` | 汇率表维护、记账时按汇率折算 |
-| 账本 `ledgers` | 账本列表、成员、邀请码、切换 |
+| 账本 `ledgers` | 账本列表、成员、切换 |
 | AA 分账 `splits` | 单笔拆分（`?tx=`）/ 总览两种模式、结清 |
 | 账号安全 `security` | 改密码、刷新令牌、登出所有设备 |
+| AI 记账 `ai` | 模型配置（预设 / 地址 / 模型 / 密钥 / 每日次数 / 连通测试）、当日用量、隐私说明 |
 | 消息 `notifications` | 未读角标、只看未读、全部已读、逐条已读切换与删除、加载更多 |
 | 我的 `mine` | 登录注册、概览、主题与语言切换、进阶入口、消息入口、导出、注销 |
 
@@ -114,6 +116,18 @@ node scripts\patch-dist.mjs --stamp    # 建立产物指纹基线
 
 > 发行会把 `manifest.json` 的 `mp-weixin.appid` 改写成 `null`，`patch-dist.mjs` 会还原成 `""`。
 
+最近一次实测（2026-12-02）：web **1017.8 KB** / mp-weixin **733.8 KB** / app-android（wgt 资源）**870.8 KB**。
+
+把 H5 产物当静态站点跑起来（e2e 可直接对着它巡检）：
+
+```powershell
+node scripts\serve-dist.mjs            # http://127.0.0.1:4180，后端仍需在 8000
+node tests\e2e\h5-smoke.mjs --base http://127.0.0.1:4180 --port 9410
+node tests\e2e\h5-layout.mjs --base http://127.0.0.1:4180 --port 9411 --theme-shots --shots=<目录>
+```
+
+> 微信小程序发行包能出，但仓库里 `mp-weixin.appid` 是空串，微信开发者工具会提示「不存在此 AppID」，填自己的 AppID 才能预览与上传。
+
 接口地址在 `dango-frontend/config.uts`：
 
 | 端 | API_BASE |
@@ -144,6 +158,12 @@ node scripts\patch-dist.mjs --stamp    # 建立产物指纹基线
 | `DANGO_DOCS` | 跟随 `DANGO_ENV` | `0` 关闭 `/docs`、`/openapi.json` |
 | `DANGO_RECURRING_SCHEDULER` | `1` | 后台按小时自动补齐周期账单 |
 | `DANGO_RECURRING_INTERVAL` | `21600` | 补齐间隔（秒），最小 60 |
+| `DANGO_AI` | `0` | 服务端统一提供 AI 模型（用户没配自己的密钥时用它） |
+| `DANGO_AI_BASE_URL` / `DANGO_AI_MODEL` | 空 | OpenAI 兼容接口地址与服务端默认模型 |
+| `DANGO_AI_API_KEY` | 空 | 服务端密钥，只在服务端配置；下发给前端的永远是掩码 |
+| `DANGO_AI_TIMEOUT` | `20` | 单次模型调用超时（秒），最小 5 |
+| `DANGO_AI_DAILY_QUOTA` | `30` | 每用户每日识别次数，`0` 表示不限 |
+| `DANGO_AI_MAX_IMAGE` | 4MB | 送模型的小票图片上限 |
 
 备份与清理：
 
@@ -153,6 +173,8 @@ cd dango-backend
 .venv\Scripts\python.exe scripts\purge_deleted.py --keep-days 30 --apply
 ```
 
+AI 记账默认关闭：不配 `DANGO_AI_API_KEY` 也不会报错，用户可以在「我的 → AI 记账」里填自己的接口地址 / 模型 / 密钥，配额与用量记在 `ai_usage`。AI 只生成草稿（`POST /api/ai/text`、`POST /api/ai/receipt`），写库仍走普通记账接口，草稿落库前用户必须在编辑页核对；图片只在内存里转发给模型，不写磁盘、不进 `receipts` 表。
+
 小票在 `dango-backend/data/receipts/<user_id>/`（单张 ≤ 4MB，仅 JPEG / PNG / WebP，只有本人可读），与数据库一起备份。库结构由 `app/db.py` 的 `MIGRATIONS`（当前 25 条）管理，启动自动迁移，版本记在 `schema_migrations`。
 
 排障：客户端报错时先搜响应头带回的 `X-Request-Id`，一行日志即可定位方法、路径、状态与耗时。
@@ -161,13 +183,13 @@ cd dango-backend
 
 ```powershell
 cd dango-ledger
-.\scripts\check.cmd             # 后端 ruff format/check + pytest --cov（223 passed，门槛 87%）
+.\scripts\check.cmd             # 后端 ruff format/check + pytest --cov（275 passed，门槛 87%）
 .\scripts\check.cmd -Frontend   # 上面 + 前端静态检查 + 单测 + 产物指纹
 node scripts\check-frontend.mjs  # 只跑前端静态检查
-node scripts\test-frontend.mjs   # 只跑前端单测（71 checks）
+node scripts\test-frontend.mjs   # 只跑前端单测（81 checks）
 ```
 
-前端静态检查当前覆盖：manifest 蒸汽模式、22 页齐全、5 语言 880 key 占位符对齐与反向未引用检查、29 个 `.uvue` 语法、模板无中文硬编码、14 条关键 CSS 契约、toast 统一入口、引用一致性（755 处 `t()` key、93 个错误码文案、20 组接口、22 页注册）、包体预算（mp 929.6KB / 2048KB、web 642.4KB、app 369.8KB、语言包 188.1KB）、7 条交互契约（含新页面必须进 e2e 清单）。
+前端静态检查当前覆盖：manifest 蒸汽模式、24 页齐全、5 语言 993 key 占位符对齐与反向未引用检查、31 个 `.uvue` 语法、模板无中文硬编码、14 条关键 CSS 契约、toast 统一入口、引用一致性（868 处 `t()` key、102 个错误码文案、21 组接口、24 页注册）、包体预算（mp 733.8KB / 2048KB、web 1017.8KB、app 870.8KB、语言包 216.8KB）、`.ps1` 编码（含中文必须带 UTF-8 BOM）、8 条交互契约（含新页面必须进 e2e 清单、列表行统一 TransactionRow）。
 
 CI（`.github/workflows/ci.yml`，Node 24 + Python 3.12）在 push / PR 到 `main` 时跑同样两步，并支持 `workflow_dispatch`。
 
@@ -188,7 +210,7 @@ Docker Compose（api + nginx）、systemd、Caddy 自动 HTTPS、nginx + TLS 四
 - [docs/qa-p0-p1.md](docs/qa-p0-p1.md) P0 / P1 整改与底栏几何回归
 - [docs/dock-spec.md](docs/dock-spec.md) 底栏尺寸 / 材质 / 适配规范
 - [docs/ui/design-tokens.md](docs/ui/design-tokens.md) 色板、字号、圆角、阴影、暗色变量
-- [tests/e2e/README.md](tests/e2e/README.md) H5 端到端冒烟与布局体检（22 页）
+- [tests/e2e/README.md](tests/e2e/README.md) H5 端到端冒烟与布局体检（24 页）
 - [deploy/README.md](deploy/README.md) 部署与运维手册
 - [design/icon/README.md](design/icon/README.md) 应用图标设计与导出
 

@@ -120,11 +120,22 @@ def list_library(
     timestamp = now_iso()
     with db.transaction() as conn:
         _ensure_library(conn, user_id, timestamp)
+        # 记账页标签只占一行，顺序按“最近用过”给：先从没在账单里出现过的标签里排除，
+        # 再按 transaction_tags 里该标签最近一次挂上的时间倒序，没用过的落回种子 sort。
         rows = conn.execute(
             """
-            SELECT id, tag, i18n_key, sort FROM user_tags
-            WHERE ledger_id = ? AND deleted_at IS NULL
-            ORDER BY sort ASC, tag ASC
+            SELECT ut.id AS id, ut.tag AS tag, ut.i18n_key AS i18n_key,
+                   MAX(CASE WHEN t.id IS NOT NULL THEN tt.created_at END) AS last_used
+            FROM user_tags ut
+            LEFT JOIN transaction_tags tt
+                   ON tt.tag = ut.tag AND tt.ledger_id = ut.ledger_id
+            LEFT JOIN transactions t
+                   ON t.id = tt.transaction_id
+                  AND t.ledger_id = ut.ledger_id
+                  AND t.deleted_at IS NULL
+            WHERE ut.ledger_id = ? AND ut.deleted_at IS NULL
+            GROUP BY ut.id, ut.tag, ut.i18n_key, ut.sort
+            ORDER BY (last_used IS NULL) ASC, last_used DESC, ut.sort ASC, ut.tag ASC
             """,
             (user_id,),
         ).fetchall()

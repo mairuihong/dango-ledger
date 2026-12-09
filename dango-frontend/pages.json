@@ -33,6 +33,10 @@
 			"style": { "navigationBarTitleText": "AA 分账" }
 		},
 		{
+			"path": "pages/audit/audit",
+			"style": { "navigationBarTitleText": "操作记录" }
+		},
+		{
 			"path": "pages/categories/categories",
 			"style": { "navigationBarTitleText": "分类" }
 		},
@@ -87,6 +91,10 @@
 		{
 			"path": "pages/security/security",
 			"style": { "navigationBarTitleText": "账号安全" }
+		},
+		{
+			"path": "pages/ai/ai",
+			"style": { "navigationBarTitleText": "AI 记账" }
 		}
 	],
 	"globalStyle": {

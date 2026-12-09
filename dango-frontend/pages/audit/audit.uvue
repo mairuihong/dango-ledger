@@ -1,0 +1,198 @@
+<template>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+		<net-banner></net-banner>
+
+		<view v-if="!auth.loggedIn" class="card">
+			<empty-state icon="📜" :title="t('mine.needLogin')"></empty-state>
+		</view>
+
+		<template v-else>
+			<view class="card">
+				<view class="row-between">
+					<text class="section-title">{{ t('audit.title') }}</text>
+					<text class="tiny">{{ bookName }}</text>
+				</view>
+				<text class="tiny audit-tip">{{ t('audit.tip') }}</text>
+			</view>
+
+			<view class="card">
+				<empty-state v-if="!loading && items.length === 0" icon="📜" :title="t('audit.empty')"></empty-state>
+
+				<view v-for="item in items" :key="item.id" class="audit-row">
+					<view class="audit-icon">
+						<text class="audit-emoji">{{ iconOf(item) }}</text>
+					</view>
+					<view class="audit-main">
+						<text class="audit-text">{{ describe(item) }}</text>
+						<text class="tiny audit-meta">{{ item.username }} · {{ timeOf(item) }}</text>
+					</view>
+				</view>
+
+				<view v-if="hasMore" class="audit-more" @click="loadMore">
+					<text class="audit-link">{{ t('audit.loadMore') }}</text>
+				</view>
+			</view>
+		</template>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { computed, ref } from 'vue'
+	import EmptyState from '@/components/EmptyState.uvue'
+	import NetBanner from '@/components/NetBanner.uvue'
+	import { useAuthStore } from '@/stores/auth.uts'
+	import { useBooksStore } from '@/stores/books.uts'
+	import { formatCents } from '@/utils/money.uts'
+	import { t } from '@/i18n/index'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
+	import { toast } from '@/utils/toast'
+
+	const auth = useAuthStore()
+	const books = useBooksStore()
+	const items = ref<any[]>([])
+	const loading = ref(false)
+	const hasMore = ref(false)
+	const nextBefore = ref('')
+
+	const bookName = computed((): string => {
+		return books.currentName()
+	})
+
+	function ledgerId(): string {
+		const row = books.current()
+		return row == null ? '' : row.id.toString()
+	}
+
+	async function load(reset: boolean = false): Promise<void> {
+		if (!auth.loggedIn) return
+		const id = ledgerId()
+		if (id == '') return
+		if (loading.value) return
+		loading.value = true
+		try {
+			const data = await books.audit(id, reset ? '' : nextBefore.value, 30)
+			const list: any[] = data == null || data.items == null ? [] : data.items as any[]
+			items.value = reset ? list : items.value.concat(list)
+			const cursor = data == null || data.next_before == null ? '' : data.next_before.toString()
+			nextBefore.value = cursor
+			hasMore.value = cursor != ''
+		} catch (error) {
+			toast((error as Error).message)
+		} finally {
+			loading.value = false
+		}
+	}
+
+	function loadMore(): void {
+		if (hasMore.value) load(false)
+	}
+
+	function iconOf(item: any): string {
+		const action: string = item.action.toString()
+		if (action.indexOf('invite') >= 0) return '🎟️'
+		if (action.indexOf('member') >= 0) return '👥'
+		if (action.indexOf('ledger') >= 0) return '📒'
+		if (action.indexOf('transaction') >= 0) return '🧾'
+		return '📜'
+	}
+
+	function describe(item: any): string {
+		const action: string = item.action.toString()
+		const d: any = item.detail == null ? {} : item.detail
+		const target: string = item.target == null ? '' : item.target.toString()
+		if (action == 'invite.create') return t('audit.inviteCreate', { code: target })
+		if (action == 'invite.revoke') return t('audit.inviteRevoke', { code: target })
+		if (action == 'member.add') {
+			const name: string = d.name == null ? '' : d.name.toString()
+			return t('audit.memberAdd', { name: name, role: roleName(d.role) })
+		}
+		if (action == 'member.join') {
+			const name: string = d.name == null ? '' : d.name.toString()
+			return t('audit.memberJoin', { name: name, role: roleName(d.role) })
+		}
+		if (action == 'member.leave') return t('audit.memberLeave', { name: item.username })
+		if (action == 'member.remove') return t('audit.memberRemove', { name: item.username })
+		if (action == 'member.role') {
+			return t('audit.memberRole', { from: roleName(d.from), to: roleName(d.to) })
+		}
+		if (action == 'ledger.update') {
+			const name: string = d.name == null ? '' : d.name.toString()
+			if (name != '') return t('audit.ledgerRename', { name: name })
+			return t('audit.ledgerIcon')
+		}
+		if (action == 'ledger.delete') return t('audit.ledgerDelete')
+		if (action == 'transaction.delete') {
+			return t('audit.transactionDelete', { amount: formatCents(Number.parseInt(d.amount == null ? '0' : d.amount.toString())) })
+		}
+		return action
+	}
+
+	function roleName(role: any): string {
+		const value: string = role == null ? '' : role.toString()
+		if (value == 'owner') return t('ledgers.roleOwner')
+		if (value == 'admin') return t('ledgers.roleAdmin')
+		if (value == 'member') return t('ledgers.roleMember')
+		if (value == 'viewer') return t('ledgers.roleViewer')
+		return value
+	}
+
+	function timeOf(item: any): string {
+		const raw: string = item.created_at == null ? '' : item.created_at.toString()
+		if (raw.length < 16) return raw
+		return raw.substring(0, 10) + ' ' + raw.substring(11, 16)
+	}
+
+	onPageShow(() => {
+		useChrome('nav.audit')
+		load(true)
+	})
+</script>
+
+<style>
+	.audit-tip {
+		margin-top: 8rpx;
+		color: var(--ink-3);
+	}
+	.audit-row {
+		display: flex;
+		flex-direction: row;
+		align-items: flex-start;
+		padding: 18rpx 0;
+		border-bottom: 2rpx solid var(--hairline-weak);
+	}
+	.audit-icon {
+		width: 60rpx;
+		height: 60rpx;
+		border-radius: 18rpx;
+		background-color: var(--brand-tint);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin-right: 16rpx;
+	}
+	.audit-emoji {
+		font-size: 28rpx;
+	}
+	.audit-main {
+		flex: 1;
+	}
+	.audit-text {
+		font-size: 26rpx;
+		color: var(--ink);
+		line-height: 38rpx;
+	}
+	.audit-meta {
+		margin-top: 6rpx;
+		color: var(--ink-3);
+	}
+	.audit-more {
+		padding: 24rpx 0 8rpx 0;
+		text-align: center;
+	}
+	.audit-link {
+		font-size: 24rpx;
+		color: var(--brand-deep);
+	}
+</style>

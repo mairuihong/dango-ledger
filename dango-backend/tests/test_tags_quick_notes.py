@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from fastapi.testclient import TestClient
 
 from tests.helpers import (
@@ -234,3 +236,23 @@ def test_deleted_quick_note_is_not_resurrected_by_new_transaction(
     revived = client.post("/api/quick-notes", headers=auth_headers(token), json={"text": "地铁"})
     assert revived.status_code == 200, revived.text
     assert revived.json()["id"] == note_id
+
+
+def test_quick_notes_order_by_recent_use(client: TestClient) -> None:
+    """记账页备注只有一行，顺序必须是最近用过的在前。"""
+
+    token = register(client)["token"]
+    account = create_account(client, token, initial_balance=100000)
+    client.post("/api/quick-notes", headers=auth_headers(token), json={"text": "早餐"})
+    # updated_at 是秒级时间戳，靠 sleep 拉开两次写入，避免顺序测试被同一秒绊倒
+    time.sleep(1.05)
+    create_transaction(client, token, note="晚餐", account_id=account["id"])
+    time.sleep(1.05)
+    create_transaction(client, token, note="早餐", account_id=account["id"])
+
+    texts = [
+        item["text"]
+        for item in client.get("/api/quick-notes", headers=auth_headers(token)).json()["items"]
+    ]
+    assert texts[0] == "早餐"
+    assert "晚餐" in texts

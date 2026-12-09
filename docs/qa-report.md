@@ -5,20 +5,20 @@
 - 账号：demo87431 / 123456（演示数据 6 笔账单）
 - 结论（14 页时代）：**14 个页面功能全部可用、样式正常、控制台 0 错误**；过程中发现并修掉 9 个真实缺陷。
 
-> **历史快照**：本报告的页面数量与工具数字停留在 2026-11-27 的 14 页版本。当前仓库已有 **22 页**，其中 8 个 P3 / P0 新页面尚未做同口径 H5 体检（原因见「六、未体检的新页面」）。最新工程数字见 [optimization-log.md](optimization-log.md)。
+> **历史快照**：第一～五节的页面数量与工具数字停留在 2026-11-27 的 14 页版本。当前仓库已有 **24 页**，24 页已在 2026-12-02 全部完成同口径 H5 冒烟 + 三视口体检（见「六、24 页体检结果」）。最新工程数字见 [optimization-log.md](optimization-log.md)。
 
-## 当前状态（2026-12-01）
+## 当前状态（2026-12-02）
 
 | 项 | 本报告（2026-11-28） | 现状 |
 | --- | --- | --- |
-| 页面 | 14 | **22**（新增 ledgers / splits / tags / templates / debts / goals / fx / notifications） |
-| 后端测试 | 104 passed | **223 passed**（覆盖率 89%，门槛 87%） |
-| 语言包 | 5 语言 105.7KB | 5 语言 **880 key**、188.1KB |
-| 文案引用 / 错误码 | 449 处 / 38 码 | **755 处** / **93 码** |
+| 页面 | 14 | **24**（新增 ledgers / splits / tags / templates / debts / goals / fx / notifications / audit / ai） |
+| 后端测试 | 104 passed | **275 passed**（覆盖率 89.09%，门槛 87%） |
+| 语言包 | 5 语言 105.7KB | 5 语言 **993 key**、216.8KB（单语言预算 50KB） |
+| 文案引用 / 错误码 | 449 处 / 38 码 | **868 处** / **102 码** |
 | 前端静态契约 | 42 项 | 14 条 CSS + **7 条交互** + toast 3 条 |
-| 前端单测 | 42 checks | **71 checks** |
-| 包体 | mp 929.6 / web 642.4 / app 369.8 KB | 同左（未再发行） |
-| 控制台错误 | 0 | 14 页复测仍 0；新页面仅静态检查与接口冒烟 |
+| 前端单测 | 42 checks | **81 checks** |
+| 包体 | mp 929.6 / web 642.4 / app 369.8 KB | mp 733.8 / web 1017.8 / app 870.8 KB（2026-12-02 发行） |
+| 控制台错误 | 0 | 24 页复测仍 0 |
 
 ## 一、页面功能验收
 
@@ -55,7 +55,7 @@
 
 ## 三、契约与自动化
 
-`scripts\check.cmd -Frontend`（全绿）：后端 **223 passed（覆盖率 89%）**、前端契约（755 处 `t()` 字面量、93 个错误码各有 `error.<code>`、20 组接口、**22 页齐全**、14 条 CSS 契约 + 8 条交互契约、字号 13 档白名单、包体 mp 929.6KB / web 642.4KB / app-android 369.8KB、5 语言 188.1KB）、前端单测 71 checks、`All checks passed.`
+`scripts\check.cmd -Frontend`（全绿）：后端 **275 passed（覆盖率 89.09%）**、前端契约（868 处 `t()` 字面量、102 个错误码各有 `error.<code>`、21 组接口、**24 页齐全**、14 条 CSS 契约 + 8 条交互契约、字号 13 档白名单、包体 mp 733.8KB / web 1017.8KB / app-android 870.8KB、5 语言 216.8KB）、前端单测 81 checks、`All checks passed.`
 
 （上表数字为本报告当时的快照；`check.cmd` 的实际输出以当前仓库为准。）
 
@@ -82,19 +82,46 @@ cd dango-ledger; .\scripts\check.cmd -Frontend
 
 ![未登录账单页](ui/preview/qa/list-login-hint.png)
 
-## 六、未体检的新页面（2026-12-01）
+## 六、24 页体检结果（2026-12-02，已补齐）
 
-P3 / P0 新增的 8 个页面只过了静态契约与接口冒烟，**没有做本报告同口径的 H5 三视口样式体检**，原因是 HBuilderX CLI 发行仍被「此功能需要先登录」拦截，无法产出可巡检的 H5 产物。
+P3 / P0 / P2 的新页面此前只过了静态契约与接口冒烟，HBuilderX 登录后已补跑三端发行 + H5 实机巡检，**24 页全部完成同口径体检**（含 2026-12-02 新增的 AI 记账页）。
 
-| 页面 | 静态契约 | 接口冒烟 | H5 样式体检 |
-| --- | --- | --- | --- |
-| `pages/ledgers/ledgers.uvue` | ✅ | ✅ pytest `test_ledgers.py` | ⬜ |
-| `pages/splits/splits.uvue` | ✅ | ✅ pytest `test_splits.py` | ⬜ |
-| `pages/tags/tags.uvue` | ✅ | ✅ pytest `test_tags_quick_notes.py` | ⬜ |
-| `pages/templates/templates.uvue` | ✅ | ✅ pytest `test_p1_features.py` | ⬜ |
-| `pages/debts/debts.uvue` | ✅ | ✅ pytest `test_p1_features.py` | ⬜ |
-| `pages/goals/goals.uvue` | ✅ | ✅ pytest `test_p2_features.py` | ⬜ |
-| `pages/fx/fx.uvue` | ✅ | ✅ pytest `test_p2_features.py` | ⬜ |
-| `pages/notifications/notifications.uvue` | ✅ | ✅ pytest `test_notifications.py` | ⬜ |
+| 页面 | 静态契约 | 接口冒烟 | H5 冒烟 | H5 三视口体检 |
+| --- | --- | --- | --- | --- |
+| `pages/ledgers/ledgers.uvue` | ✅ | ✅ pytest `test_ledgers.py` | ✅ | ✅ |
+| `pages/splits/splits.uvue` | ✅ | ✅ pytest `test_splits.py` | ✅ | ✅ |
+| `pages/tags/tags.uvue` | ✅ | ✅ pytest `test_tags_quick_notes.py` | ✅ | ✅ |
+| `pages/templates/templates.uvue` | ✅ | ✅ pytest `test_p1_features.py` | ✅ | ✅ |
+| `pages/debts/debts.uvue` | ✅ | ✅ pytest `test_p1_features.py` | ✅ | ✅ |
+| `pages/goals/goals.uvue` | ✅ | ✅ pytest `test_p2_features.py` | ✅ | ✅ |
+| `pages/fx/fx.uvue` | ✅ | ✅ pytest `test_p2_features.py` | ✅ | ✅ |
+| `pages/notifications/notifications.uvue` | ✅ | ✅ pytest `test_notifications.py` | ✅ | ✅ |
 
-待 HBuilderX 登录后补：三端发行 → 用 `_tools/qa-layout.mjs` 跑 22 页 × 三视口 × 双主题，重点看 `splits` 的底部安全区（该页曾是唯一没挂 `themeClass` 的页面，已在优化批次③修复）。
+跑法（对发行产物而不是 dev server，更接近线上）：
+
+```text
+# 1) 后端
+cd dango-backend; .venv\Scripts\python.exe run.py
+# 2) 托管 H5 产物
+node scripts/serve-dist.mjs                 # http://127.0.0.1:4180
+# 3) 巡检
+node tests/e2e/h5-smoke.mjs --base http://127.0.0.1:4180 --port 9410
+node tests/e2e/h5-layout.mjs --base http://127.0.0.1:4180 --port 9411 --json=<路径> --theme-shots --shots=<目录>
+node tests/e2e/h5-offline.mjs --base http://127.0.0.1:4180 --port 9420 --user <账号> --pass <密码>   # 离线快照 12 项
+```
+
+结果：
+
+- 冒烟 **24 页全部通过**（无 console 错误、无 `¥NaN` / `undefined` 残留）。
+- 离线缓存 **12 项全部通过**（2026-12-02）：断接口后首页 / 报表仍显示离线前的金额与流水条数（实测 ¥206.80 / 3 条），提示条「离线：显示 HH:mm 的缓存」出现，快照落在 `dango.cache.scope.<分区>.*`；恢复网络刷新后提示条消失、数字回到在线值、无 console 错误。
+- 三视口体检 **72 条记录**（24 页 × 390×844 / 360×740 / 820×1180）：console 错误 **0**，页面级横向溢出 **0**，坏图 **0**。
+- 56 条 `clip` 全部落在装饰层或滚动容器上（42 条无 class 的滚动容器、`hero-home` 团子挂饰、`recent-head` 行高、`asset-hero`、`.month-bar` / `.filter-bar` 横向滚动条），没有正文被裁。AI 页 3 条 `clip` 同属滚动容器（`scrollW` 与容器同宽）。
+- 底栏几何 12 条记录（4 个 tab 页 × 3 视口）：`padding-bottom` 全部 ≥ 底栏高度，`splits` 的底部遮挡问题未复现。
+- 双主题截图 48 张（24 页 × 深/浅），存放路径由 `--shots` 指定。
+
+体检时发现并修掉的两处工程问题（都不影响用户可见结果）：
+
+1. `scripts/publish.ps1` 统计 app-android 体积时用了 `unpackage/dist/build/app-android`，真实产物在 `unpackage/resources/app-android/__UNI__3556FD4/www`，所以 App 体积一直没被打出来。
+2. `tests/e2e/h5-layout.mjs` 的登录判据是「页面出现账号名」，但登录成功后会自动跳回首页，而首页不显示账号名，于是巡检一直在未登录态跑。改成先等密码框消失、再回「我的」确认账号名。
+
+> 注意：`publish.ps1` 是 Windows PowerShell 5.1 按 ANSI 读的脚本，文件必须带 UTF-8 BOM，否则中文提示会变成乱码并直接语法报错（`Unexpected token '褰撳墠鐧诲綍' `）。用编辑器批量改写后记得把 BOM 加回去。

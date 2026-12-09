@@ -28,7 +28,9 @@
     "goals": "저축 목표",
     "fx": "환율 설정",
     "ledgers": "장부",
-    "splits": "더치페이"
+    "splits": "더치페이",
+    "audit": "활동 기록",
+    "ai": "AI 기록"
   },
   "language": {
     "zh-Hans": "简体中文",
@@ -38,11 +40,14 @@
     "ko": "한국어"
   },
   "common": {
+    "collapse": "접기",
     "cancel": "취소",
     "confirm": "확인",
     "save": "저장",
     "delete": "삭제",
-    "edit": "편집"
+    "edit": "편집",
+    "offlineCache": "오프라인: {time} 캐시 표시 중",
+    "close": "닫기"
   },
   "theme": {
     "auto": "시스템 설정",
@@ -126,7 +131,9 @@
     "ledgers": "장부",
     "ledgersTip": "여러 장부와 가족 공유",
     "splits": "더치페이",
-    "splitsTip": "한 건의 지출을 여러 명이 나누기"
+    "splitsTip": "한 건의 지출을 여러 명이 나누기",
+    "ai": "AI 기록",
+    "aiTip": "사진이나 한 문장으로 기록"
   },
   "index": {
     "monthExpense": "이번 달 지출",
@@ -194,7 +201,20 @@
     "deleteContent": "삭제하면 잔액도 함께 조정됩니다",
     "deleted": "삭제되었습니다",
     "groupSummary": "지출 {expense} · 수입 {income}",
-    "unboundAccount": "계정 없음"
+    "unboundAccount": "계정 없음",
+    "copyOne": "한 건 복사",
+    "selectedCount": "{count}개 선택됨",
+    "selectAll": "전체 선택",
+    "unselectAll": "선택 해제",
+    "exitSelect": "완료",
+    "batchCategory": "분류 변경",
+    "batchCategoryTitle": "분류 선택",
+    "batchDeleteTitle": "일괄 삭제",
+    "batchDeleteContent": "선택한 {count}건을 삭제할까요? 휴지통에서 복원할 수 있습니다.",
+    "batchDeleted": "{count}건 삭제됨",
+    "batchCategorized": "{count}건 분류 변경됨",
+    "batchSkipped": "{count}건 건너뜀（이체 또는 분류 불일치）",
+    "offlineCache": "오프라인: {time} 캐시 표시 중"
   },
   "stats": {
     "expenseReport": "지출 보고서",
@@ -225,7 +245,15 @@
     "dimWeekday": "요일",
     "dimensionsEmpty": "이 기준의 데이터가 없습니다",
     "unboundAccount": "계좌 없음",
-    "weekLabel": "{n}주차"
+    "weekLabel": "{n}주차",
+    "expenseChange": "전월 대비",
+    "savingsRate": "저축률",
+    "forecast": "이번 달 예상 지출",
+    "forecastTip": "경과 일수 기준 선형 예측（{days}일 기준）",
+    "changeUp": "{percent}% 증가",
+    "changeDown": "{percent}% 감소",
+    "changeFlat": "전월과 동일",
+    "changeNone": "전월 데이터 없음"
   },
   "edit": {
     "noAccounts": "아직 계좌가 없습니다",
@@ -234,8 +262,6 @@
     "selectCategory": "카테고리 선택",
     "manageCategories": "카테고리 관리 ›",
     "noCategories": "카테고리가 없습니다. 먼저 추가하세요",
-    "collapseCategories": "카테고리 접기",
-    "moreCategories": "더 많은 카테고리({n})",
     "notePlaceholder": "메모를 입력하세요. 예: 「점심」",
     "clear": "지우기",
     "again": "계속 기록",
@@ -253,22 +279,18 @@
     "needTwoAccountsTip": "이체는 두 계정 사이에서 이뤄집니다. 먼저 계정을 하나 더 추가하세요.",
     "divideByZero": "0으로 나눌 수 없습니다",
     "tags": "태그",
-    "tagPlaceholder": "태그 추가, 예: 회식",
+    "tagPlaceholder": "태그 추가",
     "addTag": "추가",
     "tagTooLong": "태그는 16자까지",
     "tooManyTags": "한 건당 최대 8개 태그",
     "addReceipt": "영수증 추가",
     "receiptTip": "저장할 때 함께 업로드되며 본인만 볼 수 있습니다",
     "receiptFailed": "기록은 저장되었지만 영수증 업로드에 실패했습니다",
-    "today": "오늘",
-    "yesterday": "어제",
     "subCategoryOf": "{name} 세부 항목",
     "onlyParent": "큰 분류만",
     "commonNotes": "자주 쓰는 메모",
     "saveNote": "저장",
     "commonNotesTip": "입력한 메모는 자동으로 남습니다",
-    "showMoreTags": "더 보기",
-    "showFewerTags": "접기",
     "noteRequired": "메모를 입력하세요",
     "deleteNoteTitle": "이 메모를 삭제할까요?",
     "noteSaved": "자주 쓰는 메모에 저장했습니다",
@@ -281,7 +303,6 @@
     "noteUnpin": "고정 해제",
     "notePinned": "고정했습니다",
     "noteUnpinned": "고정을 해제했습니다",
-    "currency": "통화",
     "fxAmount": "외화 금액",
     "fxRate": "환율 (외화 1 = ? 위안)",
     "currencyTip": "외화 기록: 입력한 환율로 위안 환산해 기록합니다.",
@@ -290,7 +311,14 @@
     "leaveTitle": "이 기록을 버릴까요?",
     "leaveTip": "저장하지 않은 내용이 있습니다. 돌아가면 사라집니다.",
     "leaveConfirm": "버리기",
-    "lockedTip": "기존 기록 편집 중: 유형과 계좌는 변경할 수 없습니다. 금액, 날짜, 분류, 메모는 수정할 수 있습니다."
+    "lockedTransferTip": "이체는 계좌나 통화를 변경할 수 없습니다. 변경하려면 삭제 후 다시 기록하세요",
+    "noteRename": "이름 변경",
+    "noteRenamed": "이름을 변경했습니다",
+    "noteSettings": "설정",
+    "noteSettingsTip": "탭하면 메모에 입력됩니다. 오른쪽에서 고정·이름 변경·삭제",
+    "pin": "고정",
+    "unpin": "고정 해제",
+    "rename": "이름 변경"
   },
   "accounts": {
     "netAssets": "순자산",
@@ -483,7 +511,7 @@
   },
   "notify": {
     "title": "알림함",
-    "tip": "정산 완료, 예산 초과, 대여금 연체, 목표 달성, 멤버 참여가 여기에 쌓입니다.",
+    "tip": "알림을 누르면 해당 화면으로 이동합니다. 길게 누르면 읽음/안 읽음이 전환됩니다",
     "unread": "{n}개 읽지 않음",
     "allRead": "모두 읽음",
     "filterUnread": "안 읽은 것만",
@@ -514,6 +542,14 @@
       "splitSettled": {
         "title": "정산 완료",
         "body": "{participant}의 {amount} 정산 완료"
+      },
+      "creditDue": {
+        "title": "신용카드 결제 예정",
+        "body": "{name} 결제일까지 {days}일 남았습니다. 미결제 ¥{amount}"
+      },
+      "added": {
+        "title": "장부에 추가되었습니다",
+        "body": "{name} 님이 회원님을 「{ledger}」에 추가했습니다"
       }
     }
   },
@@ -569,7 +605,11 @@
       "transfer_pair_missing_restore": "이체 짝 내역이 없어 되살릴 수 없습니다",
       "fx_not_allowed": "이체는 아직 외화를 지원하지 않습니다",
       "fx_detail_required": "외화 기록에는 외화 금액과 환율이 필요합니다",
-      "amount_invalid": "금액이 올바르지 않습니다"
+      "amount_invalid": "금액이 올바르지 않습니다",
+      "version_conflict": "다른 사용자가 이 거래를 수정했습니다. 새로 고친 후 다시 시도하세요",
+      "transfer_edit_unsupported": "이체는 계좌나 통화를 변경할 수 없습니다. 삭제 후 다시 이체하세요",
+      "type_change_unsupported": "거래 유형 변경은 지원하지 않습니다",
+      "category_required": "적용할 분류를 선택하세요"
     },
     "validation": {
       "invalid": "요청 파라미터가 올바르지 않습니다"
@@ -585,7 +625,8 @@
       "file_empty": "파일이 비어 있습니다",
       "file_too_large": "파일이 8MB를 넘습니다",
       "file_invalid": "파일을 분석하지 못했습니다",
-      "encoding_error": "파일 인코딩을 알 수 없습니다. UTF-8로 저장해 주세요"
+      "encoding_error": "파일 인코딩을 알 수 없습니다. UTF-8로 저장해 주세요",
+      "category_not_found": "가져오기 데이터의 분류가 없습니다. 먼저 분류를 만드세요."
     },
     "recurring": {
       "not_found": "정기 규칙이 없습니다",
@@ -613,7 +654,8 @@
     },
     "quick_note": {
       "pin_limit": "고정은 5개까지 가능합니다",
-      "not_found": "메모를 찾을 수 없습니다"
+      "not_found": "메모를 찾을 수 없습니다",
+      "duplicate": "같은 내용의 자주 쓰는 메모가 이미 있습니다"
     },
     "trash": {
       "not_found": "휴지통에 그 항목이 없습니다",
@@ -630,11 +672,12 @@
       "default_cannot_delete": "기본 장부는 삭제할 수 없습니다",
       "last_one": "장부는 최소 하나 필요합니다",
       "member_limit": "구성원 수 한도에 도달했습니다",
-      "invite_invalid": "초대 코드가 없습니다",
-      "invite_used": "이미 사용된 초대 코드입니다",
-      "invite_expired": "초대 코드가 만료되었습니다",
       "member_not_found": "구성원을 찾을 수 없습니다",
-      "owner_cannot_leave": "소유자는 나갈 수 없습니다. 먼저 양도하거나 삭제하세요"
+      "owner_cannot_leave": "소유자는 나갈 수 없습니다. 먼저 양도하거나 삭제하세요",
+      "read_only": "이 가계부는 보기 전용입니다. 소유자에게 역할 변경을 요청하세요",
+      "owner_cannot_modify": "가계부 소유자의 역할은 변경할 수 없습니다",
+      "user_not_found": "사용자 이름이 없습니다",
+      "member_exists": "이미 이 장부의 멤버입니다"
     },
     "template": {
       "name_exists": "템플릿 이름이 이미 있습니다",
@@ -663,11 +706,22 @@
       "duplicate_participant": "참여자가 중복되었습니다",
       "member_not_found": "해당 참여자는 이 장부에 없습니다",
       "amount_mismatch": "분할 합계는 거래 금액과 같아야 합니다"
+    },
+    "ai": {
+      "disabled": "설정에서 AI 기록을 껐습니다",
+      "not_configured": "AI 모델이 설정되지 않았습니다",
+      "quota_exceeded": "오늘 횟수를 모두 사용했습니다",
+      "upstream_failed": "모델 서비스를 쓸 수 없습니다",
+      "timeout": "모델 응답 시간이 초과됐습니다",
+      "bad_response": "모델 응답을 읽을 수 없습니다",
+      "image_unsupported": "JPG / PNG / WebP 만 지원",
+      "image_too_large": "이미지가 너무 큽니다",
+      "nothing_found": "기록할 내용을 찾지 못했습니다"
     }
   },
   "import": {
     "title": "내역 텍스트 붙여넣기",
-    "tip": "Alipay / WeChat에서 내보낸 CSV를 그대로 붙여넣으세요",
+    "tip": "Alipay / WeChat CSV를 붙여넣거나 JSON 스냅샷으로 복원하세요",
     "placeholder": "CSV 내용을 여기에 붙여넣으세요(머리글과 설명 줄 포함 가능)",
     "clear": "비우기",
     "preview": "분석 미리보기",
@@ -699,9 +753,11 @@
       "generic": "일반 CSV"
     },
     "pickFile": "파일 선택",
-    "fileTip": "csv / txt / xlsx 지원",
+    "fileTip": "csv / txt / xlsx / json 지원",
     "fileLoaded": "{name}을 읽었습니다",
-    "pickAppTip": "앱에서는 표 내용을 아래에 붙여넣어 주세요"
+    "pickAppTip": "앱에서는 표 내용을 아래에 붙여넣어 주세요",
+    "statusSkipped": "복원 불가",
+    "jsonAccountHint": "스냅샷의 계좌명이 없으면 계좌는 연결되지 않습니다"
   },
   "recurring": {
     "title": "정기 내역",
@@ -936,9 +992,6 @@
     "switch": "전환",
     "manage": "현재 장부 관리",
     "renamed": "저장했습니다",
-    "invite": "초대 코드 만들기",
-    "inviteTip": "7일간 유효합니다. 아래 \"장부 참여\"에서 입력하면 됩니다",
-    "inviteDone": "초대 코드를 만들었습니다",
     "members": "구성원",
     "removeMember": "내보내기",
     "removeMemberTitle": "구성원 내보내기",
@@ -952,12 +1005,7 @@
     "removeTitle": "장부 삭제",
     "removeContent": "이 장부의 내역, 계좌, 예산이 모두 삭제되며 복구할 수 없습니다. 계속할까요?",
     "removed": "장부를 삭제했습니다",
-    "join": "장부 참여",
-    "joinPlaceholder": "8자리 초대 코드 입력",
-    "joinAction": "참여",
-    "joinDone": "장부에 참여했습니다",
     "needName": "장부 이름을 입력하세요",
-    "needCode": "초대 코드를 입력하세요",
     "needLogin": "로그인 후 장부를 관리할 수 있습니다",
     "empty": "장부가 없습니다",
     "count": "{n}개",
@@ -965,7 +1013,18 @@
     "roleOwner": "소유자",
     "roleAdmin": "관리자",
     "roleMember": "구성원",
-    "defaultTag": "기본"
+    "defaultTag": "기본",
+    "roleViewer": "보기 전용",
+    "roleChanged": "역할이 변경되었습니다",
+    "roleSetTitle": "멤버 역할 변경",
+    "roleHint": "보기 전용 멤버는 조회와 통계만 가능합니다",
+    "audit": "활동 기록",
+    "readOnly": "이 가계부는 보기 전용입니다",
+    "addMember": "멤버 추가",
+    "addMemberPlaceholder": "상대가 가입한 사용자 이름",
+    "addMemberAction": "장부에 추가",
+    "addMemberHint": "이미 가입된 계정을 바로 추가합니다. 상대 확인은 필요 없습니다. 기본은 멤버이며, 추가 후 멤버를 눌러 역할을 바꿀 수 있습니다.",
+    "addMemberDone": "{name} 님을 장부에 추가했습니다"
   },
   "splits": {
     "editTitle": "분할 내역",
@@ -996,5 +1055,69 @@
     "needAmount": "참여자 금액은 0보다 커야 합니다",
     "saved": "분할을 저장했습니다",
     "cleared": "분할을 비웠습니다"
+  },
+  "audit": {
+    "title": "활동 기록",
+    "tip": "공동 작업 변경만 기록합니다: 멤버, 장부 설정, 거래 삭제. 90일간 보관합니다.",
+    "empty": "활동 기록이 없습니다",
+    "loadMore": "더 보기",
+    "inviteCreate": "초대 코드 {code} 생성",
+    "inviteRevoke": "초대 코드 {code} 취소",
+    "memberJoin": "{name} 님이 {role}로 참여했습니다",
+    "memberRemove": "멤버 {name} 님을 내보냈습니다",
+    "memberLeave": "{name} 님이 가계부에서 나갔습니다",
+    "memberRole": "역할을 {from}에서 {to}로 변경",
+    "ledgerRename": "가계부 이름을 \"{name}\"(으)로 변경",
+    "ledgerIcon": "가계부 아이콘 변경",
+    "ledgerDelete": "가계부 삭제",
+    "transactionDelete": "{amount} 기록 삭제",
+    "memberAdd": "{name} 님이 {role}(으)로 추가되었습니다"
+  },
+  "ai": {
+    "expandHint": "한 줄 기록 · 영수증 인식",
+    "entryTitle": "한 문장 / 사진 기록",
+    "working": "인식 중…",
+    "textPlaceholder": "예: 점심 32 위안, 택시 18 위안",
+    "textAction": "인식",
+    "receiptAction": "📷 영수증 인식",
+    "draftTip": "양식만 채우고 저장해야 기록됩니다",
+    "textRequired": "먼저 한 문장 입력하세요",
+    "nothingFound": "금액을 찾지 못했습니다",
+    "applied": "AI가 채웠습니다. 확인 후 저장하세요",
+    "receiptFailed": "이미지를 열지 못했습니다",
+    "title": "AI 기록",
+    "tip": "영수증이나 한 문장으로 초안을 만듭니다. 확인해야만 기록됩니다.",
+    "usedToday": "오늘 사용",
+    "dailyQuota": "일일 한도",
+    "keySource": "키 출처",
+    "enable": "AI 기록 사용",
+    "enableTip": "끄면 기록 화면에 AI 입구가 사라집니다",
+    "stateOff": "꺼짐",
+    "stateUnset": "키 미설정",
+    "stateReady": "준비됨",
+    "sourceUser": "내 키",
+    "sourceServer": "서버 키",
+    "sourceNone": "설정 안 됨",
+    "quotaUnlimited": "무제한",
+    "presets": "빠른 입력",
+    "presetsTip": "눌러서 주소와 모델 입력",
+    "config": "모델 설정",
+    "baseUrl": "주소",
+    "baseUrlPlaceholder": "https://api.openai.com/v1",
+    "model": "모델명",
+    "modelPlaceholder": "예: gpt-4o-mini",
+    "apiKey": "API 키",
+    "apiKeyPlaceholder": "API 키 붙여넣기",
+    "clearKey": "삭제",
+    "quotaField": "하루 횟수",
+    "quotaPlaceholder": "0 = 무제한",
+    "test": "연결 테스트",
+    "presetApplied": "{name} 입력됨",
+    "saved": "저장했습니다",
+    "quotaInvalid": "0 또는 양의 정수를 입력하세요",
+    "keyCleared": "키를 삭제했습니다",
+    "testOk": "연결 정상: {model}",
+    "privacyTitle": "개인정보",
+    "privacy": "이미지는 사용하는 모델 제공자에게만 전송되며 서버에 저장하지 않습니다. 키는 내 계정에만 저장됩니다."
   }
 }

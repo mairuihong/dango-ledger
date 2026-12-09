@@ -1,37 +1,87 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { api, setAuthToken, setCurrentLedgerId } from '@/services/api.uts'
+import {
+	api,
+	getAuthToken,
+	getCurrentLedgerId,
+	getTokenExpiresAt,
+	restoreAuthToken,
+	setAuthToken,
+	setCurrentLedgerId
+} from '@/services/api.uts'
+import { loadSession, saveSession, setSessionUser } from '@/utils/session.uts'
 
 export const useAuthStore = defineStore('auth', () => {
 	const token = ref('')
 	const user = ref<any>(null)
 	const loggedIn = computed(() => token.value != '')
 
-	async function login(username: string, password: string): Promise<void> {
-		const data = await api.auth.login(username, password)
+	/** 登录/注册成功后统一收口：写内存 + 写本地快照（含用户名，供冷启动展示）。 */
+	function accept(data: any): void {
 		token.value = data.token.toString()
 		user.value = data.user
+		const name = nameOf(data.user)
+		setSessionUser(name)
+		saveSession(getAuthToken(), getTokenExpiresAt(), getCurrentLedgerId())
+	}
+
+	function nameOf(row: any): string {
+		if (row == null || row.username == null) return ''
+		return row.username.toString()
+	}
+
+	async function login(username: string, password: string): Promise<void> {
+		const data = await api.auth.login(username, password)
+		accept(data)
 	}
 
 	async function register(username: string, password: string): Promise<void> {
 		const data = await api.auth.register(username, password)
-		token.value = data.token.toString()
-		user.value = data.user
+		accept(data)
 	}
 
 	async function devLogin(username: string = 'dango'): Promise<void> {
 		const data = await api.auth.devToken(username)
-		token.value = data.token.toString()
-		user.value = data.user
+		accept(data)
 	}
 
 	function logout(): void {
 		token.value = ''
 		user.value = null
-		// 同时清掉 api 层缓存的令牌与账本选择，避免登出后还带着旧身份发请求
+		// 同时清掉 api 层缓存的令牌、账本选择与本地快照，避免登出后还带着旧身份发请求
 		setAuthToken('')
 		setCurrentLedgerId('')
 	}
 
-	return { token, user, loggedIn, login, register, devLogin, logout }
+	/**
+	 * 冷启动恢复会话：先同步把令牌塞回 api 层（页面立刻按已登录渲染），
+	 * 再后台打一次 /me 验证；令牌过期或被吊销就静默退出登录。
+	 */
+	async function restore(): Promise<boolean> {
+		const saved = loadSession()
+		if (saved == null) return false
+		const savedToken = saved.token != null ? saved.token.toString() : ''
+		if (savedToken == '') return false
+		const expiresAt = saved.expires_at != null ? Number(saved.expires_at) : 0
+		restoreAuthToken(savedToken, expiresAt)
+		token.value = savedToken
+		setCurrentLedgerId(saved.ledger_id != null ? saved.ledger_id.toString() : '')
+		const name = saved.username != null ? saved.username.toString() : ''
+		setSessionUser(name)
+		user.value = name != '' ? { username: name } : null
+		try {
+			const me = await api.auth.me()
+			if (me != null) {
+				user.value = me
+				setSessionUser(nameOf(me))
+				saveSession(savedToken, getTokenExpiresAt(), getCurrentLedgerId())
+			}
+			return true
+		} catch (error) {
+			logout()
+			return false
+		}
+	}
+
+	return { token, user, loggedIn, login, register, devLogin, logout, restore }
 })

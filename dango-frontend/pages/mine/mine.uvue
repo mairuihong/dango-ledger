@@ -136,6 +136,14 @@
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
+				<view class="menu-row" @click="goAi">
+					<view class="icon-circle"><text class="icon-emoji">🤖</text></view>
+					<view class="menu-main">
+						<text class="menu-title">{{ t('mine.ai') }}</text>
+						<text class="tiny">{{ t('mine.aiTip') }}</text>
+					</view>
+					<text class="menu-arrow">›</text>
+				</view>
 				<view class="menu-row" @click="goFx">
 					<view class="icon-circle"><text class="icon-emoji">💱</text></view>
 					<view class="menu-main">
@@ -467,6 +475,10 @@
 
 	function goGoals(): void {
 		uni.navigateTo({ url: '/pages/goals/goals' })
+	}
+
+	function goAi(): void {
+		uni.navigateTo({ url: '/pages/ai/ai' })
 	}
 
 	function goFx(): void {

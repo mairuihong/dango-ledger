@@ -2,11 +2,15 @@
 	import { initLocale } from '@/i18n/index'
 	import { initTheme } from '@/utils/theme'
 	import { startNetworkWatch } from '@/utils/net'
+	import { useAuthStore } from '@/stores/auth.uts'
 
 	onLaunch(() => {
 		const locale = initLocale()
 		const theme = initTheme()
 		startNetworkWatch()
+		// 冷启动先同步恢复本地会话，再后台校验令牌；失败会静默退出登录
+		const auth = useAuthStore()
+		auth.restore()
 		console.log('Dango Ledger launch · locale=' + locale + ' · theme=' + theme)
 	})
 </script>
@@ -28,6 +32,8 @@
 		--glass-edge: rgba(255, 255, 255, 0.55);
 		--surface: #FFFFFF;
 		--surface-2: #F0F4F2;
+		/* 渐隐遮罩透明端：与 --surface 同色、全透明，用于「右边/下面还有内容」提示 */
+		--surface-0: rgba(255, 255, 255, 0);
 		--elev-1: #FFFFFF;
 		--brand: #0BA672;
 		--brand-deep: #057A52;
@@ -83,6 +89,8 @@
 		--glass-edge: rgba(255, 255, 255, 0.55);
 		--surface: #FFFFFF;
 		--surface-2: #F0F4F2;
+		/* 渐隐遮罩透明端：与 --surface 同色、全透明，用于「右边/下面还有内容」提示 */
+		--surface-0: rgba(255, 255, 255, 0);
 		--elev-1: #FFFFFF;
 		--brand: #0BA672;
 		--brand-deep: #057A52;
@@ -135,6 +143,7 @@
 		--glass-edge: rgba(255, 255, 255, 0.12);
 		--surface: #171E1B;
 		--surface-2: #202825;
+		--surface-0: rgba(23, 30, 27, 0);
 		--elev-1: #2A3430;
 		--brand: #35D0A0;
 		--brand-deep: #52D6A4;

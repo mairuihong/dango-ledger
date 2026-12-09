@@ -1,5 +1,5 @@
 <template>
-	<view class="page" :class="themeClass">
+	<view class="page" :class="themeClass + (selecting ? ' page-selecting' : '')">
 		<view class="page-fill"></view>
 		<net-banner></net-banner>
 		<view class="month-bar">
@@ -15,6 +15,18 @@
 			</view>
 			<view class="calendar-hit" @click="goCalendar">
 				<text class="calendar-link">{{ t('list.calendar') }}</text>
+			</view>
+		</view>
+
+		<view v-if="offlineAt > 0" class="offline-bar">
+			<text class="offline-text">{{ t('list.offlineCache', { time: cacheClock(offlineAt) }) }}</text>
+		</view>
+
+		<view v-if="selecting" class="select-bar">
+			<text class="select-count">{{ t('list.selectedCount', { count: selectedIds.length }) }}</text>
+			<view class="select-actions">
+				<text class="select-action" @click="toggleSelectAll">{{ allPicked ? t('list.unselectAll') : t('list.selectAll') }}</text>
+				<text class="select-action" @click="exitSelect">{{ t('list.exitSelect') }}</text>
 			</view>
 		</view>
 
@@ -109,8 +121,13 @@
 			</view>
 			<view class="card day-card">
 				<!-- 显式入口「⋯」：长按在桌面 H5 不触发，删除不再是隐藏操作 -->
-				<transaction-row v-for="tx in group.items" :key="tx.id" :tx="tx" :show-account="true" :show-more="true"
-					@select="goEdit(tx.id)" @hold="confirmDelete(tx)" @more="openTxMenu(tx)"></transaction-row>
+				<view v-for="tx in group.items" :key="tx.id" class="tx-wrap" :class="{ 'tx-picked': isPicked(tx.id) }">
+					<transaction-row :tx="tx" :show-account="true" :show-more="!selecting"
+						@select="onRowTap(tx)" @hold="onRowHold(tx)" @more="openTxMenu(tx)"></transaction-row>
+					<view v-if="selecting" class="pick-dot" :class="{ 'pick-dot-on': isPicked(tx.id) }">
+						<text class="pick-mark">{{ isPicked(tx.id) ? '✓' : '' }}</text>
+					</view>
+				</view>
 			</view>
 		</view>
 
@@ -118,6 +135,28 @@
 			{{ ledger.loading ? t('list.loading') : t('list.more') }}
 		</button>
 		<view v-else-if="ledger.transactions.length > 0" class="tiny bottom-tip">{{ t('list.bottom') }}</view>
+
+		<view v-if="showBatchCategory" class="sheet-mask" @click="showBatchCategory = false"></view>
+		<view v-if="showBatchCategory" class="sheet">
+			<text class="sheet-title">{{ t('list.batchCategoryTitle') }}</text>
+			<scroll-view class="sheet-scroll" scroll-y="true">
+				<view class="sheet-grid">
+					<view v-for="item in ledger.categories" :key="item.id" class="sheet-chip" @click="applyBatchCategory(item.id)">
+						<text class="sheet-chip-icon">{{ item.icon }}</text>
+						<text class="sheet-chip-text">{{ categoryLabel(item) }}</text>
+						<text class="sheet-chip-kind">{{ item.kind === 'expense' ? t('list.typeExpense') : t('list.typeIncome') }}</text>
+					</view>
+				</view>
+			</scroll-view>
+		</view>
+
+		<view v-if="selecting" class="select-dock">
+			<text class="select-dock-count">{{ t('list.selectedCount', { count: selectedIds.length }) }}</text>
+			<view class="select-dock-btns">
+				<button class="btn-soft dock-btn" :disabled="selectedIds.length === 0" @click="pickBatchCategory">{{ t('list.batchCategory') }}</button>
+				<button class="btn-primary dock-btn dock-danger" :disabled="selectedIds.length === 0" @click="confirmBatchDelete">{{ t('common.delete') }}</button>
+			</view>
+		</view>
 
 		<dango-tab-bar active="bills"></dango-tab-bar>
 	</view>
@@ -140,6 +179,7 @@
 	import { categoryLabel } from '@/utils/category.uts'
 	import { toast } from '@/utils/toast'
 	import { settleAll } from '@/utils/async.uts'
+	import { cacheClock, readListCache, saveListCache } from '@/utils/offline.uts'
 
 	const auth = useAuthStore()
 	const ledger = useLedgerStore()
@@ -156,6 +196,16 @@
 	const maxAmount = ref('')
 	const startDate = ref('')
 	const endDate = ref('')
+	// 多选：长按任意一行进入选择模式；顶部显示数量，底部浮动条执行批量删除/改分类
+	const selecting = ref(false)
+	const selectedIds = ref<string[]>([])
+	const showBatchCategory = ref(false)
+	// 断网兜底：>0 表示列表来自本地缓存，值是该缓存的写入时间
+	const offlineAt = ref(0)
+	const allPicked = computed((): boolean => {
+		const total = ledger.transactions.length
+		return total > 0 && selectedIds.value.length >= total
+	})
 	const filters = computed((): any[] => {
 		return [
 			{ key: 'all', label: t('list.typeAll') },
@@ -272,6 +322,12 @@
 		return result
 	}
 
+	function canCache(): boolean {
+		const filtersEmpty = filterType.value == 'all' && filterCategoryId.value === '' && filterAccountId.value === '' &&
+			minAmount.value.trim() === '' && maxAmount.value.trim() === '' && startDate.value === '' && endDate.value === ''
+		return month.value !== '' && keyword.value === '' && filtersEmpty
+	}
+
 	async function reload(): Promise<void> {
 		if (!auth.loggedIn) {
 			toast(t('list.pleaseLogin'))
@@ -284,8 +340,17 @@
 				stats.loadOverview(month.value)
 			]
 			await settleAll(tasks)
+			offlineAt.value = 0
+			if (canCache()) saveListCache(month.value, '', ledger.transactions, ledger.total)
 		} catch (error) {
-			toast((error as Error).message)
+			// 网络断了也别给一片空白：能读到本机缓存就展示上次的列表，并标明时间
+			const cached = canCache() ? readListCache(month.value, '') : null
+			if (cached != null) {
+				ledger.hydrateTransactions(cached.items as any[], cached.total as number)
+				offlineAt.value = cached.at as number
+			} else {
+				toast((error as Error).message)
+			}
 		}
 	}
 
@@ -401,15 +466,135 @@
 		uni.navigateTo({ url: '/pages/calendar/calendar?month=' + month.value })
 	}
 
-	/** 每行的「⋯」：编辑 / 删除，替掉只能长按的隐藏交互 */
-	function openTxMenu(tx: any): void {
-		uni.showActionSheet({
-			itemList: [t('common.edit'), t('common.delete')],
+	function onRowTap(tx: any): void {
+		if (!selecting.value) {
+			goEdit(tx.id)
+			return
+		}
+		togglePick(tx.id)
+	}
+
+	function onRowHold(tx: any): void {
+		if (!selecting.value) {
+			enterSelect(tx.id)
+			return
+		}
+		togglePick(tx.id)
+	}
+
+	function enterSelect(id: string): void {
+		selecting.value = true
+		selectedIds.value = [id]
+	}
+
+	function exitSelect(): void {
+		selecting.value = false
+		selectedIds.value = []
+		showBatchCategory.value = false
+	}
+
+	function togglePick(id: string): void {
+		const next: string[] = []
+		let hit = false
+		for (let index = 0; index < selectedIds.value.length; index++) {
+			const item = selectedIds.value[index]
+			if (item == id) {
+				hit = true
+			} else {
+				next.push(item)
+			}
+		}
+		if (!hit) next.push(id)
+		selectedIds.value = next
+		if (next.length == 0) exitSelect()
+	}
+
+	function isPicked(id: string): boolean {
+		return selectedIds.value.indexOf(id) >= 0
+	}
+
+	function toggleSelectAll(): void {
+		if (allPicked.value) {
+			selectedIds.value = []
+			return
+		}
+		const all: string[] = []
+		for (let index = 0; index < ledger.transactions.length; index++) {
+			all.push(ledger.transactions[index].id)
+		}
+		selectedIds.value = all
+	}
+
+	function pickedIds(): string[] {
+		const ids: string[] = []
+		for (let index = 0; index < selectedIds.value.length; index++) {
+			ids.push(selectedIds.value[index])
+		}
+		return ids
+	}
+
+	function confirmBatchDelete(): void {
+		const count = selectedIds.value.length
+		if (count == 0) return
+		uni.showModal({
+			title: t('list.batchDeleteTitle'),
+			content: t('list.batchDeleteContent', { count: count }),
 			success: (result: any) => {
-				if (result.tapIndex === 0) goEdit(tx.id)
-				if (result.tapIndex === 1) confirmDelete(tx)
+				if (result.confirm) applyBatchDelete()
 			}
 		})
+	}
+
+	async function applyBatchDelete(): Promise<void> {
+		try {
+			const deleted = await ledger.batchRemoveTransactions(pickedIds())
+			exitSelect()
+			await reload()
+			toast(t('list.batchDeleted', { count: deleted }), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	function pickBatchCategory(): void {
+		if (selectedIds.value.length == 0) return
+		showBatchCategory.value = true
+	}
+
+	async function applyBatchCategory(categoryId: string): Promise<void> {
+		const ids = pickedIds()
+		showBatchCategory.value = false
+		try {
+			const updated = await ledger.batchSetCategory(ids, categoryId)
+			const skipped = ids.length - updated
+			exitSelect()
+			await reload()
+			toast(t('list.batchCategorized', { count: updated }), 'success')
+			if (skipped > 0) {
+				setTimeout((): void => {
+					toast(t('list.batchSkipped', { count: skipped }))
+				}, 1200)
+			}
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	/** 每行的「⋯」：编辑 / 复制一笔 / 删除，替掉只能长按的隐藏交互 */
+	function openTxMenu(tx: any): void {
+		uni.showActionSheet({
+			itemList: [t('common.edit'), t('list.copyOne'), t('common.delete')],
+			success: (result: any) => {
+				if (result.tapIndex === 0) goEdit(tx.id)
+				if (result.tapIndex === 1) copyTx(tx.id)
+				if (result.tapIndex === 2) confirmDelete(tx)
+			}
+		})
+	}
+
+	/** 复制一笔：带着来源流水进记账页，只预填字段，保存时仍是新增。 */
+	function copyTx(id: string): void {
+		uni.navigateTo({ url: '/pages/edit/edit?from=' + id })
 	}
 
 	function confirmDelete(tx: any): void {
@@ -422,6 +607,19 @@
 			}
 		})
 	}
+
+	// 多选态下返回键先退出选择，避免直接退出页面
+	onBackPress((): boolean => {
+		if (showBatchCategory.value) {
+			showBatchCategory.value = false
+			return true
+		}
+		if (selecting.value) {
+			exitSelect()
+			return true
+		}
+		return false
+	})
 
 	async function removeTransaction(id: string): Promise<void> {
 		try {
@@ -436,6 +634,18 @@
 
 <style>
 	/* ---------- 月份切换 ---------- */
+	.offline-bar {
+		margin-top: 8rpx;
+		padding: 12rpx 20rpx;
+		border-radius: 16rpx;
+		background-color: var(--surface-2);
+	}
+
+	.offline-text {
+		font-size: 22rpx;
+		color: var(--ink-2);
+	}
+
 	.month-bar {
 		display: flex;
 		flex-direction: row;
@@ -593,6 +803,8 @@
 		display: flex;
 		flex-direction: row;
 		padding: 2rpx 0;
+		/* 与编辑页横滑行同理：view 默认 overflow: hidden 会让 scroll-view 算不出溢出 */
+		overflow: visible;
 	}
 
 	.filter-pill {
@@ -726,6 +938,179 @@
 
 	.empty-text {
 		color: var(--ink-3);
+	}
+
+	/* ---------- 多选 ---------- */
+	.page-selecting {
+		padding-bottom: 420rpx;
+	}
+
+	.select-bar {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 8rpx 4rpx 4rpx;
+		margin-bottom: 12rpx;
+	}
+
+	.select-count {
+		font-size: 24rpx;
+		font-weight: 600;
+		color: var(--brand-deep);
+	}
+
+	.select-actions {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.select-action {
+		font-size: 24rpx;
+		color: var(--ink-2);
+		padding: 18rpx 16rpx;
+	}
+
+	.tx-wrap {
+		position: relative;
+	}
+
+	.tx-picked {
+		background-color: var(--brand-tint);
+		border-radius: 20rpx;
+	}
+
+	.pick-dot {
+		position: absolute;
+		right: 10rpx;
+		top: 50%;
+		margin-top: -22rpx;
+		width: 44rpx;
+		height: 44rpx;
+		border-radius: 22rpx;
+		border-width: 2rpx;
+		border-style: solid;
+		border-color: var(--hairline);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		background-color: var(--surface);
+	}
+
+	.pick-dot-on {
+		border-color: var(--brand);
+		background-color: var(--brand);
+	}
+
+	.pick-mark {
+		font-size: 24rpx;
+		color: var(--on-brand);
+	}
+
+	.select-dock {
+		position: fixed;
+		left: 32rpx;
+		right: 32rpx;
+		bottom: 150rpx;
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 16rpx 24rpx;
+		border-radius: 28rpx;
+		background-color: var(--surface);
+		box-shadow: 0 12rpx 40rpx rgba(38, 26, 61, 0.16);
+		z-index: 30;
+	}
+
+	.select-dock-count {
+		font-size: 24rpx;
+		color: var(--ink-2);
+	}
+
+	.select-dock-btns {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.dock-btn {
+		margin-left: 14rpx;
+		height: 72rpx;
+		font-size: 26rpx;
+		padding: 0 28rpx;
+	}
+
+	.dock-danger {
+		background-color: var(--expense);
+		color: var(--on-brand);
+	}
+
+	.sheet-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		background-color: rgba(20, 14, 32, 0.36);
+		z-index: 40;
+	}
+
+	.sheet {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		padding: 28rpx 32rpx 56rpx;
+		border-top-left-radius: 32rpx;
+		border-top-right-radius: 32rpx;
+		background-color: var(--surface);
+		z-index: 41;
+	}
+
+	.sheet-title {
+		font-size: 30rpx;
+		font-weight: 600;
+		color: var(--ink);
+	}
+
+	.sheet-scroll {
+		max-height: 620rpx;
+		margin-top: 20rpx;
+	}
+
+	.sheet-grid {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+
+	.sheet-chip {
+		width: 200rpx;
+		padding: 18rpx 12rpx;
+		margin: 8rpx;
+		border-radius: 20rpx;
+		background-color: var(--surface-2);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+	}
+
+	.sheet-chip-icon {
+		font-size: 32rpx;
+	}
+
+	.sheet-chip-text {
+		font-size: 24rpx;
+		color: var(--ink);
+		margin-top: 6rpx;
+	}
+
+	.sheet-chip-kind {
+		font-size: 20rpx;
+		color: var(--ink-3);
+		margin-top: 2rpx;
 	}
 
 </style>

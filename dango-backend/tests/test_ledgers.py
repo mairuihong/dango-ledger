@@ -1,4 +1,4 @@
-"""多账本：默认账本、数据隔离、邀请码共享与角色权限。"""
+"""多账本：默认账本、数据隔离、按用户名共享与角色权限。"""
 
 from __future__ import annotations
 
@@ -117,20 +117,20 @@ def test_unknown_ledger_rejected(client: TestClient) -> None:
     assert response.json()["code"] == "ledger.not_found"
 
 
-def test_invite_join_shares_ledger(client: TestClient) -> None:
+def test_add_member_shares_ledger(client: TestClient) -> None:
     token, _ = _new_user(client, "alice")
     ledger = _create_ledger(client, token, "家庭账本")
     _create_account(client, token, ledger["id"], "家用卡", 20000)
 
-    invite = client.post(f"/api/ledgers/{ledger['id']}/invites", headers=auth_headers(token))
-    assert invite.status_code == 201, invite.text
-    code = invite.json()["code"]
-
     bob_token, bob_id = _new_user(client, "bob")
-    joined = client.post("/api/ledgers/join", headers=auth_headers(bob_token), json={"code": code})
-    assert joined.status_code == 200, joined.text
-    assert joined.json()["id"] == ledger["id"]
-    assert joined.json()["role"] == "member"
+    added = client.post(
+        f"/api/ledgers/{ledger['id']}/members",
+        headers=auth_headers(token),
+        json={"username": "bob", "role": "member"},
+    )
+    assert added.status_code == 201, added.text
+    assert added.json()["role"] == "member"
+    assert added.json()["user_id"] == bob_id
 
     assert [item["name"] for item in _accounts(client, bob_token, ledger["id"])] == ["家用卡"]
     assert _accounts(client, bob_token) == []
@@ -139,9 +139,13 @@ def test_invite_join_shares_ledger(client: TestClient) -> None:
     assert bob_ledgers["total"] == 2
     assert bob_ledgers["items"][0]["id"] == bob_id
 
-    reuse = client.post("/api/ledgers/join", headers=auth_headers(bob_token), json={"code": code})
+    reuse = client.post(
+        f"/api/ledgers/{ledger['id']}/members",
+        headers=auth_headers(token),
+        json={"username": "bob"},
+    )
     assert reuse.status_code == 409
-    assert reuse.json()["code"] == "ledger.invite_used"
+    assert reuse.json()["code"] == "ledger.member_exists"
 
     members = client.get(f"/api/ledgers/{ledger['id']}/members", headers=auth_headers(token))
     assert members.status_code == 200
@@ -151,15 +155,14 @@ def test_invite_join_shares_ledger(client: TestClient) -> None:
 def test_member_permissions_and_leave(client: TestClient) -> None:
     token, alice_id = _new_user(client, "alice")
     ledger = _create_ledger(client, token, "家庭账本")
-    code = client.post(f"/api/ledgers/{ledger['id']}/invites", headers=auth_headers(token)).json()[
-        "code"
-    ]
     bob_token, bob_id = _new_user(client, "bob")
     assert (
         client.post(
-            "/api/ledgers/join", headers=auth_headers(bob_token), json={"code": code}
+            f"/api/ledgers/{ledger['id']}/members",
+            headers=auth_headers(token),
+            json={"username": "bob"},
         ).status_code
-        == 200
+        == 201
     )
 
     rename = client.patch(
@@ -168,10 +171,13 @@ def test_member_permissions_and_leave(client: TestClient) -> None:
     assert rename.status_code == 403
     assert rename.json()["code"] == "ledger.forbidden"
 
-    blocked_invite = client.post(
-        f"/api/ledgers/{ledger['id']}/invites", headers=auth_headers(bob_token)
+    blocked_add = client.post(
+        f"/api/ledgers/{ledger['id']}/members",
+        headers=auth_headers(bob_token),
+        json={"username": "alice"},
     )
-    assert blocked_invite.status_code == 403
+    assert blocked_add.status_code == 403
+    assert blocked_add.json()["code"] == "ledger.forbidden"
 
     owner_leave = client.delete(
         f"/api/ledgers/{ledger['id']}/members/{alice_id}", headers=auth_headers(token)

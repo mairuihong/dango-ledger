@@ -30,5 +30,12 @@ export const useStatsStore = defineStore('stats', () => {
 		}
 	}
 
-	return { overview, trend, incomeItems, incomeTotal, loading, loadOverview, loadIncome, load }
+	/** 离线兜底：overview / 收入排行 / 预算一口气灌进来，不再发请求。 */
+	function hydrate(overviewData: any, incomeRows: any[], incomeTotalValue: number): void {
+		if (overviewData != null) overview.value = overviewData
+		incomeItems.value = incomeRows == null ? [] : incomeRows
+		incomeTotal.value = incomeTotalValue
+	}
+
+	return { overview, trend, incomeItems, incomeTotal, loading, loadOverview, loadIncome, load, hydrate }
 })

@@ -1,0 +1,109 @@
+/**
+ * 离线只读缓存：网络不通时把上一次成功的数据原样显示出来。
+ *
+ * 两种粒度：
+ * - 列表缓存（saveListCache）：只缓存「第一页 + 无关键词 + 无筛选」的月度列表，
+ *   这是账单页最常看的视图，也是数据量最可控的一份；
+ * - 页面快照（saveScope/readScope）：首页、报表页这类「多接口拼一屏」的页面，
+ *   把整屏依赖的几份数据一起存，键名带 scope，按月/按视图区分。
+ *
+ * 写入时机都是每次成功加载之后，读取只在失败分支；缓存按账本隔离，切账本不会串数据。
+ */
+
+import { getCurrentLedgerId } from '@/services/api.uts'
+import { loadSession } from '@/utils/session.uts'
+
+const LIST_PREFIX = 'dango.cache.list.'
+
+/**
+ * 缓存分区。优先用当前账本 id；还没手动切过账本时 getCurrentLedgerId() 是空串，
+ * 这时用会话里的用户名兜底——否则同一台设备换个账号登录会读到上一个人的缓存。
+ */
+function partition(): string {
+	const ledger = getCurrentLedgerId()
+	if (ledger != '') return ledger
+	const session: any = loadSession()
+	const name = session != null && session.username != null ? session.username.toString() : ''
+	return name != '' ? 'u:' + name : 'anon'
+}
+
+function listKey(month: string, keyword: string): string {
+	const scope = partition()
+	const monthPart = month === '' ? 'all' : month
+	const keywordPart = keyword === '' ? '_' : keyword
+	return LIST_PREFIX + scope + '.' + monthPart + '.' + keywordPart
+}
+
+export function saveListCache(month: string, keyword: string, items: any[], total: number): void {
+	try {
+		const payload = { at: Date.now(), items: items, total: total }
+		uni.setStorageSync(listKey(month, keyword), JSON.stringify(payload))
+	} catch (error) {
+		// 存储满了或平台不支持都只是「没有离线缓存」，不影响在线路径
+	}
+}
+
+export function readListCache(month: string, keyword: string): any | null {
+	try {
+		const raw = uni.getStorageSync(listKey(month, keyword))
+		if (raw === null || raw === '') return null
+		const data = JSON.parse(raw.toString())
+		if (data == null) return null
+		const items = data.items as any[]
+		if (items == null || items.length == 0) return null
+		return data
+	} catch (error) {
+		return null
+	}
+}
+
+const SCOPE_PREFIX = 'dango.cache.scope.'
+
+function scopeKey(scope: string): string {
+	return SCOPE_PREFIX + partition() + '.' + scope
+}
+
+/** 存一份页面快照：payload 由页面自己决定形状，时间戳由这里统一盖。 */
+export function saveScope(scope: string, payload: any): void {
+	try {
+		const body = { at: Date.now(), data: payload }
+		uni.setStorageSync(scopeKey(scope), JSON.stringify(body))
+	} catch (error) {
+		// 同列表缓存：存不下就当没有缓存，不能影响在线路径
+	}
+}
+
+/** 读页面快照，没有或已损坏返回 null。 */
+export function readScope(scope: string): any | null {
+	try {
+		const raw = uni.getStorageSync(scopeKey(scope))
+		if (raw === null || raw === '') return null
+		const body = JSON.parse(raw.toString())
+		if (body == null || body.data == null) return null
+		return body
+	} catch (error) {
+		return null
+	}
+}
+
+export function clearScope(scope: string): void {
+	try {
+		uni.removeStorageSync(scopeKey(scope))
+	} catch (error) {
+	}
+}
+
+export function clearListCache(month: string, keyword: string): void {
+	try {
+		uni.removeStorageSync(listKey(month, keyword))
+	} catch (error) {
+	}
+}
+
+/** 缓存时间戳格式化成本地 HH:mm，用于「显示的是 {time} 的缓存」。 */
+export function cacheClock(at: number): string {
+	const date = new Date(at)
+	const hours = date.getHours()
+	const minutes = date.getMinutes()
+	return (hours < 10 ? '0' : '') + hours.toString() + ':' + (minutes < 10 ? '0' : '') + minutes.toString()
+}

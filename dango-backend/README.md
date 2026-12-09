@@ -12,11 +12,11 @@ FastAPI + SQLite 单体后端，为 uni-app x 客户端提供全部业务接口�
 | Pydantic | `>=2.6,<3.0` |
 | PyJWT | `>=2.8,<3.0`，HS256 |
 | 数据库 | 标准库 `sqlite3`，单文件，WAL |
-| 测试 | pytest + httpx `TestClient`，**223 passed**；`pytest-cov` 门禁 `fail_under = 87`（当前 89%） |
+| 测试 | pytest + httpx `TestClient`，**275 passed**；`pytest-cov` 门禁 `fail_under = 87`（当前 89%） |
 | 静态检查 | Ruff（format + check） |
-| 其他 | `python-multipart`（上传）、`openpyxl`（Excel 导入） |
+| 其他 | `python-multipart`（上传）、`openpyxl`（Excel 导入）、`httpx`（AI 模型调用 + 测试） |
 
-没有 ORM、没有 Alembic、没有 Redis、没有队列。迁移是 `app/db.py` 里的 `MIGRATIONS` 列表（25 条，幂等 `ALTER`/`CREATE`），启动时按 `schema_migrations` 表逐条施加。
+没有 ORM、没有 Alembic、没有 Redis、没有队列。迁移是 `app/db.py` 里的 `MIGRATIONS` 列表（27 条，幂等 `ALTER`/`CREATE`），启动时按 `schema_migrations` 表逐条施加。
 
 ## 目录结构
 
@@ -25,7 +25,7 @@ dango-backend/
 ├─ app/
 │  ├─ main.py              应用装配、CORS、静态挂载、启动钩子
 │  ├─ config.py            Settings（env 覆盖）+ get_settings()
-│  ├─ db.py                连接、PRAGMA、20 张表 DDL、25 条迁移、辅助函数
+│  ├─ db.py                连接、PRAGMA、23 张表 DDL、27 条迁移、辅助函数
 │  ├─ deps.py              鉴权、get_ledger_id()、分页参数
 │  ├─ auth.py              密码哈希、JWT 签发/校验、宽限期解码
 │  ├─ errors.py            AppError + 全局异常处理器
@@ -38,8 +38,9 @@ dango-backend/
 │  ├─ fx.py                汇率折算
 │  ├─ recurring_service.py 周期账单补齐
 │  ├─ backup.py            SQLite 在线热备份
-│  └─ routers/             21 个路由模块（见下）
-├─ tests/                  19 个 test_*.py + conftest.py + helpers.py
+│  ├─ ai/                  模型配置存储、OpenAI 兼容客户端、草稿归一化、配额
+│  └─ routers/             22 个路由模块（见下）
+├─ tests/                  27 个 test_*.py + conftest.py + helpers.py
 ├─ scripts/                backup_db.py / purge_deleted.py / dump_openapi.py
 ├─ requirements.txt / requirements-dev.txt
 ├─ pyproject.toml          Ruff 配置
@@ -85,10 +86,16 @@ python run.py                  # 默认 http://127.0.0.1:8000
 | `DANGO_TRUST_PROXY` | 关 | 信任 `X-Forwarded-For` |
 | `DANGO_RECURRING_SCHEDULER` | 开 | 内置周期账单调度 |
 | `DANGO_RECURRING_INTERVAL` | `21600`（6h，最小 60s） | 调度间隔 |
+| `DANGO_AI` | `0` | 服务端统一提供 AI 模型（用户没填自己的密钥时生效） |
+| `DANGO_AI_BASE_URL` / `DANGO_AI_MODEL` | 空 | OpenAI 兼容地址与服务端默认模型 |
+| `DANGO_AI_API_KEY` | 空 | 服务端密钥；接口只回掩码，日志不写 |
+| `DANGO_AI_TIMEOUT` | `20`（最小 5） | 单次模型调用超时（秒） |
+| `DANGO_AI_DAILY_QUOTA` | `30` | 每用户每日识别次数，`0` 不限 |
+| `DANGO_AI_MAX_IMAGE` | 4MB（最小 64KB） | 送模型的小票图片上限 |
 
 ## 接口一览
 
-21 个路由模块，全部挂在 `/api` 下（OpenAPI 快照：72 条路径 / 96 个操作）。除 `/api/health`、`/api/auth/register|login|refresh` 外都需要 `Authorization: Bearer <token>`；业务请求还建议带 `X-Ledger-Id`。
+22 个路由模块，全部挂在 `/api` 下（OpenAPI 快照：79 条路径 / 107 个操作）。除 `/api/health`、`/api/auth/register|login|refresh` 外都需要 `Authorization: Bearer <token>`；业务请求还建议带 `X-Ledger-Id`。
 
 ### 认证 `routers/auth.py`
 | 方法 | 路径 | 说明 |
@@ -101,8 +108,8 @@ python run.py                  # 默认 http://127.0.0.1:8000
 | POST | `/api/auth/logout-all` | 登出所有设备（`token_version` +1） |
 
 ### 账本 `routers/ledgers.py`（10）
-`GET /`、`POST /`、`GET /{id}`、`PUT /{id}`、`PATCH /{id}`（别名，微信不支持 PATCH）、`DELETE /{id}`、`GET /{id}/members`、`POST /{id}/invites`、`POST /join`、`DELETE /{id}/members/{member_id}`。
-限额 20 个账本 / 20 名成员；邀请码 8 位 hex、7 天有效；默认账本（id = user_id）不可删。
+`GET /`、`POST /`、`GET /{id}`、`PUT /{id}`、`PATCH /{id}`（别名，微信不支持 PATCH）、`DELETE /{id}`、`GET /{id}/members`、`POST /{id}/members`（按用户名添加）、`PUT/PATCH /{id}/members/{member_id}`（改角色）、`DELETE /{id}/members/{member_id}`、`GET /{id}/audit`。
+限额 20 个账本 / 20 名成员；添加成员只需对方用户名，不需要邀请码；默认账本（id = user_id）不可删。
 
 ### 账户 `routers/accounts.py`（5）
 `GET /`（含 `total_balance`）、`POST /`、`POST /recalc`（按流水重算余额）、`PUT /{id}`、`DELETE /{id}`。
@@ -145,6 +152,10 @@ python run.py                  # 默认 http://127.0.0.1:8000
 
 产生通知的触发点：预算超支（`budget.over`）、债务逾期（`debt.overdue`，打开债务列表时惰性生成）、目标达成（`goal.achieved`）、成员加入账本（`ledger.member_joined`）、AA 结清（`split.settled`）。文字由前端按 `kind` + `payload` 本地化，服务端中文只作兜底。
 
+### AI 记账 `routers/ai.py`（6）
+`GET /status`（启用状态 + 密钥来源 + 当日用量）、`GET|PUT /settings`（密钥只回掩码 `••••1234`）、`POST /test`（连通测试）、`POST /text`（一句话 → 草稿）、`POST /receipt`（小票图片 → 草稿，multipart）、`POST /suggest-category`（纯本地按历史备注推荐分类，不耗配额）。
+草稿只返回 `items[]`（type / amount 分 / occurred_at / note / category_id / account_id / confidence），**从不写 `transactions`**；写库仍走 `POST /api/transactions`（可带 `source="ai"`）。图片只在内存中转给模型，不落盘、不进 `receipts` 表。错误码 `ai.disabled|not_configured|quota_exceeded|upstream_failed|timeout|bad_response|image_unsupported|image_too_large|nothing_found`。
+
 ### 回收站 `routers/trash.py`（3）
 `GET /`（≤100 条）、`POST /{kind}/{id}/restore`、`DELETE /{kind}/{id}`（彻底删）。
 
@@ -156,9 +167,9 @@ python run.py                  # 默认 http://127.0.0.1:8000
 
 ## 数据库
 
-20 张表 + `schema_migrations`：
+23 张表 + `schema_migrations`：
 
-`users`、`accounts`、`ledgers`、`ledger_members`、`ledger_invites`、`transaction_splits`、`notifications`、`categories`、`transactions`、`budgets`、`transaction_tags`、`recurring_rules`、`quick_notes`、`user_tags`、`templates`、`debts`、`goals`、`receipts`、`fx_rates`、`schema_migrations`。
+`users`、`accounts`、`ledgers`、`ledger_members`、`ledger_invites`（历史表，已停用）、`transaction_splits`、`notifications`、`categories`、`transactions`、`budgets`、`transaction_tags`、`recurring_rules`、`quick_notes`、`user_tags`、`templates`、`debts`、`goals`、`receipts`、`fx_rates`、`audit_logs`、`ai_settings`、`ai_usage`、`schema_migrations`。
 
 - 连接 PRAGMA：`foreign_keys=ON`、`journal_mode=WAL`、`synchronous=NORMAL`、`busy_timeout`。
 - 12 张按账本隔离的表登记在 `db.LEDGER_SCOPED_TABLES`，查询必须同时带 `user_id` 与 `ledger_id`；这 12 张表都建了 `(ledger_id, ...)` 复合索引。
@@ -200,7 +211,7 @@ cd dango-backend
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-当前 **223 passed**、覆盖率 **89.22%**（门禁 87%）。覆盖命令：
+当前 **275 passed**、覆盖率 **89.09%**（门禁 87%）。覆盖命令：
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -q --cov=app --cov-report=term-missing
@@ -221,6 +232,7 @@ cd dango-backend
 | `test_budgets_stats.py` | 预算、统计口径、年度报告 |
 | `test_errors.py` / `test_hardening.py` | 错误码契约、请求 ID、限流、生产校验 |
 | `test_tags_quick_notes.py` | 标签筛选、备注置顶 |
+| `test_ai.py` | 模型配置往返、密钥掩码、文字 / 图片草稿、配额、上游异常、本地分类建议 |
 
 ## 部署
 
@@ -233,6 +245,7 @@ cd dango-backend
 ## 不做的事
 
 - 不做离线同步与本地数据库：服务端是唯一数据源，前端不落盘。
-- 不做 OCR 识别、不做银行直连。
+- 不做本地 OCR：小票识别交给可配置的视觉模型，且只产草稿、不自动入库。
+- 不做银行直连。
 - 不做多币种记账（只做汇率折算展示，本位币 CNY）。
 - 不引入 ORM / 消息队列 / Redis：SQLite + 进程内调度足够当前规模。

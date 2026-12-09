@@ -22,6 +22,9 @@ def app(tmp_path: Path):
         database_path=tmp_path / "dango-test.db",
         dev_token_enabled=True,
         recurring_scheduler=False,
+        # 测试不写备份、也不清回收站：维护逻辑用直接调用函数的用例覆盖
+        backup_enabled=False,
+        trash_retention_days=0,
     )
 
 
