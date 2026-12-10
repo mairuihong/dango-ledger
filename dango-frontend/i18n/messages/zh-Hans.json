@@ -1074,8 +1074,8 @@
     "memberAdd": "{name} 以{role}身份被加入"
   },
   "ai": {
-    "expandHint": "一句话记账 · 拍照识别",
     "entryTitle": "一句话 / 拍照记账",
+    "entryShort": "AI 记账",
     "working": "识别中…",
     "textPlaceholder": "例如：午饭 32 元，打车 18 元",
     "textAction": "识别",

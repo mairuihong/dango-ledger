@@ -1074,8 +1074,8 @@
     "memberAdd": "{name} was added as {role}"
   },
   "ai": {
-    "expandHint": "Quick entry · receipt scan",
     "entryTitle": "Quick AI entry",
+    "entryShort": "AI entry",
     "working": "Recognizing…",
     "textPlaceholder": "e.g. lunch 32, taxi 18",
     "textAction": "Recognize",

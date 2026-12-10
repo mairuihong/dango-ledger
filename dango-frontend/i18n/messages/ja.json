@@ -1074,8 +1074,8 @@
     "memberAdd": "{name} が{role}として追加されました"
   },
   "ai": {
-    "expandHint": "ひとことで記帳 · レシート読み取り",
     "entryTitle": "ひとこと／写真で記帳",
+    "entryShort": "AI 記帳",
     "working": "認識中…",
     "textPlaceholder": "例：昼食 32、タクシー 18",
     "textAction": "認識",

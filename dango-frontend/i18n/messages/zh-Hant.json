@@ -1074,8 +1074,8 @@
     "memberAdd": "{name} 以{role}身分被加入"
   },
   "ai": {
-    "expandHint": "一句話記帳 · 拍照識別",
     "entryTitle": "一句話／拍照記帳",
+    "entryShort": "AI 記帳",
     "working": "辨識中…",
     "textPlaceholder": "例如：午餐 32 元，計程車 18 元",
     "textAction": "辨識",

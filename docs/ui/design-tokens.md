@@ -13,7 +13,8 @@
 | --- | --- | --- | --- |
 | canvas | `#F4F7F5` | 页面底色、pages.json backgroundColor / navigationBarBackgroundColor | — |
 | surface | `#FFFFFF` | 卡片、胶囊搜索框、keypad sheet、dock | — |
-| surface-2 | `#F0F4F2` | 次级填充：金额 chip、月切换圆钮、重算卡、分配条底轨 | — |
+| surface-2 | `#F0F4F2` | 次级填充：金额 chip、日期/币种 chip、细分小类带、月切换圆钮、重算卡、分配条底轨 | — |
+| surface-2-0 | `rgba(240,244,242,0)` | surface-2 的**透明端**，只用于以 surface-2 为底的容器内部横向渐隐 | — |
 | brand | `#0BA672` | 填充专用：预算进度条、分配条、热力/强调块 | 3.13 on white（不作正文） |
 | brand-deep | `#057A52` | **所有绿色文字**：金额收入、链接、菜单值、页签激活文字 | 5.37 on white · 4.98 on canvas · 4.82 on mint |
 | brand-light | `#3FCB98` | 图表渐变亮端、装饰 | — |
@@ -150,4 +151,27 @@
 
 **实测（H5 产物，Edge headless + CDP）**：深色下 .page 背景 rgb(14,18,17)、文字 rgb(233,242,238)、卡片 rgb(23,30,27)、document.body 同步深底；界面切「浅色/深色」无需刷新即时生效并写 storage；auto 档下用 CDP 模拟 prefers-color-scheme dark/light 分别得到 theme-dark / theme-light 与对应底色。
 
-验收截图：`docs/ui/preview/dark/`（dark-8 页 + dark-theme-sheet + light-switched-mine + dark-index-runtime-switch + auto-system-dark/light-index）。
+验收截图：`docs/ui/preview/dark/`（dark-8 页 + dark-theme-sheet + light-switched-mine + dark-index-runtime-switch + auto-system-dark/light-index）。---
+
+## 1.1 横向渐隐（.hscroll-fade）必须与容器底色同色
+
+横滑行右缘的渐隐是一条 56rpx 宽的 `linear-gradient`，它的作用是把内容"擦"进底色。所以：
+
+- 容器底色 = `--surface`（白）→ 渐隐用 `linear-gradient(90deg, var(--surface-0), var(--surface))`；
+- 容器底色 = `--surface-2`（灰带，如 `.sub-block`）→ 必须换成 `linear-gradient(90deg, var(--surface-2-0), var(--surface-2))`。
+
+**踩过的坑**：细分小类带原本底色是 `--brand-tint`（浅绿），但渐隐仍是白→白，于是绿带上被啃出一块高度略小于带子的**白色方块**，看起来像"标签背景色走形"。同理，任何给容器换底色的改动都必须同步换渐隐的两端，否则色带里一定出现白块。
+
+这条已由 `scripts/check-frontend.mjs` 强制：解析 `.sub-block` 的 `background-color: var(--x)` 与其内部 `.hscroll-fade` 渐变里最后一个 `var()`，两者必须相等；`--surface-2-0` 还要求 `.theme-light` / `.theme-dark` 双份定义。
+
+## 1.2 胶囊控件：高度管热区，横向管形态
+
+胶囊（chip / sub-chip / preset-chip / tag-chip）的**纵向尺寸只由 `min-height: 40px` 决定**，横向才用 padding：
+
+```
+.sub-chip { display: flex; flex-direction: row; align-items: center; padding: 8rpx 34rpx; min-height: 40px; }
+```
+
+**踩过的坑**：为了把热区凑到 40px 曾经把纵向 padding 加大到 22rpx，结果 2 字中文胶囊变成 67×40 的近圆球，看起来像"标签变形"。正确做法是纵向留空交给 `min-height`（flex 居中），横向 padding 给足 30–34rpx，2 字中文实测 67×40，是正常的横长胶囊比例。
+
+

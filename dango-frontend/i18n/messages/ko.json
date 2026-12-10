@@ -1074,8 +1074,8 @@
     "memberAdd": "{name} 님이 {role}(으)로 추가되었습니다"
   },
   "ai": {
-    "expandHint": "한 줄 기록 · 영수증 인식",
     "entryTitle": "한 문장 / 사진 기록",
+    "entryShort": "AI 기록",
     "working": "인식 중…",
     "textPlaceholder": "예: 점심 32 위안, 택시 18 위안",
     "textAction": "인식",

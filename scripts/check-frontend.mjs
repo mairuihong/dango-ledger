@@ -296,7 +296,80 @@ else if (!/pointer-events:\s*none/.test(fadeRule[1]) || !/linear-gradient/.test(
   fail('横滑渐隐层写法不全', '.hscroll-fade 需要 pointer-events: none + linear-gradient')
 } else ok('横滑行右缘有渐隐', 'pointer-events: none + linear-gradient')
 if (!/\.cat-fade \{/.test(editPageSource)) fail('分类区缺底部渐隐', '.cat-fade 未定义')
-else ok('分类区底部有渐隐', '第三行露半截 + 渐隐')
+else ok('分类区底部有渐隐', '第三整行 + 第四行探头 + 渐隐')
+
+// 分类卡可视高度必须和内部纵向滚动容器一致，否则第三行会被外层再裁一刀。
+const catBoxH = editPageSource.match(/\.cat-box \{([^}]*)\}/)
+const catScrollH = editPageSource.match(/\.cat-vscroll \{([^}]*)\}/)
+const heightOf = (block) => {
+  const hit = block && block[1].match(/height:\s*(\d+)rpx/)
+  return hit ? Number(hit[1]) : 0
+}
+if (heightOf(catBoxH) === 0 || heightOf(catBoxH) !== heightOf(catScrollH)) {
+  fail('分类卡高度与滚动容器不一致', '.cat-box / .cat-vscroll 需同高，否则整行被外层裁掉')
+} else ok('分类卡与滚动容器同高', heightOf(catBoxH) + 'rpx')
+// 键盘展开时分类区必须让位，否则日期/币种/账户与备注全被键盘挡在屏幕外。
+const keysRule = editPageSource.match(/\.edit-keys \.cat-box[^{]*\{([^}]*)\}/)
+if (!keysRule) fail('键盘展开时分类区不让位', '缺 .edit-keys .cat-box 收窄规则')
+else if (heightOf([null, keysRule[1]]) >= heightOf(catBoxH)) fail('键盘展开时分类区没变矮', '.edit-keys .cat-box 应小于 .cat-box')
+else ok('键盘展开时分类区让位', heightOf([null, keysRule[1]]) + 'rpx < ' + heightOf(catBoxH) + 'rpx')
+
+// 首屏总预算：键盘展开后 chips 行必须整行站在键盘上方，靠这三处让位，缺一处就会压掉半行。
+const aiEntry = editPageSource.match(/class="tiny cat-ai"/)
+if (!aiEntry) {
+  fail('AI 入口又变回整行条', 'AI 入口必须放在分类卡表头（.cat-ai），不许独占一行挤首屏')
+} else if (/.ai-collapsed \{/.test(editPageSource)) {
+  fail('AI 折叠条样式残留', '.ai-collapsed 已废弃，入口在表头，样式应删除')
+} else if (!/\.edit-keys \.chips \{/.test(editPageSource) || !/\.edit-keys \.sub-block \{/.test(editPageSource)) {
+  fail('键盘展开时首屏没继续让位', '缺 .edit-keys .chips / .edit-keys .sub-block 收紧规则')
+} else if (!/\.edit-keys \.sub-head \{[^}]*display:\s*none/.test(editPageSource)) {
+  fail('键盘展开时细分块标题不让位', '.edit-keys .sub-head 需 display: none，否则备注框被键盘压住')
+} else if (!/\.edit-keys \.note-hscroll \{[^}]*display:\s*none/.test(editPageSource) || !/class="hscroll note-hscroll"/.test(editPageSource)) {
+  fail('键盘展开时常用备注 chips 半截露头', '备注 chips 要单独挂 .note-hscroll 并键盘态 display: none，别把细分块 hscroll 一起藏掉')
+} else ok('首屏给 chips 行让位', 'AI 入口在表头 + 键盘态收紧 + 备注 chips 收走')
+
+// 容器的底和它内部横向滚动渐隐必须同色：白渐隐压在有色底上会啃出一个白方块。
+const tintedFades = [[/\.sub-block \{([^}]*)\}/, /\.sub-block \.hscroll-fade \{([^}]*)\}/, '细分带']]
+for (const [bgRe, fadeRe, label] of tintedFades) {
+  const bg = bgRe.exec(editPageSource)
+  const fade = fadeRe.exec(editPageSource)
+  const bgVar = bg && /background-color:\s*var\((--[a-z0-9-]+)\)/.exec(bg[1])
+  const grads = fade && /linear-gradient\(([^;]*)\)/.exec(fade[1])
+  const vars = grads ? [...grads[1].matchAll(/var\((--[a-z0-9-]+)\)/g)] : []
+  const fadeEnd = vars.length ? [null, vars[vars.length - 1][1]] : null
+  if (!bg || !fade) fail(label + '缺底色或渐隐规则', label + '需同时定义 background-color 与内部 .hscroll-fade')
+  else if (!bgVar || !fadeEnd || bgVar[1] !== fadeEnd[1]) fail(label + '渐隐颜色与底色不一致', label + '底色 ' + (bgVar ? bgVar[1] : '?') + ' 与渐隐末端 ' + (fadeEnd ? fadeEnd[1] : '?') + ' 必须同色，否则白方块切入色带')
+  else ok(label + '渐隐与底色同色', bgVar[1])
+}
+
+// 长金额（¥ 777777777.00）不能把键盘头部撑成两行：金额必须单行 + 按长度降字号。
+const amountRule = editPageSource.match(/\.keypad-amount \{([^}]*)\}/)
+if (!amountRule || !/white-space:\s*nowrap/.test(amountRule[1])) {
+  fail('键盘金额会换行', '.keypad-amount 缺 white-space: nowrap')
+} else if (!/:style="'font-size:' \+ amountFontSize/.test(editPageSource) || !/const amountFontSize = computed/.test(editPageSource)) {
+  fail('键盘金额无自适应字号', '模板需绑定 amountFontSize，脚本需定义该 computed')
+} else ok('键盘金额单行自适应', 'nowrap + 按长度降字号')
+
+// 保存按钮必须有「未就绪」观感，不能金额为 0 也满色可点。
+if (!/\.key-save-off \{/.test(editPageSource) || !/const canSubmit = computed/.test(editPageSource)) {
+  fail('保存按钮缺未就绪态', '.key-save-off 样式 + canSubmit 计算都要有')
+} else if (!/:class="[^"]*canSubmit[^"]*key-save-off/.test(editPageSource)) {
+  fail('保存按钮未绑定未就绪态', '模板需按 canSubmit 切 key-save-off')
+} else ok('保存按钮有未就绪态', 'canSubmit → key-save-off')
+
+// 触控热区：文本型小按钮靠纵向 padding 撑到 44px，不能是 4rpx 的贴字热区。
+const tapTargets = [
+  { cls: 'sub-only', min: 12 },
+  { cls: 'note-setting', min: 12 },
+  { cls: 'tag-add', min: 12 },
+]
+const thinTap = tapTargets.filter((item) => {
+  const block = editPageSource.match(new RegExp('\\.' + item.cls + ' \\{([^}]*)\\}'))
+  const pad = block && block[1].match(/padding:\s*(\d+)rpx/)
+  return !pad || Number(pad[1]) < item.min
+})
+if (thinTap.length === 0) ok('文本小按钮热区达标', tapTargets.map((i) => i.cls).join(' / ') + ' 纵向 padding ≥ 12rpx')
+else fail('文本小按钮热区偏小', thinTap.map((i) => i.cls).join(', ') + ' 纵向 padding < 12rpx')
 // 滑到尽头渐隐会挡住最后一枚 chip，必须按运行时的滚动位置收掉。
 const endHide = [
   { label: '分类区', re: /v-if="!catAtEnd"/, hint: '分类区底部渐隐未按 catAtEnd 收掉' },
@@ -312,7 +385,7 @@ for (const item of endHide) {
   if (!item.re.test(editPageSource)) fail('渐隐到尽头不收', item.hint)
 }
 if (endHide.every((item) => item.re.test(editPageSource))) ok('渐隐随滚动到尽头收掉', 'catAtEnd / sub/suggest/tagAtEnd + createSelectorQuery 测量')
-for (const cls of ['--surface-0']) {
+for (const cls of ['--surface-0', '--surface-2-0']) {
   const themed = ['theme-light', 'theme-dark'].every((theme) => {
     const m = appSource.match(new RegExp('\\.' + theme + ' \\{([^}]*)\\}', 's'))
     return m && m[1].includes(cls)

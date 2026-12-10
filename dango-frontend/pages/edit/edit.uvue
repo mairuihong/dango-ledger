@@ -14,12 +14,7 @@
 		</view>
 
 		<!-- AI 记账：只在新记账时出现，识别结果先回填表单，用户核对后才保存 -->
-		<view v-if="txId === '' && !aiExpanded" class="ai-collapsed" hover-class="ai-collapsed-hover" hover-stay-time="70" @click="aiExpanded = true">
-			<text class="ai-collapsed-icon">✨</text>
-			<text class="ai-collapsed-text">{{ t('ai.expandHint') }}</text>
-			<text class="ai-collapsed-more">▾</text>
-		</view>
-		<view v-else-if="txId === ''" class="card ai-card">
+		<view v-if="txId === '' && aiExpanded" class="card ai-card">
 			<view class="row-between">
 				<text class="section-title">{{ t('ai.entryTitle') }}</text>
 				<text v-if="aiBusy" class="tiny">{{ t('ai.working') }}</text>
@@ -42,7 +37,10 @@
 		<view v-if="txType !== 'transfer'" class="card">
 			<view class="row-between">
 				<text class="section-title">{{ t('edit.selectCategory') }}</text>
-				<text class="tiny" @click="goCategories">{{ t('edit.manageCategories') }}</text>
+				<view class="cat-head-actions">
+					<text v-if="txId === '' && !aiExpanded" class="tiny cat-ai" hover-class="cat-ai-hover" hover-stay-time="70" @click="aiExpanded = true">✨ {{ t('ai.entryShort') }}</text>
+					<text class="tiny cat-manage" @click="goCategories">{{ t('edit.manageCategories') }}</text>
+				</view>
 			</view>
 			<empty-state v-if="parentCategories.length === 0" :title="t('edit.noCategories')"></empty-state>
 			<view v-else class="cat-box">
@@ -119,7 +117,7 @@
 				</view>
 
 				<!-- 常用备注一行高，超出横向滑；最近用过的排前面 -->
-				<view v-if="quickNotes.length > 0" class="hscroll">
+				<view v-if="quickNotes.length > 0" class="hscroll note-hscroll">
 					<scroll-view class="suggest-scroll" scroll-x :show-scrollbar="false" @scroll="onSuggestScroll">
 						<view class="suggest-row">
 							<view v-for="item in quickNotes" :key="item.id" class="suggest-chip" @longpress="openNoteMenu(item)">
@@ -205,7 +203,7 @@
 					</view>
 					<text class="keypad-label">{{ typeLabel }}</text>
 					<text v-if="pendingHint !== ''" class="keypad-hint">{{ pendingHint }}</text>
-					<text class="keypad-amount">¥ {{ amountDisplay }}</text>
+					<text class="keypad-amount" :style="'font-size:' + amountFontSize + 'rpx'">¥ {{ amountDisplay }}</text>
 					<view v-if="keypadOpen" class="keypad-pct" hover-class="keypad-capsule-hover" hover-stay-time="70" @click="press('%')">
 						<text class="keypad-pct-text">%</text>
 					</view>
@@ -229,10 +227,10 @@
 				</view>
 
 				<view class="key-actions">
-					<view v-if="txId === ''" class="key-action key-again" @click="save(true)">
+					<view v-if="txId === ''" class="key-action key-again" :class="canSubmit ? '' : 'key-save-off'" @click="save(true)">
 						<text class="key-action-text">{{ t('edit.again') }}</text>
 					</view>
-					<view class="key-action key-save" :class="{ 'key-save-full': txId !== '' }" @click="save(false)">
+					<view class="key-action key-save" :class="(txId !== '' ? 'key-save-full ' : '') + (canSubmit ? '' : 'key-save-off')" @click="save(false)">
 						<text class="key-action-text key-save-text">{{ saving ? t('edit.saving') : t('common.save') }}</text>
 					</view>
 				</view>
@@ -545,6 +543,24 @@
 		if (decimals == 0) return text + '00'
 		if (decimals == 1) return text + '0'
 		return text
+	})
+
+	// 长金额自适应：44rpx 下「¥ 777777777.00」会把头部撑成两行（¥ 掉行、%/清空/⌫ 错位），
+	// 所以按显示宽度降字号，并配合 .keypad-amount 的 nowrap 保证永远单行。
+	const amountFontSize = computed((): number => {
+		const width = amountDisplay.value.length + 2
+		if (width <= 8) return 44
+		if (width <= 10) return 40
+		if (width <= 12) return 34
+		return 30
+	})
+
+	// 保存前置条件：金额 > 0，且转账要有两个账户、普通记账要选分类。
+	// 只控制按钮的可用观感，具体原因仍由 save() 的 toast 说明。
+	const canSubmit = computed((): boolean => {
+		if (yuanToCents(amountText.value) <= 0) return false
+		if (txType.value == 'transfer') return accounts.value.length >= 2
+		return selectedCategoryId.value !== ''
 	})
 
 
@@ -1457,7 +1473,7 @@
 	.sub-block {
 		margin-top: 18rpx;
 		padding: 16rpx 20rpx 6rpx;
-		background-color: var(--brand-tint);
+		background-color: var(--surface-2);
 		border-radius: 22rpx;
 		display: flex;
 		flex-direction: column;
@@ -1472,7 +1488,7 @@
 
 	.sub-only {
 		color: var(--brand-deep);
-		padding: 4rpx 8rpx;
+		padding: 14rpx 12rpx;
 	}
 
 	/* 横滑行通用外壳：右缘渐隐提示「还能往左滑」。
@@ -1503,6 +1519,11 @@
 		background-image: linear-gradient(90deg, var(--surface-0), var(--surface));
 	}
 
+	/* 细分类带的底是 --surface-2，渐隐必须跟带同色，否则会在带上啃出一个白方块 */
+	.sub-block .hscroll-fade {
+		background-image: linear-gradient(90deg, var(--surface-2-0), var(--surface-2));
+	}
+
 	.sub-scroll {
 		width: 100%;
 	}
@@ -1515,8 +1536,11 @@
 	}
 
 	.sub-chip {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
 		flex-shrink: 0;
-		padding: 8rpx 20rpx;
+		padding: 8rpx 34rpx;
 		margin-right: 12rpx;
 		border-radius: 999rpx;
 		background-color: var(--surface);
@@ -1550,8 +1574,11 @@
 	}
 
 	.preset-chip {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
 		flex-shrink: 0;
-		padding: 8rpx 20rpx;
+		padding: 8rpx 30rpx;
 		margin-right: 12rpx;
 		border-radius: 999rpx;
 		background-color: var(--surface-2);
@@ -1586,7 +1613,7 @@
 	.note-setting {
 		color: var(--ink-3);
 		font-size: 24rpx;
-		padding: 4rpx 10rpx;
+		padding: 14rpx 12rpx;
 		margin-left: 8rpx;
 	}
 
@@ -1637,25 +1664,51 @@
 	}
 
 	/* ---------- 分类九宫格 ---------- */
-	/* 分类固定两行高：4 列 × 2 行，更多分类在容器内纵向滚 */
+	/* 4 列 × 3 整行 + 第 4 行探头：整行可读，探头说明下面还有 */
 	.cat-box {
-		height: 386rpx;
+		height: 492rpx;
 		margin-top: 16rpx;
 		position: relative;
 	}
 
 	.cat-vscroll {
-		height: 386rpx;
+		height: 492rpx;
 		width: 100%;
 	}
 
-	/* 底部渐隐：第三行露半截 + 渐隐，明确「下面还有分类」 */
+	/* 键盘展开时让位：两整行 + 第三行探头，把日期/币种/账户与备注挪回首屏 */
+	.edit-keys .cat-box,
+	.edit-keys .cat-vscroll {
+		height: 310rpx;
+	}
+
+	/* 键盘展开时 chips 行必须整行站在键盘上方：把行距和细分块内边距一起收紧 */
+	.edit-keys .chips {
+		margin-top: 8rpx;
+	}
+
+	.edit-keys .sub-block {
+		padding: 10rpx 20rpx;
+		margin-top: 10rpx;
+	}
+
+	.edit-keys .sub-block .hscroll {
+		margin-top: 6rpx;
+	}
+
+	/* 键盘展开时细分块只留 chip 行：标题行（「XX」的细分 / 只记大类）让出
+	   35px，备注输入框才能整行站在键盘上方。键盘一收就恢复。 */
+	.edit-keys .sub-head {
+		display: none;
+	}
+
+	/* 底部渐隐：盖住探头的半截，明确「下面还有分类」 */
 	.cat-fade {
 		position: absolute;
 		left: 0;
 		right: 0;
 		bottom: 0;
-		height: 64rpx;
+		height: 44rpx;
 		pointer-events: none;
 		background-image: linear-gradient(180deg, var(--surface-0), var(--surface));
 	}
@@ -1805,7 +1858,7 @@
 		flex-direction: row;
 		align-items: center;
 		flex-shrink: 0;
-		padding: 8rpx 16rpx;
+		padding: 8rpx 24rpx;
 		background-color: var(--surface-2);
 		border-radius: 999rpx;
 		margin-right: 10rpx;
@@ -1817,14 +1870,15 @@
 	}
 
 	.tag-x {
-		font-size: 20rpx;
+		font-size: 24rpx;
 		color: var(--ink-3);
 		margin-left: 8rpx;
+		padding: 0 10rpx;
 	}
 
 	.tag-input {
 		width: 200rpx;
-		height: 56rpx;
+		height: 76rpx;
 		font-size: 24rpx;
 		color: var(--ink);
 		background-color: transparent;
@@ -1834,6 +1888,7 @@
 		font-size: 24rpx;
 		color: var(--brand-deep);
 		margin-left: 10rpx;
+		padding: 14rpx 10rpx;
 	}
 
 	.note-input {
@@ -1859,8 +1914,8 @@
 		background-color: var(--surface-2);
 		color: var(--ink-2);
 		font-size: 24rpx;
-		height: 64rpx;
-		line-height: 64rpx;
+		height: 76rpx;
+		line-height: 76rpx;
 		padding-left: 22rpx;
 		padding-right: 22rpx;
 		border-radius: 999rpx;
@@ -1894,9 +1949,9 @@
 		align-items: center;
 		flex-shrink: 0;
 		background-color: var(--tone-violet);
-		height: 58rpx;
+		height: 76rpx;
 		padding-left: 20rpx;
-		padding-right: 8rpx;
+		padding-right: 10rpx;
 		border-radius: 999rpx;
 		margin-right: 12rpx;
 	}
@@ -1918,9 +1973,9 @@
 
 	/* 鼠标/触摸都能用的删除按钮：H5 长按不可靠，必须给一个可点区域 */
 	.suggest-del {
-		width: 32rpx;
-		height: 58rpx;
-		line-height: 58rpx;
+		width: 56rpx;
+		height: 76rpx;
+		line-height: 76rpx;
 		text-align: center;
 		font-size: 24rpx;
 		color: var(--violet-ink);
@@ -1937,7 +1992,7 @@
 		z-index: 10;
 		background-color: var(--surface);
 		border-radius: 40rpx 40rpx 0 0;
-		padding: 18rpx 14rpx 20rpx;
+		padding: 8rpx 14rpx 14rpx;
 		padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
 		box-shadow: 0 -6rpx 24rpx var(--shadow-2), 0 -20rpx 60rpx var(--shadow-6);
 	}
@@ -1948,7 +2003,7 @@
 		align-items: center;
 		padding-left: 14rpx;
 		padding-right: 12rpx;
-		margin-bottom: 8rpx;
+		margin-bottom: 2rpx;
 	}
 
 	.keypad-label {
@@ -1965,6 +2020,9 @@
 
 	.keypad-amount {
 		flex: 1;
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
 		text-align: right;
 		color: var(--ink);
 		font-size: 44rpx;
@@ -1998,10 +2056,10 @@
 		flex-direction: row;
 		align-items: center;
 		justify-content: center;
-		width: 56rpx;
-		height: 56rpx;
+		width: 76rpx;
+		height: 76rpx;
 		border-radius: 999rpx;
-		margin-right: 8rpx;
+		margin-right: 6rpx;
 	}
 
 	.keypad-toggle-icon {
@@ -2174,6 +2232,20 @@
 		margin-right: 16rpx;
 	}
 
+	/* 金额/分类未就绪：换成中性灰面（不是把绿色调淡，避免和「再记」抢主次），
+	   点了仍会 toast 说明缺什么 */
+	.key-save.key-save-off,
+	.key-again.key-save-off {
+		background-color: var(--surface-2);
+		background-image: none;
+		box-shadow: none;
+		opacity: 1;
+	}
+
+	.key-save-off .key-action-text {
+		color: var(--ink-3);
+	}
+
 	.key-save {
 		flex: 2;
 		background-color: var(--brand-deep);
@@ -2202,38 +2274,7 @@
 		border-color: var(--brand-tint);
 	}
 
-	/* 折叠态：一行入口，点开才露出完整 AI 卡 */
-	.ai-collapsed {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		margin-top: 16rpx;
-		padding-left: 24rpx;
-		padding-right: 24rpx;
-		height: 84rpx;
-		border-radius: 24rpx;
-		background-color: var(--brand-tint);
-	}
 
-	.ai-collapsed-hover {
-		opacity: 0.7;
-	}
-
-	.ai-collapsed-icon {
-		font-size: 26rpx;
-		margin-right: 12rpx;
-	}
-
-	.ai-collapsed-text {
-		flex: 1;
-		font-size: 24rpx;
-		color: var(--brand-deep);
-	}
-
-	.ai-collapsed-more {
-		font-size: 24rpx;
-		color: var(--brand-deep);
-	}
 
 	.ai-collapse-btn {
 		color: var(--brand-deep);
@@ -2386,6 +2427,66 @@
 
 	.ns-danger {
 		color: #c0392b;
+	}
+
+	/* 键盘展开时：常用备注 chips 整行收走，只留「常用备注 ⚙」入口，避免半截 chip */
+	.edit-keys .note-hscroll {
+		display: none;
+	}
+
+	.edit-keys .note-bar {
+		margin-bottom: 2rpx;
+	}
+
+	/* 分类卡表头右侧：AI 入口 + 管理分类，零高度成本 */
+	.cat-head-actions {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.cat-ai {
+		color: var(--brand-deep);
+		font-weight: 600;
+		margin-right: 16rpx;
+	}
+
+	.cat-ai-hover {
+		opacity: 0.6;
+	}
+
+	/* ---------- 触控热区下限 ---------- */
+	/* rpx 随屏宽缩放：76rpx 在 430 宽是 44px，在 360 宽只剩 36px。
+	   胶囊类统一加 px 下限，保证窄屏也是 40px 起。 */
+	.chip,
+	.sub-chip,
+	.preset-chip,
+	.suggest-chip,
+	.tag-chip,
+	.seg-item,
+	.keypad-toggle,
+	.keypad-pct,
+	.keypad-clear,
+	.keypad-back {
+		min-height: 40px;
+	}
+
+	.suggest-del {
+		min-width: 40px;
+		min-height: 40px;
+	}
+
+	/* 文本型小按钮：padding 撑热区 + 同值负 margin 收回布局，
+	   视觉高度不变，命中高度 ≈45px。 */
+	.note-setting,
+	.tag-add,
+	.sub-only,
+	.cat-manage,
+	.cat-ai {
+		padding-top: 28rpx;
+		padding-bottom: 28rpx;
+		margin-top: -28rpx;
+		margin-bottom: -28rpx;
 	}
 
 </style>
