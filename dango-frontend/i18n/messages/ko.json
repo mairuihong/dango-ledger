@@ -132,7 +132,8 @@
     "income": "수입 합계",
     "count": "총 {n}건",
     "empty": "이 기간에 기록이 없습니다",
-    "swipeTip": "탭하여 상세 보기 · 왼쪽으로 밀어 수정·삭제"
+    "swipeTip": "탭하여 상세 보기 · 왼쪽으로 밀어 수정·삭제",
+    "loadedCount": "{n}건 불러옴"
   },
   "list": {
     "monthBills": "월 내역",
@@ -265,7 +266,7 @@
   "categories": {
     "expenseTab": "지출 카테고리",
     "incomeTab": "수입 카테고리",
-    "countTip": "{n}개 · 길게 눌러 직접 만든 카테고리 삭제",
+    "countTip": "{n}개 · 사용자 분류를 눌러 편집",
     "empty": "카테고리가 없습니다",
     "system": "시스템",
     "custom": "직접 만듦",
@@ -283,7 +284,12 @@
     "deleteContent": "이 카테고리를 쓰는 내역은 미분류로 표시됩니다",
     "deleted": "삭제되었습니다",
     "fieldParent": "상위 분류",
-    "parentNone": "없음(대분류)"
+    "parentNone": "없음(대분류)",
+    "edit": "편집",
+    "editTitle": "카테고리 편집",
+    "saveEdit": "변경 저장",
+    "saved": "저장됨",
+    "cancel": "취소"
   },
   "calendar": {
     "week1": "월",

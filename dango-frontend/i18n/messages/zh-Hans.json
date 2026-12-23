@@ -132,7 +132,8 @@
     "income": "收入合计",
     "count": "共 {n} 笔",
     "empty": "这段时间还没有账单",
-    "swipeTip": "点击查看明细 · 左滑可编辑删除"
+    "swipeTip": "点击查看明细 · 左滑可编辑删除",
+    "loadedCount": "已加载 {n} 笔"
   },
   "list": {
     "monthBills": "月账单",
@@ -265,7 +266,7 @@
   "categories": {
     "expenseTab": "支出分类",
     "incomeTab": "收入分类",
-    "countTip": "{n} 个 · 长按删除自定义",
+    "countTip": "{n} 个 · 点分类名可编辑",
     "empty": "还没有分类",
     "system": "系统",
     "custom": "自定义",
@@ -283,7 +284,12 @@
     "deleteContent": "使用该分类的账单会显示为未分类",
     "deleted": "已删除",
     "fieldParent": "所属分类",
-    "parentNone": "无（一级分类）"
+    "parentNone": "无（一级分类）",
+    "edit": "编辑",
+    "editTitle": "编辑分类",
+    "saveEdit": "保存修改",
+    "saved": "已保存",
+    "cancel": "取消"
   },
   "calendar": {
     "week1": "一",

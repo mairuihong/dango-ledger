@@ -2,6 +2,7 @@
 	<view class="tabbar-host" :class="[themeClass, landscape ? 'tabbar-landscape' : '']">
 		<view class="tabbar-wrap" :class="{ 'tabbar-wrap-landscape': landscape }">
 			<view class="tabbar" :class="{ 'tabbar-landscape': landscape }">
+				<view class="dock-glint"></view>
 				<view class="tabbar-inner" :class="{ 'tabbar-inner-rtl': rtl }">
 					<view class="tab-item" :class="{ 'tab-item-active': current === 'home' }" hover-class="tab-item-hover" hover-stay-time="70" @click="go('/pages/index/index')">
 						<image class="tab-icon" :src="current === 'home' ? '/static/tabbar/home-active.png' : '/static/tabbar/home.png'" mode="aspectFit"></image>
@@ -28,8 +29,7 @@
 			</view>
 		</view>
 
-		<!-- 「＋」必须是 wrap 的兄弟节点：带 backdrop-filter 的元素会裁剪子节点，
-		     放在里面会把向上突出的顶部削平 -->
+		<!-- 「＋」必须是 wrap 的兄弟节点：它要压在胶囊上沿并向上突出，独立于胶囊布局 -->
 		<view class="tab-plus" hover-class="tab-plus-hover" hover-stay-time="70" @click="goEdit">
 			<text class="tab-plus-text">＋</text>
 		</view>
@@ -86,8 +86,8 @@
 </script>
 
 <style>
-	/* ColorOS 胶囊 dock：host 是贴底的零高度锚点，wrap 是从胶囊顶边铺到屏幕底（含安全区）的磨砂玻璃层，
-	   「＋」独立在 wrap 之外，才能向上突出而不被 backdrop-filter 的裁剪边界切掉。 */
+	/* 液态玻璃胶囊 dock：host 是贴底的零高度锚点；wrap 只负责贴底间距与安全区，
+	   不再铺全宽的模糊底板；胶囊与「＋」各自用渐变高光与亮边做玻璃质感。 */
 	.tabbar-host {
 		position: fixed;
 		left: 0;
@@ -103,23 +103,10 @@
 	.tabbar-wrap {
 		position: relative;
 		margin: 0;
-		/* 底部间距随机型自适应：有 Home 指示条的机型留出安全区再减 11px（对齐支付宝那种贴底力度），
-		   无安全区机型保底 10px，避免胶囊紧贴屏幕边缘 */
-		/* 左右也吃安全区，横屏刘海机型不会把首尾 tab 压到耳朵上 */
+		/* 底部安全区自适应：有 Home 指示条时留出安全区再减 11px，无安全区保底 10px；
+		   左右也吃安全区，横屏刘海机型不会把首尾 tab 压到耳朵上 */
 		padding: 0 max(24rpx, env(safe-area-inset-right)) max(env(safe-area-inset-bottom) - 11px, 10px) max(24rpx, env(safe-area-inset-left));
-		background-color: var(--canvas-glass);
-		/* 玻璃态：更大的模糊半径，让下面透出来的内容像毛玻璃而不是纯色半透明 */
-		/* App 端 backdrop-filter 只接受 none|blur()，不接受 saturate 组合值，三端统一用纯 blur */
-		backdrop-filter: blur(28px);
-		-webkit-backdrop-filter: blur(28px);
-		border-top-left-radius: 44rpx;
-		border-top-right-radius: 44rpx;
-		border-width: 1rpx;
-		border-style: solid;
-		border-color: var(--glass-edge);
-		border-bottom-width: 0;
-		/* 顶边内高光：玻璃的「厚度」感 */
-		box-shadow: inset 0 1rpx 0 var(--glass-edge);
+		background-color: transparent;
 		overflow: visible;
 	}
 
@@ -127,18 +114,32 @@
 		position: relative;
 		margin-bottom: 0;
 		background-color: var(--surface-glass);
-		backdrop-filter: blur(24px);
-		-webkit-backdrop-filter: blur(24px);
+		background-image: linear-gradient(180deg, var(--glass-sheen), var(--glass-body), var(--glass-glow));
 		border-radius: 999rpx;
-		border-width: 1rpx;
+		border-width: 2rpx;
 		border-style: solid;
 		border-color: var(--glass-edge);
-		box-shadow: inset 0 1rpx 0 var(--glass-edge), 0 6rpx 18rpx var(--shadow-4);
+		/* 液态玻璃：上缘高光 + 底部折光 + 悬浮投影；三端都不用 backdrop-filter */
+		box-shadow: inset 0 2rpx 3rpx var(--glass-edge), inset 0 -6rpx 14rpx var(--glass-glow), 0 12rpx 28rpx var(--glass-shadow);
 		overflow: visible;
+	}
+
+	/* 顶边内侧的一道液态高光，让玻璃像被光扫过而不是一块纯色半透明 */
+	.dock-glint {
+		position: absolute;
+		top: 5rpx;
+		left: 32rpx;
+		right: 32rpx;
+		height: 8rpx;
+		border-radius: 999rpx;
+		background-image: linear-gradient(90deg, var(--glass-body), var(--glass-sheen), var(--glass-body));
+		z-index: 0;
+		pointer-events: none;
 	}
 
 	.tabbar-inner {
 		position: relative;
+		z-index: 1;
 		display: flex;
 		flex-direction: row;
 		align-items: center;
@@ -172,7 +173,8 @@
 	}
 
 	.tab-item-active {
-		background-color: var(--brand-tint);
+		background-color: var(--brand-glass);
+		box-shadow: inset 0 2rpx 3rpx var(--glass-edge), inset 0 -4rpx 10rpx var(--glass-body);
 	}
 
 	.tab-icon {
@@ -196,7 +198,7 @@
 
 	/* 触控反馈：按下有底色，明确「点到了」（小程序 / App 用 hover-class 实现） */
 	.tab-item-hover {
-		background-color: var(--surface-2);
+		background-color: var(--brand-glass);
 	}
 
 	.tab-plus-hover {
@@ -236,8 +238,7 @@
 	}
 
 	.tab-plus {
-		/* 圆形底盘 128rpx，底部离胶囊底 36rpx，胶囊高 116rpx → 顶部外露 48rpx
-	   用户要求「再往上突一点」（约 10px = 20rpx）：底盘整体上移，仍压住胶囊上沿，重心更活 */
+		/* 圆形玻璃底盘 128rpx，底部离胶囊底 36rpx，向上压住胶囊上沿；与胶囊同一套液态玻璃材质 */
 		position: absolute;
 		left: 50%;
 		bottom: calc(max(env(safe-area-inset-bottom) - 11px, 10px) + 36rpx);
@@ -247,15 +248,14 @@
 		height: 128rpx;
 		border-radius: 64rpx;
 		background-color: var(--surface-glass);
-		backdrop-filter: blur(20px);
-		-webkit-backdrop-filter: blur(20px);
-		border-width: 1rpx;
+		background-image: linear-gradient(180deg, var(--glass-sheen), var(--glass-body), var(--glass-glow));
+		border-width: 2rpx;
 		border-style: solid;
 		border-color: var(--glass-edge);
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		box-shadow: inset 0 1rpx 0 var(--glass-edge), 0 6rpx 16rpx var(--shadow-5);
+		box-shadow: inset 0 2rpx 3rpx var(--glass-edge), inset 0 -6rpx 12rpx var(--glass-glow), 0 10rpx 24rpx var(--glass-shadow);
 	}
 
 	.tab-plus-text {
@@ -278,26 +278,5 @@
 		margin-left: auto;
 		margin-right: auto;
 	}
-	/* 微信小程序部分机型不支持 backdrop-filter：退回不透明底色，
-	   否则底栏会变成一条透出滚动内容的「鬼影」横条 */
-	/* #ifdef MP-WEIXIN */
-	.tabbar-wrap {
-		backdrop-filter: none;
-		-webkit-backdrop-filter: none;
-		background-color: var(--canvas);
-	}
-
-	.tabbar {
-		backdrop-filter: none;
-		-webkit-backdrop-filter: none;
-		background-color: var(--surface);
-	}
-
-	.tab-plus {
-		backdrop-filter: none;
-		-webkit-backdrop-filter: none;
-		background-color: var(--surface);
-	}
-	/* #endif */
 
 </style>

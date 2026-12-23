@@ -185,6 +185,11 @@
 		uni.navigateTo({ url: '/pages/email/email' })
 	}
 
+	function messageOf(error: any): string {
+		if (error != null && error.message != null) return error.message.toString()
+		return t('error.network')
+	}
+
 	async function login(): Promise<void> {
 		if (busy.value) return
 		busy.value = true
@@ -192,7 +197,7 @@
 			await auth.login(username.value, password.value)
 			toast(t('mine.toastLoggedIn'))
 		} catch (error) {
-			toast(error != null && error.message != null ? error.message.toString() : t('error.network'))
+			toast(messageOf(error))
 		} finally {
 			busy.value = false
 		}
@@ -226,7 +231,7 @@
 				toast(t('email.usernameTaken', { username: name }))
 				return
 			}
-			toast(error != null && error.message != null ? error.message.toString() : t('error.network'))
+			toast(messageOf(error))
 		} finally {
 			busy.value = false
 		}
@@ -271,7 +276,7 @@
 					auth.logout()
 					toast(t('mine.deleteAccountDone'))
 				}).catch((error: any) => {
-					toast(error != null && error.message != null ? error.message.toString() : t('error.network'))
+					toast(messageOf(error))
 				})
 			}
 		})
@@ -364,7 +369,8 @@
 		if (identifier == null || (identifier as string) == '') return
 		const raw = identifier as string
 		try {
-			username.value = decodeURIComponent(raw)
+			const decoded = decodeURIComponent(raw)
+			username.value = decoded != null ? decoded : raw
 		} catch (_error) {
 			username.value = raw
 		}

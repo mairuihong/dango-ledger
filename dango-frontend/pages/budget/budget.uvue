@@ -25,7 +25,7 @@
 				<text class="tiny">{{ limit > 0 ? t('budget.setTip', { amount: formatCents(total) }) : t('budget.unset') }}</text>
 				<text class="tiny" :class="overspent ? 'danger' : ''">{{ limit > 0 ? t('budget.leftTip', { amount: formatCents(remain) }) : '' }}</text>
 			</view>
-			<view v-if="carryIn > 0 || available > 0" class="budget-meta">
+			<view v-if="carryIn > 0" class="budget-meta">
 				<text class="tiny">{{ t('budget.carryIn', { amount: formatCents(carryIn) }) }}</text>
 				<text class="tiny">{{ t('budget.available', { amount: formatCents(available) }) }}</text>
 			</view>

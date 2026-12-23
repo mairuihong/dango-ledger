@@ -132,7 +132,8 @@
     "income": "収入合計",
     "count": "{n} 件",
     "empty": "この期間の記録はありません",
-    "swipeTip": "タップで詳細 · 左スワイプで編集・削除"
+    "swipeTip": "タップで詳細 · 左スワイプで編集・削除",
+    "loadedCount": "{n} 件読み込み済み"
   },
   "list": {
     "monthBills": "月の明細",
@@ -265,7 +266,7 @@
   "categories": {
     "expenseTab": "支出カテゴリ",
     "incomeTab": "収入カテゴリ",
-    "countTip": "{n} 件 · 長押しでカスタムを削除",
+    "countTip": "{n} 件 · カスタム分類をタップで編集",
     "empty": "カテゴリがありません",
     "system": "システム",
     "custom": "カスタム",
@@ -283,7 +284,12 @@
     "deleteContent": "このカテゴリの明細は未分類として表示されます",
     "deleted": "削除しました",
     "fieldParent": "親カテゴリ",
-    "parentNone": "なし（大分類）"
+    "parentNone": "なし（大分類）",
+    "edit": "編集",
+    "editTitle": "カテゴリを編集",
+    "saveEdit": "変更を保存",
+    "saved": "保存しました",
+    "cancel": "キャンセル"
   },
   "calendar": {
     "week1": "月",

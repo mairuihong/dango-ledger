@@ -18,6 +18,9 @@ unpackage/
 node_modules/
 dist/
 *.log
+# 本地检查 / 发行日志（scripts/check.cmd、scripts/publish.cmd 输出）
+check-*.txt
+publish*.txt
 
 # 编辑器 / 系统
 .idea/

@@ -388,6 +388,10 @@ export const api: any = {
 		},
 		async remove(id: string): Promise<any> {
 			return await request('DELETE', '/api/categories/' + id)
+		},
+		async update(id: string, name: string, icon: string, color: string): Promise<any> {
+			const payload: any = { name: name, icon: icon, color: color }
+			return await request('PUT', '/api/categories/' + id, payload)
 		}
 	},
 	transactions: {

@@ -204,6 +204,21 @@ class CategoryCreate(BaseModel):
         return _clean_name(value, "分类名称")
 
 
+class CategoryUpdate(BaseModel):
+    """自定义分类改名/换图标/换颜色；收支方向与父子关系不可改。"""
+
+    name: str | None = Field(default=None, min_length=1, max_length=32)
+    icon: str | None = Field(default=None, max_length=16)
+    color: str | None = Field(default=None, max_length=32)
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _clean_name(value, "分类名称")
+
+
 class TransactionCreate(BaseModel):
     type: Literal["expense", "income", "transfer"]
     amount: int = Field(gt=0, le=MAX_AMOUNT)

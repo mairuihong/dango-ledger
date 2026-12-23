@@ -195,6 +195,11 @@ export const useLedgerStore = defineStore('ledger', () => {
 		await loadCategories(true)
 	}
 
+	async function updateCategory(id: string, name: string, icon: string, color: string): Promise<void> {
+		await api.categories.update(id, name, icon, color)
+		await loadCategories(true)
+	}
+
 	/** 登出/切换账号时清空内存态：账户、分类、流水与字典缓存都不能带给下一个身份 */
 	function reset(): void {
 		listSeq++
@@ -210,7 +215,7 @@ export const useLedgerStore = defineStore('ledger', () => {
 		accountsFetchedAt = 0
 		categoriesFetchedAt = 0
 	}
-	
+
 	function categoryName(id: string | null): string {
 		if (id == null) return t('index.uncategorized')
 		for (let index = 0; index < categories.value.length; index++) {
@@ -265,6 +270,7 @@ export const useLedgerStore = defineStore('ledger', () => {
 		recalcAccounts,
 		createCategory,
 		removeCategory,
+		updateCategory,
 		reset,
 		categoryName,
 		categoryIcon,

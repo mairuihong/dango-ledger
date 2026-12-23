@@ -26,10 +26,14 @@
 
 	page {
 		--canvas: #F4F7F5;
-		/* 底栏磨砂玻璃底色：canvas 的半透明版本，配合 backdrop-filter 使用 */
-		--canvas-glass: rgba(244, 247, 245, 0.42);
-	--surface-glass: rgba(255, 255, 255, 0.62);
-		--glass-edge: rgba(255, 255, 255, 0.55);
+		/* 底栏液态玻璃：透明底 + 渐变高光 + 亮边，不用模糊 */
+		--surface-glass: rgba(226, 244, 238, 0.82);
+		--glass-edge: rgba(255, 255, 255, 0.90);
+		--glass-sheen: rgba(255, 255, 255, 0.76);
+		--glass-body: rgba(255, 255, 255, 0.14);
+		--glass-glow: rgba(255, 255, 255, 0.40);
+		--glass-shadow: rgba(7, 38, 28, 0.22);
+		--brand-glass: rgba(11, 166, 114, 0.14);
 		--surface: #FFFFFF;
 		--surface-2: #F0F4F2;
 		/* 渐隐遮罩透明端：与 --surface 同色、全透明，用于「右边/下面还有内容」提示 */
@@ -86,9 +90,13 @@
 	/* 浅色（= page 默认值，用于从深色切回） */
 	.theme-light {
 		--canvas: #F4F7F5;
-		--canvas-glass: rgba(244, 247, 245, 0.42);
-	--surface-glass: rgba(255, 255, 255, 0.62);
-		--glass-edge: rgba(255, 255, 255, 0.55);
+		--surface-glass: rgba(226, 244, 238, 0.82);
+		--glass-edge: rgba(255, 255, 255, 0.90);
+		--glass-sheen: rgba(255, 255, 255, 0.76);
+		--glass-body: rgba(255, 255, 255, 0.14);
+		--glass-glow: rgba(255, 255, 255, 0.40);
+		--glass-shadow: rgba(7, 38, 28, 0.22);
+		--brand-glass: rgba(11, 166, 114, 0.14);
 		--surface: #FFFFFF;
 		--surface-2: #F0F4F2;
 		/* 渐隐遮罩透明端：与 --surface 同色、全透明，用于「右边/下面还有内容」提示 */
@@ -142,9 +150,13 @@
 	/* 深色：同色相、降明度、抬发光 */
 	.theme-dark {
 		--canvas: #0E1211;
-		--canvas-glass: rgba(14, 18, 17, 0.46);
-		--surface-glass: rgba(23, 30, 27, 0.62);
-		--glass-edge: rgba(255, 255, 255, 0.12);
+		--surface-glass: rgba(20, 31, 27, 0.82);
+		--glass-edge: rgba(255, 255, 255, 0.34);
+		--glass-sheen: rgba(255, 255, 255, 0.20);
+		--glass-body: rgba(255, 255, 255, 0.04);
+		--glass-glow: rgba(255, 255, 255, 0.14);
+		--glass-shadow: rgba(0, 0, 0, 0.40);
+		--brand-glass: rgba(53, 208, 160, 0.18);
 		--surface: #171E1B;
 		--surface-2: #202825;
 		--surface-0: rgba(23, 30, 27, 0);

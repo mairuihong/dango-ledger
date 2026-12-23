@@ -132,7 +132,8 @@
     "income": "收入合計",
     "count": "共 {n} 筆",
     "empty": "這段時間還沒有帳單",
-    "swipeTip": "點擊查看明細 · 左滑可編輯刪除"
+    "swipeTip": "點擊查看明細 · 左滑可編輯刪除",
+    "loadedCount": "已載入 {n} 筆"
   },
   "list": {
     "monthBills": "月帳單",
@@ -265,7 +266,7 @@
   "categories": {
     "expenseTab": "支出分類",
     "incomeTab": "收入分類",
-    "countTip": "{n} 個 · 長按刪除自訂",
+    "countTip": "{n} 個 · 點分類名可編輯",
     "empty": "還沒有分類",
     "system": "系統",
     "custom": "自訂",
@@ -283,7 +284,12 @@
     "deleteContent": "使用該分類的帳單會顯示為未分類",
     "deleted": "已刪除",
     "fieldParent": "所屬分類",
-    "parentNone": "無（一級分類）"
+    "parentNone": "無（一級分類）",
+    "edit": "編輯",
+    "editTitle": "編輯分類",
+    "saveEdit": "儲存修改",
+    "saved": "已儲存",
+    "cancel": "取消"
   },
   "calendar": {
     "week1": "一",

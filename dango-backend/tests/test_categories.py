@@ -114,3 +114,84 @@ def test_category_requires_auth(client: TestClient) -> None:
     response = client.get("/api/categories")
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_update_custom_category(client: TestClient) -> None:
+    token = register(client)["token"]
+    created = create_category(client, token, "咖啡豆", "expense", "🧋", "#795548")
+    response = client.put(
+        f"/api/categories/{created['id']}",
+        headers=auth_headers(token),
+        json={"name": "手冲咖啡", "icon": "☕", "color": "#6D4C41"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["id"] == created["id"]
+    assert body["name"] == "手冲咖啡"
+    assert body["icon"] == "☕"
+    assert body["color"] == "#6D4C41"
+    assert body["kind"] == "expense"
+    assert body["parent_id"] is None
+    assert body["is_system"] is False
+    assert find_category(client, token, "手冲咖啡")["id"] == created["id"]
+
+
+def test_update_system_category_rejected(client: TestClient) -> None:
+    token = register(client)["token"]
+    category = find_category(client, token, "餐饮", "expense")
+    response = client.put(
+        f"/api/categories/{category['id']}",
+        headers=auth_headers(token),
+        json={"name": "改名"},
+    )
+    assert response.status_code == 403
+    assert response.json()["code"] == "category.system_readonly"
+
+
+def test_update_category_duplicate_and_isolation(client: TestClient) -> None:
+    alice = register(client, "alice")["token"]
+    bob = register(client, "bob")["token"]
+    first = create_category(client, alice, "咖啡")
+    create_category(client, alice, "奶茶")
+    duplicate = client.put(
+        f"/api/categories/{first['id']}",
+        headers=auth_headers(alice),
+        json={"name": "奶茶"},
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["code"] == "category.name_taken"
+    foreign = client.put(
+        f"/api/categories/{first['id']}",
+        headers=auth_headers(bob),
+        json={"name": "偷改"},
+    )
+    assert foreign.status_code == 404
+    kept = next(item for item in list_categories(client, alice) if item["id"] == first["id"])
+    assert kept["name"] == "咖啡"
+
+
+def test_update_category_partial_fields(client: TestClient) -> None:
+    token = register(client)["token"]
+    parent = create_category(client, token, "饮品")
+    sub_response = client.post(
+        "/api/categories",
+        headers=auth_headers(token),
+        json={
+            "name": "拿铁",
+            "kind": "expense",
+            "icon": "☕",
+            "color": "#795548",
+            "parent_id": parent["id"],
+        },
+    )
+    assert sub_response.status_code == 200, sub_response.text
+    sub = sub_response.json()
+    client.put(
+        f"/api/categories/{sub['id']}",
+        headers=auth_headers(token),
+        json={"name": "生椰拿铁"},
+    )
+    updated = find_category(client, token, "生椰拿铁")
+    assert updated["icon"] == "☕"
+    assert updated["color"] == "#795548"
+    assert updated["parent_id"] == parent["id"]

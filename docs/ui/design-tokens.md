@@ -96,7 +96,7 @@
 - sheet（键盘 / 抽屉，向上投影）：`0 -1rpx 0 var(--hairline-weak), 0 6rpx 18rpx var(--shadow-2)`
 - CTA：`0 10rpx 26rpx var(--glow-1)`（品牌绿光晕，保留单层）
 - FAB（白底绿图标版）：`inset 0 1rpx 0 var(--glass-edge), 0 6rpx 16rpx var(--shadow-5)`，白底 `--surface` + 8rpx canvas 切槽，图标 `--brand-deep` 54rpx/500
-- 底栏 dock：白底 + `inset 0 1rpx 0 var(--glass-edge), 0 6rpx 18rpx var(--shadow-4)` + 1rpx hairline 描边。
+- 底栏 dock（液态玻璃）：透明底 `--surface-glass` + 三段渐变 + `inset 0 2rpx 3rpx var(--glass-edge)` 上缘高光 + `inset 0 -6rpx 14rpx var(--glass-glow)` 底部折光 + `0 12rpx 28rpx var(--glass-shadow)` 悬浮投影 + 2rpx `--glass-edge` 亮边；不使用 `backdrop-filter`。
 - 记账键盘：`0 -4rpx 16rpx var(--shadow-3)`
 - 分隔线（拖拽把手等需要「重一点」的线）：`--line-strong`（浅色 rgba(12,60,46,0.16) / 深色 rgba(214,240,229,0.20)）。
 - 规矩：不要再用「offset + blur ≥ 60rpx」的第二层阴影；卡片下方留白 ≥40rpx 才允许放提示文字（见 `.bottom-tip`）。
@@ -105,7 +105,7 @@
 
 - **分段控件 seg**：track `#F0F4F2` pill，`padding 6rpx`；item 圆角 999rpx、`padding 14rpx 0`、字号走 §2 白名单（26rpx）`#58665F`，切换有 0.22s 背景/文字过渡；激活 `#FFFFFF` 白底 + 600 字重 + `#057A52` 文字 + `0 4rpx 14rpx rgba(11,120,86,0.08)`。
 - **按钮**：主按钮（各页自行给高 88–92rpx）圆角 999rpx、CTA 渐变 + 兜底 `#057A52`、白字 30rpx 600、`0 10rpx 26rpx rgba(11,166,114,0.28)`；次按钮 `#E6F7E9` 底 + `#057A52` 字 28rpx；文本按钮无底色 26rpx。
-- **胶囊 dock**：`left/right 24rpx`、`bottom 20rpx`、高 116rpx、圆角 999rpx、白底；tab-item 高 96rpx、激活 `#E6F7E9` + `#057A52`；中间 FAB 120rpx 上浮 `bottom 42rpx`，白底 + 8rpx canvas 描边形成「切槽」，`＋` 用 `--brand-deep` 绿字 54rpx/500（不再是绿色渐变实心 + 白字）。
+- **胶囊 dock**：悬浮液态玻璃胶囊，高 116rpx、圆角 999rpx、左右/底部吃安全区；tab-item 高 96rpx、激活 `--brand-glass` 透明玻璃底 + 内高光 + `--brand-deep` 文字；`.dock-glint` 顶边内侧 8rpx 镜面高光；中间「＋」为 128rpx 圆形玻璃底盘（同材质），`bottom` 为安全区 + 36rpx，`＋` 用 `--brand-deep` 56rpx/500。完整材质见 `docs/dock-spec.md` §3。
 - **keypad sheet**：白底、上圆角 44rpx、`padding-bottom calc(34rpx + env(safe-area-inset-bottom))`；键位显式 `height: 84rpx`（≈44px 命中区，不靠 padding 撑高），金额显示走 §2 白名单。
 - **日历**：日格 96rpx 高、圆角 22rpx；热力用支出红低透明度叠加：低 `0.09`、中 `0.16`、高 `0.26`；选中格 `#E6F7E9` + `#0BA672` 2rpx 描边。
 - **柱状图**：列表页 `Math.round(Math.sqrt(expense)/Math.sqrt(max)*96)`（最小 8rpx），避免单日大额压平其余日期；报表趋势柱 26rpx 宽、圆角 8rpx。

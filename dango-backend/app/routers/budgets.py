@@ -99,12 +99,21 @@ def get_budget(
     limit = amount + carry_in
     # v2 简化：通知中心已下线，超支状态只随 payload 返回，由前端在预算页标红
     over_budget = limit > 0 and spent > limit
+    if limit <= 0:
+        alert = "none"
+    elif spent > limit:
+        alert = "over"
+    elif spent * 5 >= limit * 4:
+        alert = "near"
+    else:
+        alert = "none"
     return {
         "month": target_month,
         "amount": amount,
         "rollover": rollover,
         "spent": spent,
         "over_budget": over_budget,
+        "alert": alert,
         "carry_in": carry_in,
         # available 为 0 时前端按「未设置预算」处理
         "available": max(0, amount + carry_in - spent),

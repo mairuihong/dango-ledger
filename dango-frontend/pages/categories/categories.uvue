@@ -15,28 +15,33 @@
 			<empty-state v-if="list.length === 0" :title="t('categories.empty')"></empty-state>
 			<login-hint></login-hint>
 			<view v-for="group in groups" :key="group.parent.id" class="group">
-				<view class="group-head" @longpress="confirmDelete(group.parent)">
+				<view class="group-head" @longpress="startEdit(group.parent)">
 					<view class="cat-icon" :class="toneClass(group.tone)">
 						<text class="cat-emoji">{{ group.parent.icon }}</text>
-						<view v-if="!group.parent.is_system" class="cat-del" @click.stop="confirmDelete(group.parent)">×</view>
+						<view v-if="!group.parent.is_system" class="cat-del-hit" @click.stop="confirmDelete(group.parent)">
+							<view class="cat-del">×</view>
+						</view>
 					</view>
 					<view class="group-main">
 						<text class="group-name">{{ categoryLabel(group.parent) }}</text>
 						<text class="cat-flag">{{ (group.parent.is_system ? t('categories.system') : t('categories.custom')) + (group.subs.length > 0 ? ' · ' + group.subs.length.toString() : '') }}</text>
 					</view>
+					<text v-if="!group.parent.is_system" class="cat-edit" @click.stop="startEdit(group.parent)">{{ t('categories.edit') }}</text>
 				</view>
 				<view v-if="group.subs.length > 0" class="sub-chips">
-					<view v-for="sub in group.subs" :key="sub.id" class="sub-chip" @longpress="confirmDelete(sub)">
+					<view v-for="sub in group.subs" :key="sub.id" class="sub-chip" @longpress="startEdit(sub)" @click="startEdit(sub)">
 						<text class="sub-chip-text">{{ sub.icon + ' ' + categoryLabel(sub) }}</text>
-						<view v-if="!sub.is_system" class="sub-del" @click.stop="confirmDelete(sub)">×</view>
+						<view v-if="!sub.is_system" class="sub-del-hit" @click.stop="confirmDelete(sub)">
+							<text class="sub-del">×</text>
+						</view>
 					</view>
 				</view>
 			</view>
 		</view>
 
 		<view class="card">
-			<text class="section-title">{{ kind === 'expense' ? t('categories.addExpense') : t('categories.addIncome') }}</text>
-			<view class="field">
+			<text class="section-title">{{ editingId === '' ? (kind === 'expense' ? t('categories.addExpense') : t('categories.addIncome')) : t('categories.editTitle') }}</text>
+			<view v-if="editingId === ''" class="field">
 				<text class="field-label">{{ t('categories.fieldParent') }}</text>
 				<picker class="field-picker" :range="parentLabels" :value="parentIndex" @change="onParentChange">
 					<view class="picker-value">{{ parentLabels[parentIndex] }} ▾</view>
@@ -56,7 +61,10 @@
 					<view v-for="color in colors" :key="color" class="color-dot" :class="{ 'color-active': selectedColor === color }" :style="'background-color:' + color" @click="selectedColor = color"></view>
 				</view>
 			</view>
-			<button class="btn btn-primary add-btn" @click="add">{{ t('categories.addButton') }}</button>
+			<view class="form-actions">
+				<button class="btn btn-primary add-btn" @click="submit">{{ editingId === '' ? t('categories.addButton') : t('categories.saveEdit') }}</button>
+				<button v-if="editingId !== ''" class="btn btn-soft cancel-btn" @click="cancelEdit">{{ t('categories.cancel') }}</button>
+			</view>
 		</view>
 
 	</view>
@@ -80,6 +88,7 @@
 	const kind = ref('expense')
 	const name = ref('')
 	const icon = ref('')
+	const editingId = ref('')
 	const selectedColor = ref('#F2A6B7')
 	const colors = ['#F2A6B7', '#F6D68A', '#B4D9A8', '#9DC8E8', '#C9B8E8', '#E8B79D']
 
@@ -141,6 +150,7 @@
 	function switchKind(next: string): void {
 		kind.value = next
 		parentIndex.value = 0
+		if (editingId.value !== '') cancelEdit()
 	}
 	onPageShow(() => {
 		useChrome('nav.categories')
@@ -165,16 +175,39 @@
 		return 'tone-' + (index % 6).toString()
 	}
 
-	async function add(): Promise<void> {
-		if (name.value.trim() === '') {
+	function startEdit(item: any): void {
+		if (item.is_system) return
+		editingId.value = item.id as string
+		name.value = categoryLabel(item)
+		icon.value = item.icon as string
+		selectedColor.value = item.color as string
+		parentIndex.value = 0
+		uni.pageScrollTo({ scrollTop: 100000, duration: 200 })
+	}
+
+	function cancelEdit(): void {
+		editingId.value = ''
+		name.value = ''
+		icon.value = ''
+		selectedColor.value = '#F2A6B7'
+	}
+
+	async function submit(): Promise<void> {
+		const cleanName = name.value.trim()
+		if (cleanName === '') {
 			toast(t('categories.needName'))
 			return
 		}
+		const cleanIcon = icon.value.trim() === '' ? '🍡' : icon.value.trim()
 		try {
-			await ledger.createCategory(name.value.trim(), kind.value, icon.value.trim() === '' ? '🍡' : icon.value.trim(), selectedColor.value, currentParentId())
-			name.value = ''
-			icon.value = ''
-			toast(t('categories.added'), 'success')
+			if (editingId.value !== '') {
+				await ledger.updateCategory(editingId.value, cleanName, cleanIcon, selectedColor.value)
+				toast(t('categories.saved'), 'success')
+			} else {
+				await ledger.createCategory(cleanName, kind.value, cleanIcon, selectedColor.value, currentParentId())
+				toast(t('categories.added'), 'success')
+			}
+			cancelEdit()
 		} catch (error) {
 			toast((error as Error).message)
 		}
@@ -230,6 +263,13 @@
 		margin-left: 18rpx;
 	}
 
+	.cat-edit {
+		font-size: 24rpx;
+		color: var(--brand-deep);
+		padding: 20rpx 8rpx 20rpx 18rpx;
+		flex-shrink: 0;
+	}
+
 	.group-name {
 		font-size: 28rpx;
 		color: var(--ink);
@@ -248,7 +288,8 @@
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		padding: 8rpx 18rpx;
+		padding: 0 0 0 20rpx;
+		min-height: 88rpx;
 		margin-right: 12rpx;
 		margin-bottom: 10rpx;
 		border-radius: 999rpx;
@@ -256,14 +297,24 @@
 	}
 
 	.sub-chip-text {
-		font-size: 22rpx;
+		font-size: 24rpx;
 		color: var(--ink-2);
 	}
 
+	.sub-del-hit {
+		width: 88rpx;
+		height: 88rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+	}
+
 	.sub-del {
-		width: 28rpx;
-		margin-left: 8rpx;
-		font-size: 22rpx;
+		width: 44rpx;
+		height: 44rpx;
+		line-height: 44rpx;
+		font-size: 28rpx;
 		color: var(--expense);
 		text-align: center;
 	}
@@ -311,9 +362,6 @@
 	}
 
 	.cat-del {
-		position: absolute;
-		right: -6rpx;
-		top: -6rpx;
 		width: 36rpx;
 		height: 36rpx;
 		border-radius: 18rpx;
@@ -322,6 +370,18 @@
 		font-size: 24rpx;
 		text-align: center;
 		line-height: 34rpx;
+	}
+
+	.cat-del-hit {
+		position: absolute;
+		right: -34rpx;
+		top: -34rpx;
+		width: 88rpx;
+		height: 88rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 2;
 	}
 
 	.cat-name {
@@ -397,9 +457,23 @@
 		border-color: var(--ink);
 	}
 
-	.add-btn {
+	.form-actions {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
 		margin-top: 28rpx;
+	}
+
+	.add-btn {
+		flex: 1;
 		height: 92rpx;
 		line-height: 92rpx;
+	}
+
+	.cancel-btn {
+		width: 180rpx;
+		height: 92rpx;
+		line-height: 92rpx;
+		margin-left: 16rpx;
 	}
 </style>

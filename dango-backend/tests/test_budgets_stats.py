@@ -43,6 +43,7 @@ def test_budget_default_is_zero(client: TestClient) -> None:
     assert body["carry_in"] == 0
     assert body["spent"] == 0
     assert body["available"] == 0
+    assert body["alert"] == "none"
     assert body["categories"] == []
 
 
@@ -140,6 +141,57 @@ def test_budget_is_isolated(client: TestClient) -> None:
         params={"month": "2024-04"},
     )
     assert alice_budget.json()["amount"] == 500000
+
+
+def test_budget_alert_levels(client: TestClient) -> None:
+    token = register(client)["token"]
+    account = create_account(client, token, initial_balance=100000)
+    response = client.put(
+        "/api/budgets",
+        headers=auth_headers(token),
+        json={"month": "2024-04", "amount": 10000},
+    )
+    assert response.status_code == 200
+
+    create_transaction(
+        client,
+        token,
+        amount=7999,
+        account_id=account["id"],
+        occurred_at="2024-04-10T12:00:00+08:00",
+    )
+    body = client.get(
+        "/api/budgets", headers=auth_headers(token), params={"month": "2024-04"}
+    ).json()
+    assert body["alert"] == "none"
+
+    create_transaction(
+        client,
+        token,
+        amount=1,
+        account_id=account["id"],
+        occurred_at="2024-04-11T12:00:00+08:00",
+    )
+    body = client.get(
+        "/api/budgets", headers=auth_headers(token), params={"month": "2024-04"}
+    ).json()
+    assert body["spent"] == 8000
+    assert body["over_budget"] is False
+    assert body["alert"] == "near"
+
+    create_transaction(
+        client,
+        token,
+        amount=2001,
+        account_id=account["id"],
+        occurred_at="2024-04-12T12:00:00+08:00",
+    )
+    body = client.get(
+        "/api/budgets", headers=auth_headers(token), params={"month": "2024-04"}
+    ).json()
+    assert body["spent"] == 10001
+    assert body["over_budget"] is True
+    assert body["alert"] == "over"
 
 
 def test_overview_empty_month(client: TestClient) -> None:

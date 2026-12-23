@@ -132,7 +132,8 @@
     "income": "Total income",
     "count": "{n} entries",
     "empty": "No bills in this range",
-    "swipeTip": "Tap for details · Swipe left to edit or delete"
+    "swipeTip": "Tap for details · Swipe left to edit or delete",
+    "loadedCount": "{n} loaded"
   },
   "list": {
     "monthBills": "Monthly entries",
@@ -265,7 +266,7 @@
   "categories": {
     "expenseTab": "Expense categories",
     "incomeTab": "Income categories",
-    "countTip": "{n} total · long-press to delete custom ones",
+    "countTip": "{n} items · tap a custom category to edit",
     "empty": "No categories yet",
     "system": "System",
     "custom": "Custom",
@@ -283,7 +284,12 @@
     "deleteContent": "Entries using it will show as uncategorized",
     "deleted": "Deleted",
     "fieldParent": "Parent category",
-    "parentNone": "None (top level)"
+    "parentNone": "None (top level)",
+    "edit": "Edit",
+    "editTitle": "Edit category",
+    "saveEdit": "Save changes",
+    "saved": "Saved",
+    "cancel": "Cancel"
   },
   "calendar": {
     "week1": "Mo",

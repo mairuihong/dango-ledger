@@ -104,7 +104,7 @@ dango-frontend/
 - 字号只有 13 档：20 / 22 / 24 / 26 / 28 / 30 / 32 / 36 / 40 / 44 / 56 / 60 / 76rpx，检查脚本白名单锁死。
 - 触控热区 ≥88rpx；空态统一 `<empty-state>`；页面根节点挂 `:class="themeClass"`；导航标题走 `useChrome()`。
 - 样式只用简单 class（BEM 命名），禁止后代/子选择器（蒸汽模式限制）。
-- 小程序端 `#ifdef MP-WEIXIN` 关掉底栏 `backdrop-filter`，换实色背景。
+- 底栏为液态玻璃胶囊：透明底 + 上缘高光 + 底部折光 + 亮边，三端统一不使用 `backdrop-filter`；全宽磨砂底板已移除。
 
 细节见 [`../docs/ui/design-tokens.md`](../docs/ui/design-tokens.md)。
 

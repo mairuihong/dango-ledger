@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, status
 from ..db import SYSTEM_USER_ID, Database, now_iso
 from ..deps import get_current_user, get_db, get_ledger_id
 from ..errors import AppError
-from ..schemas import CategoryCreate
+from ..schemas import CategoryCreate, CategoryUpdate
 
 router = APIRouter(prefix="/categories", tags=["分类"])
 
@@ -154,6 +154,80 @@ def create_category(
 
     assert created is not None
     return category_public(created)
+
+
+@router.put("/{category_id}", summary="修改自定义分类名称/图标/颜色")
+def update_category(
+    category_id: str,
+    payload: CategoryUpdate,
+    user: dict[str, Any] = Depends(get_current_user),
+    ledger_id: str = Depends(get_ledger_id),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    changes = payload.model_dump(exclude_unset=True, exclude_none=True)
+    with db.transaction() as conn:
+        row = conn.execute(
+            """
+            SELECT id, user_id, ledger_id, name, kind, icon, color, parent_id, sort
+            FROM categories
+            WHERE id = ? AND deleted_at IS NULL
+            """,
+            (category_id,),
+        ).fetchone()
+        if row is None:
+            raise AppError("category.not_found", status.HTTP_404_NOT_FOUND, "分类不存在")
+        if row["user_id"] == SYSTEM_USER_ID:
+            raise AppError(
+                "category.system_readonly",
+                status.HTTP_403_FORBIDDEN,
+                "系统分类只读，不能修改",
+            )
+        if row["ledger_id"] != ledger_id:
+            raise AppError("category.not_found", status.HTTP_404_NOT_FOUND, "分类不存在")
+
+        new_name = changes.get("name", row["name"])
+        if new_name != row["name"]:
+            duplicate = conn.execute(
+                """
+                SELECT id
+                FROM categories
+                WHERE ledger_id = ?
+                  AND kind = ?
+                  AND name = ?
+                  AND parent_id IS ?
+                  AND id != ?
+                  AND deleted_at IS NULL
+                """,
+                (ledger_id, row["kind"], new_name, row["parent_id"], category_id),
+            ).fetchone()
+            if duplicate is not None:
+                raise AppError(
+                    "category.name_taken",
+                    status.HTTP_409_CONFLICT,
+                    "同类型下已存在同名分类",
+                )
+
+        new_icon = changes.get("icon", row["icon"])
+        new_color = changes.get("color", row["color"])
+        conn.execute(
+            """
+            UPDATE categories
+            SET name = ?, icon = ?, color = ?, updated_at = ?
+            WHERE id = ? AND ledger_id = ?
+            """,
+            (new_name, new_icon, new_color, now_iso(), category_id, ledger_id),
+        )
+        updated = conn.execute(
+            """
+            SELECT id, user_id, name, i18n_key, kind, icon, color, parent_id, sort
+            FROM categories
+            WHERE id = ?
+            """,
+            (category_id,),
+        ).fetchone()
+
+    assert updated is not None
+    return category_public(updated)
 
 
 @router.delete("/{category_id}", summary="删除自定义分类（系统分类 403）")

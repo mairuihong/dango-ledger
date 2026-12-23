@@ -17,7 +17,7 @@
 | 资产 | 账户增删改、按流水重算余额、净资产 / 总资产 / 总负债（含信用卡额度） |
 | 分类 | 一二级分类的增删改、emoji 图标、系统分类只读且按语言显示 |
 | 我的 | 登录 / 注册、本月概览、改密、语言与主题切换、导出 CSV / JSON / XLSX、注销账号 |
-| 体验 | 5 语言（简体 / 繁体 / English / 日本語 / 한국어）、浅色 / 深色 / 跟随系统、磨砂玻璃底栏、下拉刷新、断网横幅、统一空态、提交幂等（`client_request_id`）、乐观并发（`expected_updated_at`） |
+| 体验 | 5 语言（简体 / 繁体 / English / 日本語 / 한국어）、浅色 / 深色 / 跟随系统、液态玻璃底栏、下拉刷新、断网横幅、统一空态、提交幂等（`client_request_id`）、乐观并发（`expected_updated_at`） |
 
 ## 结构
 
@@ -194,9 +194,7 @@ Docker Compose（api + nginx）、systemd、Caddy 自动 HTTPS、nginx + TLS 四
 - [docs/simplification-plan.md](docs/simplification-plan.md) v2 简化方案与执行记录
 - [CONTRIBUTING.md](CONTRIBUTING.md) 代码规范、接口约定、i18n 规范、防膨胀三条守则
 - [docs/i18n-plan.md](docs/i18n-plan.md) 多语言方案、分步实施与现状
-- [docs/optimization-log.md](docs/optimization-log.md) 体验优化 ①→⑤ 落地记录
-- [docs/qa-report.md](docs/qa-report.md) 全页面功能体检
-- [docs/qa-p0-p1.md](docs/qa-p0-p1.md) P0 / P1 整改与底栏几何回归
+- [docs/optimization-log.md](docs/optimization-log.md) 历史体验优化记录（含 v2 已下线能力，仅作留档）
 - [docs/dock-spec.md](docs/dock-spec.md) 底栏尺寸 / 材质 / 适配规范
 - [docs/ui/design-tokens.md](docs/ui/design-tokens.md) 色板、字号、圆角、阴影、暗色变量
 - [tests/e2e/README.md](tests/e2e/README.md) H5 端到端冒烟与布局体检（7 页）

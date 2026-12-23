@@ -47,7 +47,7 @@
 				<text class="field-label">{{ t('security.code') }}</text>
 				<view class="code-row">
 					<input class="code-input" v-model="code" type="number" maxlength="6" :placeholder="t('security.codePlaceholder')" />
-					<button class="btn code-btn" :disabled="sending || countdown > 0" @click="sendCode">{{ codeButtonText }}</button>
+					<button class="btn code-btn" :class="{ 'code-btn-off': codeDisabled }" :disabled="codeDisabled" @click="sendCode">{{ codeButtonText }}</button>
 				</view>
 			</view>
 
@@ -91,6 +91,8 @@
 	const countdown = ref(0)
 	const devCode = ref('')
 	let timer: number = -1
+	// 倒计时按绝对截止时间计算：切到后台时暂停 tick 只会停刷新，不会把剩余秒数冻住
+	let countdownEndAt = 0
 
 	const username = computed((): string => {
 		const row: any = auth.user
@@ -103,6 +105,8 @@
 		return t('security.sendCode')
 	})
 
+	const codeDisabled = computed((): boolean => sending.value || countdown.value > 0)
+
 	function isEmail(value: string): boolean {
 		const text = value.trim()
 		const at = text.indexOf('@')
@@ -113,18 +117,43 @@
 		return true
 	}
 
+	function stopTicker(): void {
+		if (timer != -1) {
+			clearInterval(timer)
+			timer = -1
+		}
+	}
+
+	function tickCountdown(): void {
+		const left = Math.ceil((countdownEndAt - Date.now()) / 1000)
+		if (left <= 0) {
+			countdown.value = 0
+			countdownEndAt = 0
+			stopTicker()
+			return
+		}
+		countdown.value = left
+	}
+
+	function resumeCountdown(): void {
+		if (countdownEndAt <= 0) return
+		tickCountdown()
+		if (countdownEndAt > 0 && timer == -1) timer = setInterval(tickCountdown, 1000)
+	}
+
 	function startCountdown(seconds: number): void {
-		if (timer != -1) clearInterval(timer)
+		stopTicker()
+		countdownEndAt = Date.now() + seconds * 1000
 		countdown.value = seconds
-		timer = setInterval(() => {
-			if (countdown.value <= 1) {
-				countdown.value = 0
-				clearInterval(timer)
-				timer = -1
-				return
-			}
-			countdown.value = countdown.value - 1
-		}, 1000)
+		timer = setInterval(tickCountdown, 1000)
+	}
+
+	/** 离开页面或退到后台时清空显式输入的密码，倒计时保留绝对截止时间 */
+	function clearPasswords(): void {
+		oldPassword.value = ''
+		newPassword.value = ''
+		confirmPassword.value = ''
+		emailPassword.value = ''
 	}
 
 	function messageOf(error: any): string {
@@ -240,13 +269,17 @@
 		useChrome('nav.security')
 		syncEmail()
 		loadMe()
+		resumeCountdown()
+	})
+
+	onPageHide(() => {
+		stopTicker()
+		clearPasswords()
 	})
 
 	onUnload(() => {
-		if (timer != -1) {
-			clearInterval(timer)
-			timer = -1
-		}
+		stopTicker()
+		clearPasswords()
 	})
 </script>
 
@@ -379,7 +412,7 @@
 		color: var(--brand-deep);
 	}
 
-	.code-btn[disabled] {
+	.code-btn-off {
 		opacity: 0.6;
 	}
 

@@ -19,7 +19,10 @@
 					<text class="sum-value income">{{ formatCents(incomeSum) }}</text>
 				</view>
 			</view>
-			<text class="tiny">{{ t('bills.count', { n: total }) }}</text>
+			<view class="count-row">
+				<text class="tiny">{{ t('bills.count', { n: total }) }}</text>
+				<text v-if="items.length < total" class="tiny">{{ t('bills.loadedCount', { n: items.length }) }}</text>
+			</view>
 			<text v-if="items.length > 0" class="tiny sum-tip">{{ t('bills.swipeTip') }}</text>
 		</view>
 
@@ -248,6 +251,11 @@
 		if (auth.loggedIn) fetchPage(true)
 	})
 
+	// 触底自动续页；加载按钮保留给不支持 onReachBottom 的宿主或加载失败后手动重试
+	onReachBottom(() => {
+		if (auth.loggedIn) loadMore()
+	})
+
 	onPullDownRefresh(async () => {
 		if (auth.loggedIn) await fetchPage(true)
 		uni.stopPullDownRefresh()
@@ -339,6 +347,13 @@
 
 	.sum-tip {
 		margin-top: 6rpx;
+	}
+
+	.count-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
 	}
 
 	.day-block {
