@@ -270,15 +270,16 @@ contract('加号不被裁剪', tabbar, 'overflow: visible', 'wrap 与 host 都�
 contract('键盘键命中 84rpx', editPage, 'height: 84rpx', '≈44px @393 宽')
 contract('键盘加百分号键', editPage, 'keypad-pct', '四则运算 + %')
 contract('键盘按键有按压反馈', editPage, 'hover-class="key-hover"', '触控可见反馈')
-const tabHover = (fs.readFileSync(tabbar, 'utf8').match(/hover-class="tab-item-hover"/g) || []).length
-if (tabHover >= 4) ok('四个 tab 都有按压态', tabHover + ' 处')
-else fail('tab 按压态不足', '只有 ' + tabHover + ' 处，应为 4')
+// v2 底栏是 4 个 tab + 中间加号，五处都要有按压反馈
+const tabHover = (fs.readFileSync(tabbar, 'utf8').match(/hover-class="tab-(item|plus)-hover"/g) || []).length
+if (tabHover >= 5) ok('底栏 4 tab + 加号都有按压态', tabHover + ' 处')
+else fail('tab 按压态不足', '只有 ' + tabHover + ' 处，应为 5')
 const zh = path.join(frontend, 'i18n/messages/zh-Hans.json')
 contract('键盘除零提示有文案', zh, '"divideByZero"', 'edit.divideByZero')
 
 // 横滑行容器必须放开裁剪：uni-app x 的 view 默认 overflow: hidden，
 // 行内 flex 子元素会被裁掉，scroll-view 拿不到溢出宽度（表现为「内容超宽却滑不动」）。
-const hscrollRows = ['tag-chips', 'suggest-row', 'sub-chips']
+const hscrollRows = ['sub-chips']
 const missingOverflow = []
 for (const cls of hscrollRows) {
   const m = editPageSource.match(new RegExp('\\.' + cls + ' \\{([^}]*)\\}'))
@@ -296,7 +297,7 @@ else if (!/pointer-events:\s*none/.test(fadeRule[1]) || !/linear-gradient/.test(
   fail('横滑渐隐层写法不全', '.hscroll-fade 需要 pointer-events: none + linear-gradient')
 } else ok('横滑行右缘有渐隐', 'pointer-events: none + linear-gradient')
 if (!/\.cat-fade \{/.test(editPageSource)) fail('分类区缺底部渐隐', '.cat-fade 未定义')
-else ok('分类区底部有渐隐', '第三整行 + 第四行探头 + 渐隐')
+else ok('分类区底部有渐隐', '自适应高度 + 渐隐')
 
 // 分类卡可视高度必须和内部纵向滚动容器一致，否则第三行会被外层再裁一刀。
 const catBoxH = editPageSource.match(/\.cat-box \{([^}]*)\}/)
@@ -308,39 +309,93 @@ const heightOf = (block) => {
 if (heightOf(catBoxH) === 0 || heightOf(catBoxH) !== heightOf(catScrollH)) {
   fail('分类卡高度与滚动容器不一致', '.cat-box / .cat-vscroll 需同高，否则整行被外层裁掉')
 } else ok('分类卡与滚动容器同高', heightOf(catBoxH) + 'rpx')
-// 键盘展开时分类区必须让位，否则日期/币种/账户与备注全被键盘挡在屏幕外。
-const keysRule = editPageSource.match(/\.edit-keys \.cat-box[^{]*\{([^}]*)\}/)
-if (!keysRule) fail('键盘展开时分类区不让位', '缺 .edit-keys .cat-box 收窄规则')
-else if (heightOf([null, keysRule[1]]) >= heightOf(catBoxH)) fail('键盘展开时分类区没变矮', '.edit-keys .cat-box 应小于 .cat-box')
-else ok('键盘展开时分类区让位', heightOf([null, keysRule[1]]) + 'rpx < ' + heightOf(catBoxH) + 'rpx')
+// 高度不再固定 2.8 行：catBoxStyle 按键盘上沿实测，键盘收起后自然变高。
+if (!/:style="catBoxStyle"/.test(editPageSource) || !/function measureCategoryHeight/.test(editPageSource)) {
+  fail('分类区没有随键盘实测高度', '需要 :style="catBoxStyle" + measureCategoryHeight()')
+} else if (heightOf(catBoxH) !== 398) {
+  fail('分类区缺少 2.8 行兜底高度', '.cat-box / .cat-vscroll 需保留 398rpx 首屏兜底')
+} else ok('分类区高度随键盘实测', '398rpx 兜底 → 键盘收起后铺到键盘上沿，留 20rpx 间距')
+const catItemRule = editPageSource.match(/\.cat-item \{([^}]*)\}/)
+if (!catItemRule || !/width:\s*20%/.test(catItemRule[1])) fail('分类一行不是 5 个', '.cat-item 须 width: 20%')
+else if (!/\.cat-name \{[^}]*white-space:\s*nowrap/.test(editPageSource)) fail('分类名会换行撑高', '.cat-name 须单行省略（white-space: nowrap + overflow: hidden + text-overflow: ellipsis）')
+else ok('分类一行 5 个且单行省略', 'width: 20%')
+// 顶栏固定且更矮；账户在分类标题右侧，转账账户单独成卡，键盘 meta 只留备注/日期。
+const topbarStart = editPageSource.indexOf('id="page-topbar"')
+const topbarEnd = editPageSource.indexOf('class="head-gap"', topbarStart)
+const topbarBlock = topbarStart >= 0 && topbarEnd > topbarStart ? editPageSource.slice(topbarStart, topbarEnd) : ''
+const typeBarRule = editPageSource.match(/\.type-bar \{([^}]*)\}/)
+const segTypeItemRule = editPageSource.match(/\.seg-type-item \{([^}]*)\}/)
+const catHeadStart = editPageSource.indexOf('class="cat-head-right"')
+const catBoxStart = editPageSource.indexOf('class="cat-box"')
+const metaStart = editPageSource.indexOf('class="meta-row"')
+const metaEnd = editPageSource.indexOf('class="keypad-head"', metaStart)
+const metaBlock = metaStart >= 0 && metaEnd > metaStart ? editPageSource.slice(metaStart, metaEnd) : ''
+const transferCardStart = editPageSource.indexOf('class="card transfer-card"')
+const transferCardEnd = editPageSource.indexOf('class="card tx-edit-card"', transferCardStart)
+const transferCardBlock = transferCardStart >= 0 && transferCardEnd > transferCardStart ? editPageSource.slice(transferCardStart, transferCardEnd) : ''
+const subStart = editPageSource.indexOf('class="sub-block keypad-sub"')
+const noteStart = metaBlock.indexOf('class="note-input"')
+const dateStart = metaBlock.indexOf('openCalendar')
+const selectParentBlock = editPageSource.slice(editPageSource.indexOf('function selectParent('), editPageSource.indexOf('function selectParentOnly('))
+if (/cat-ai|ai-collapsed|note-hscroll/.test(editPageSource)) {
+  fail('已下线功能的样式残留', 'AI 入口 / 常用备注 chips 已在 v2 删除，不许留 .cat-ai / .ai-collapsed / .note-hscroll')
+} else if (topbarStart < 0 || !/:style="barStyle"/.test(topbarBlock) || !typeBarRule || !/position:\s*fixed/.test(typeBarRule[1])) {
+  fail('支出/收入类型切换没有固定', '#page-topbar 需 :style="barStyle"，.type-bar 需 position: fixed')
+} else if (!/class="head-gap"/.test(editPageSource) || !/function measureHead/.test(editPageSource) || !/headPad\.value = Math\.ceil/.test(editPageSource)) {
+  fail('固定顶栏没有量高让位', '需要 .head-gap + measureHead() + headPad 写回')
+} else if (!/\.edit-page \{[^}]*padding-top:\s*0/.test(editPageSource) || !/\.seg-type-item \{[^}]*font-size:\s*24rpx/.test(editPageSource) || !/\.seg-type-item \{[^}]*min-height:\s*36px/.test(editPageSource)) {
+  fail('顶栏没有压矮', '.edit-page 取消 40rpx 顶部内边距，.seg-type-item 用 24rpx 字号 + 36px 固定高度')
+} else if (!/\.seg-type-item \{[^}]*min-height:\s*36px/.test(editPageSource) || !/\.cat-account-hit \{[^}]*min-height:\s*32px/.test(editPageSource) || editPageSource.includes('.seg-type .seg-type-item')) {
+  fail('紧凑高度被热区下限覆盖', '把 .seg-type-item / .cat-account-hit 的固定高写在 40px/44px 热区规则之后；不要用后代选择器（App uvue 不支持）')
+} else if (catHeadStart < 0 || catBoxStart < 0 || catHeadStart > catBoxStart || !/cat-account-chip/.test(editPageSource.slice(catHeadStart, catBoxStart))) {
+  fail('账户没有移到分类标题右侧', '需要 .cat-head-right + .cat-account-chip，且位于 .cat-box 之前')
+} else if (metaBlock.includes('onAccountChange') || metaBlock.includes('onToAccountChange')) {
+  fail('键盘区还留着账户选择', '.meta-row 只保留备注/日期；账户必须在分类标题或转账卡里')
+} else if (transferCardStart < 0 || transferCardStart > metaStart || !transferCardBlock.includes("t('edit.fromAccount')") || !transferCardBlock.includes('onAccountChange') || !transferCardBlock.includes('onToAccountChange')) {
+  fail('转账账户没有正文卡片', '需要 .transfer-card 放在正文，包含转出/转入 picker；不要塞回 .meta-row')
+} else if (subStart < 0 || subStart > metaStart || subStart < editPageSource.indexOf('class="keypad"')) {
+  fail('小类不在备注行上方', '小类块必须在 .keypad 内、.meta-row 之前')
+} else if (noteStart < 0 || dateStart < 0 || !(noteStart < dateStart)) {
+  fail('备注/日期不是一行', '.meta-row 内顺序必须是备注 → 日期')
+} else if (selectParentBlock.includes('keypadOpen.value = false')) {
+  fail('切换大类还在收键盘', 'selectParent 不许再写 keypadOpen.value = false')
+} else if (!/\.note-input \{[^}]*flex:\s*1/.test(editPageSource) || !/\.chip-tx \{[^}]*text-overflow:\s*ellipsis/.test(editPageSource)) {
+  fail('备注行会挤爆或截断', '备注需 flex: 1，账户文字需单行省略')
+} else if (!editPageSource.includes('calc(820rpx + env(safe-area-inset-bottom))')) {
+  fail('键盘展开时页面底部留白不足', '.edit-keys padding-bottom 需为 calc(820rpx + env(safe-area-inset-bottom))')
+} else ok('固定顶栏 + 账户在分类标题', '类型切换固定且压矮，支出/收入账户在分类标题右侧，转账账户在正文卡片，键盘 meta 只留备注/日期')
 
-// 首屏总预算：键盘展开后 chips 行必须整行站在键盘上方，靠这三处让位，缺一处就会压掉半行。
-const aiEntry = editPageSource.match(/class="tiny cat-ai"/)
-if (!aiEntry) {
-  fail('AI 入口又变回整行条', 'AI 入口必须放在分类卡表头（.cat-ai），不许独占一行挤首屏')
-} else if (/.ai-collapsed \{/.test(editPageSource)) {
-  fail('AI 折叠条样式残留', '.ai-collapsed 已废弃，入口在表头，样式应删除')
-} else if (!/\.edit-keys \.chips \{/.test(editPageSource) || !/\.edit-keys \.sub-block \{/.test(editPageSource)) {
-  fail('键盘展开时首屏没继续让位', '缺 .edit-keys .chips / .edit-keys .sub-block 收紧规则')
-} else if (!/\.edit-keys \.sub-head \{[^}]*display:\s*none/.test(editPageSource)) {
-  fail('键盘展开时细分块标题不让位', '.edit-keys .sub-head 需 display: none，否则备注框被键盘压住')
-} else if (!/\.edit-keys \.note-hscroll \{[^}]*display:\s*none/.test(editPageSource) || !/class="hscroll note-hscroll"/.test(editPageSource)) {
-  fail('键盘展开时常用备注 chips 半截露头', '备注 chips 要单独挂 .note-hscroll 并键盘态 display: none，别把细分块 hscroll 一起藏掉')
-} else ok('首屏给 chips 行让位', 'AI 入口在表头 + 键盘态收紧 + 备注 chips 收走')
+// 日期必须走自绘日历：原生 picker 在 H5/小程序两端样式不可控，且选完会闪一下。
+if (/mode="date"/.test(editPageSource) || !/class="cal-grid"/.test(editPageSource) || !/\.cal-sheet \{/.test(editPageSource)) {
+  fail('日期控件不是自绘日历', '需要 .cal-sheet + .cal-grid，且模板里不许出现 mode="date"')
+} else if (!/\.cal-cell \{[^}]*width:\s*14\.28/.test(editPageSource)) {
+  fail('日历没锁 7 列', '.cal-cell 必须 width: 14.2857%（flex: 1 会被 31 天挤成 8 列）')
+} else if (!editPageSource.includes('pickCalDay(-3)') || !editPageSource.includes('calendar.beforeYesterday') || !editPageSource.includes('calendar.yesterday')) {
+  fail('日期快捷项缺失', '日历底部要有前天/昨天/今天三项')
+} else if (!editPageSource.includes('cal-nav-chevron-left') || !editPageSource.includes('cal-nav-chevron-right')) {
+  fail('日期翻月箭头不是自绘', '翻月箭头要用 .cal-nav-chevron 的 V 形，避免字体左右边距导致偏心')
+} else if (!/\.cal-nav-chevron-left\s*\{[^}]*translateX\(4rpx\)/.test(editPageSource) || !/\.cal-nav-chevron-right\s*\{[^}]*translateX\(-4rpx\)/.test(editPageSource)) {
+  fail('翻月箭头没做视觉居中', 'V 形重心偏向尖端，左右各要 translateX(±4rpx) 抵消')
+} else if (!/\.cal-sheet \{[^}]*env\(safe-area-inset-bottom\)/.test(editPageSource)) {
+  fail('日历底部没吃安全区', '.cal-sheet 的 padding-bottom 要加 env(safe-area-inset-bottom)')
+} else ok('日期走自绘日历', '7 列栅格 + 自绘居中翻月 + 前天/昨天/今天 + 底部安全区，选完即时回填 chip')
 
-// 容器的底和它内部横向滚动渐隐必须同色：白渐隐压在有色底上会啃出一个白方块。
-const tintedFades = [[/\.sub-block \{([^}]*)\}/, /\.sub-block \.hscroll-fade \{([^}]*)\}/, '细分带']]
-for (const [bgRe, fadeRe, label] of tintedFades) {
-  const bg = bgRe.exec(editPageSource)
-  const fade = fadeRe.exec(editPageSource)
-  const bgVar = bg && /background-color:\s*var\((--[a-z0-9-]+)\)/.exec(bg[1])
-  const grads = fade && /linear-gradient\(([^;]*)\)/.exec(fade[1])
-  const vars = grads ? [...grads[1].matchAll(/var\((--[a-z0-9-]+)\)/g)] : []
-  const fadeEnd = vars.length ? [null, vars[vars.length - 1][1]] : null
-  if (!bg || !fade) fail(label + '缺底色或渐隐规则', label + '需同时定义 background-color 与内部 .hscroll-fade')
-  else if (!bgVar || !fadeEnd || bgVar[1] !== fadeEnd[1]) fail(label + '渐隐颜色与底色不一致', label + '底色 ' + (bgVar ? bgVar[1] : '?') + ' 与渐隐末端 ' + (fadeEnd ? fadeEnd[1] : '?') + ' 必须同色，否则白方块切入色带')
-  else ok(label + '渐隐与底色同色', bgVar[1])
-}
+// 标签 chip 必须是胶囊：弯角写回固定 rpx 会退回圆角矩形。
+const chipRule = editPageSource.match(/\n\t\.chip \{([^}]*)\}/)
+const chipRadius = chipRule && /border-radius:\s*([^;]+);/.exec(chipRule[1])
+if (!chipRadius) fail('标签 chip 没有弯角令牌', '.chip 需显式 border-radius: 999rpx')
+else if (!/^999rpx$/.test(chipRadius[1].trim())) fail('标签 chip 不是胶囊', '.chip border-radius 应为 999rpx，当前 ' + chipRadius[1].trim())
+else ok('标签 chip 是胶囊', '999rpx')
+
+// 小分类胶囊必须和日期/账户 chip 同款（56rpx 高、--surface-2 底、18rpx 内边距），不再套灰色底板；热区留在 .sub-hit。
+const subChipRule = editPageSource.match(/\.sub-chip \{([^}]*)\}/)
+if (!subChipRule || !/height:\s*56rpx/.test(subChipRule[1]) || !/background-color:\s*var\(--surface-2\)/.test(subChipRule[1]) || !/padding-left:\s*18rpx/.test(subChipRule[1]) || !/padding-right:\s*18rpx/.test(subChipRule[1])) {
+  fail('小分类胶囊未对齐日期标签', '.sub-chip 需 56rpx 高、18rpx 左右内边距、--surface-2 底，和 .chip 同款')
+} else if (/\.sub-block \{[^}]*background-color:/.test(editPageSource)) {
+  fail('小分类仍套灰色底板', '.sub-block 不许再铺 --surface-2 底板，灰底由 .sub-chip 胶囊自己承载')
+} else if (!/\.sub-hit, \.sub-only/.test(editPageSource)) {
+  fail('小分类触控热区未保留', '.sub-hit 需 min-height: 40px，不能把 40px 下限加在 .sub-chip 视觉胶囊上')
+} else ok('小分类是日期标签同款胶囊', '56rpx 高 / --surface-2 底 / 热区在 .sub-hit')
 
 // 长金额（¥ 777777777.00）不能把键盘头部撑成两行：金额必须单行 + 按长度降字号。
 const amountRule = editPageSource.match(/\.keypad-amount \{([^}]*)\}/)
@@ -360,8 +415,6 @@ if (!/\.key-save-off \{/.test(editPageSource) || !/const canSubmit = computed/.t
 // 触控热区：文本型小按钮靠纵向 padding 撑到 44px，不能是 4rpx 的贴字热区。
 const tapTargets = [
   { cls: 'sub-only', min: 12 },
-  { cls: 'note-setting', min: 12 },
-  { cls: 'tag-add', min: 12 },
 ]
 const thinTap = tapTargets.filter((item) => {
   const block = editPageSource.match(new RegExp('\\.' + item.cls + ' \\{([^}]*)\\}'))
@@ -374,8 +427,8 @@ else fail('文本小按钮热区偏小', thinTap.map((i) => i.cls).join(', ') + 
 const endHide = [
   { label: '分类区', re: /v-if="!catAtEnd"/, hint: '分类区底部渐隐未按 catAtEnd 收掉' },
   {
-    label: '横滑三行',
-    re: /v-if="!subAtEnd"[\s\S]*?v-if="!suggestAtEnd"[\s\S]*?v-if="!tagAtEnd"/,
+    label: '细分横滑',
+    re: /v-if="!subAtEnd"/,
     hint: '横滑渐隐未按 atEnd 收掉',
   },
   { label: '测量', re: /uni\.createSelectorQuery\(\)/, hint: '缺 createSelectorQuery 测量可视宽' },
@@ -384,7 +437,7 @@ const endHide = [
 for (const item of endHide) {
   if (!item.re.test(editPageSource)) fail('渐隐到尽头不收', item.hint)
 }
-if (endHide.every((item) => item.re.test(editPageSource))) ok('渐隐随滚动到尽头收掉', 'catAtEnd / sub/suggest/tagAtEnd + createSelectorQuery 测量')
+if (endHide.every((item) => item.re.test(editPageSource))) ok('渐隐随滚动到尽头收掉', 'catAtEnd / subAtEnd + createSelectorQuery 测量')
 for (const cls of ['--surface-0', '--surface-2-0']) {
   const themed = ['theme-light', 'theme-dark'].every((theme) => {
     const m = appSource.match(new RegExp('\\.' + theme + ' \\{([^}]*)\\}', 's'))
@@ -393,6 +446,32 @@ for (const cls of ['--surface-0', '--surface-2-0']) {
   if (!themed) fail('渐隐色变量缺主题', cls + ' 必须在 .theme-light / .theme-dark 都有')
   else ok('渐隐色变量双主题齐全', cls)
 }
+
+// ---------- 6.1 按钮：统一走 .btn 基础类 ----------
+// 小程序端 button 自带 padding: 0 14px 且 justify-content: flex-start，H5 则是自绘内层
+// .uni-button-text 居中；不套一层 .btn 时两端文字会各偏几像素（用户实测截图可见）。
+// .btn 负责 flex 居中 + 清零左右内边距，颜色/尺寸仍由 .btn-primary / .btn-soft / 页面类覆盖。
+const btnRule = appSource.match(/\.btn \{([^}]*)\}/)
+if (!btnRule) fail('缺 .btn 基础类', 'App.uvue 需定义 .btn（flex 居中 + padding 0）')
+else {
+  const need = ['display: flex', 'justify-content: center', 'align-items: center', 'padding-left: 0', 'padding-right: 0']
+  const miss = need.filter((n) => !btnRule[1].replace(/\s+/g, ' ').includes(n))
+  if (miss.length) fail('.btn 居中不全', '缺 ' + miss.join(' / '))
+  else ok('.btn 基础类居中', need.join(' / '))
+}
+const bareButtons = []
+let buttonCount = 0
+for (const file of uvues) {
+  const src = fs.readFileSync(file, 'utf8')
+  for (const m of src.matchAll(/<button\b[^>]*>/g)) {
+    buttonCount++
+    const cls = (m[0].match(/\sclass="([^"]*)"/) || [])[1] || ''
+    if (!/(^|\s)btn(\s|$)/.test(cls)) bareButtons.push(path.relative(frontend, file) + ' → ' + m[0].slice(0, 60).replace(/\s+/g, ' '))
+  }
+}
+if (buttonCount === 0) warn('没找到任何 button', '按钮契约无从校验')
+else if (bareButtons.length) fail('按钮缺 .btn 类', bareButtons.length + ' 处：' + bareButtons.slice(0, 5).join(' | '))
+else ok('所有按钮都带 .btn 类', buttonCount + ' 个 button')
 
 // ---------- 6.2 toast 统一入口 ----------
 // H5 运行时（uni-app x 蒸汽模式）的 uni.showToast 不会在 duration 到期后收起弹层，
@@ -630,6 +709,19 @@ for (const file of pageFiles) {
   }
 }
 if (!noTheme) ok('所有页面挂 themeClass', pageFiles.length + ' 页')
+// 用到底栏的页面必须显式 import：uni-app x 蒸汽模式不做 easycom 自动注册，
+// 只在模板里写 <dango-tab-bar> 会被小程序当成未知标签静默丢掉（2026-12-11 分类页真踩过）
+const tabImportBug = []
+const TAB_TAG = "<dango-tab-bar"
+const TAB_IMPORT = "import DangoTabBar from '@/components/DangoTabBar.uvue'"
+for (const file of pageFiles) {
+  const src = fs.readFileSync(file, "utf8")
+  if (!src.includes(TAB_TAG)) continue
+  if (!src.includes(TAB_IMPORT)) tabImportBug.push(relOf(file))
+}
+if (tabImportBug.length === 0) ok("底栏组件都显式 import", "模板用到就必须 import")
+else for (const f of tabImportBug) fail("底栏组件没 import", f + " → 小程序会当未知标签丢掉")
+
 
 // ② 字号只允许 13 档：之前散成 23 档（18/21/23/25/27…）视觉上毫无层级
 const FONT_SIZES = new Set(['20', '22', '24', '26', '28', '30', '32', '36', '40', '44', '56', '60', '76'])
@@ -646,8 +738,9 @@ for (const file of uvues) {
 }
 if (!offScale) ok('字号只用白名单档位', FONT_SIZES.size + ' 档')
 
-// ③ 四个 tab 页必须支持下拉刷新：列表页只能靠下拉才知道数据变了
-const TAB_PAGES = ['pages/index/index', 'pages/list/list', 'pages/stats/stats', 'pages/mine/mine']
+// ③ tab 页必须支持下拉刷新：列表页只能靠下拉才知道数据变了
+// v2 是 4 个 tab 落地页（账单 / 分类 / 统计 / 我的；index 已并入 stats）
+const TAB_PAGES = ['pages/list/list', 'pages/categories/categories', 'pages/stats/stats', 'pages/mine/mine']
 let noPull = 0
 for (const tab of TAB_PAGES) {
   const entry = (pages && Array.isArray(pages.pages) ? pages.pages : []).find((p) => p.path === tab)
@@ -721,6 +814,35 @@ for (const [label, names] of [['h5-smoke.mjs', smokeNames], ['h5-layout.mjs', la
   }
 }
 if (!e2eGap) ok('e2e 覆盖全部页面', pageTuples.length + ' 页 × 冒烟 + 布局')
+
+// ⑧ 报表日历：日 / 周点日期只原地切换下方流水，且不再有「明细」入口；年视图顶部月份格子只展示、不切日账单，
+// 下方 12 个月账单合计按 12→1 月倒序，点月份行进只读明细页（bills?month=YYYY-MM）。bills 页继续支持区间查询。
+const calendarSource = read('components/ReportCalendar.uvue')
+const billsSource = read('pages/bills/bills.uvue')
+const pickCellBody = (calendarSource.match(/function pickCell[\s\S]*?\n\t\}/) || [''])[0]
+const openMonthBody = (calendarSource.match(/function openMonth[\s\S]*?\n\t\}/) || [''])[0]
+const calendarTemplate = (calendarSource.match(/<template>[\s\S]*?<\/template>/) || [''])[0]
+if (!pickCellBody || pickCellBody.includes('navigateTo') || !pickCellBody.includes('loadItems(date, date)')) {
+  fail('日历点日期未原地切换账单', 'pickCell 应只设置 selectedDate 并 loadItems(date, date)')
+} else if (!calendarSource.includes('selectedDate.value = \'\'') || !calendarSource.includes('day-picked') || !calendarSource.includes('week-picked')) {
+  fail('日历选中日期未高亮或切区间未清选中', '需有 selectedDate 清理与选中态 class')
+} else if (!calendarTemplate.includes("t('calendar.dayTab')") || calendarTemplate.includes("t('index.details')") || !calendarTemplate.includes('openMonth')) {
+  fail('日 / 周账单仍有明细入口或「日」标签未换', '内层切换用 calendar.dayTab，模板不得再出现 index.details')
+} else if (!openMonthBody || !openMonthBody.includes('/pages/bills/bills?month=')) {
+  fail('年视图月份项未跳明细页', 'openMonth 应跳 /pages/bills/bills?month=YYYY-MM')
+} else if (!calendarSource.includes('cell.expenseCents') || !calendarSource.includes('cell.incomeCents') || !calendarSource.includes("t('calendar.monthlySummary')")) {
+  fail('年视图下方未按月合计', 'yearCells 需带 expenseCents / incomeCents / count，模板按月渲染')
+} else if (calendarTemplate.includes('@click="pickYearMonth') || calendarSource.includes('function pickYearMonth')) {
+  fail('年视图月份格子仍会切回日账单', '年格子不应绑定 pickYearMonth 或保留该跳转函数')
+} else if (!calendarSource.includes('const monthRows = computed') || !calendarSource.includes('rows.reverse()') || !calendarTemplate.includes('v-for="(cell, index) in monthRows"') || !calendarTemplate.includes("'month-row-last': index === 11")) {
+  fail('年视图月份合计未按 12~1 月排序', '下方合计使用 monthRows 倒序，最后一行无分隔线')
+} else if (!billsSource.includes('readParam(options.start_date)') || !billsSource.includes('readParam(options.end_date)') || !billsSource.includes('filters.start_date = startDate.value') || !billsSource.includes('filters.end_date = endDate.value') || !billsSource.includes('listMonth = \'\'') || !billsSource.includes('api.transactions.list(listMonth')) {
+  fail('明细页未支持日期区间', 'bills.uvue 需读取并在区间模式用 start_date / end_date 查询（month 传空）')
+} else if (!billsSource.includes('{{ periodLabel }}') || !billsSource.includes('<tx-detail-sheet')) {
+  fail('明细页头部或明细卡缺失', 'bills.uvue 需显示区间标签并保留 TxDetailSheet')
+} else {
+  ok('日 / 周无明细入口 + 年按月合计倒序跳明细', '年格子仅展示，月合计 12→1 月，点行进明细')
+}
 
 // ---------- 汇总 ----------
 console.log('')

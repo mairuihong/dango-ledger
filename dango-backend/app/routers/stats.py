@@ -7,14 +7,15 @@
 from __future__ import annotations
 
 import calendar
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 
 from ..db import Database, current_month, month_range, shift_month
 from ..deps import get_current_user, get_db, get_ledger_id
-from ..schemas import MONTH_PATTERN
+from ..errors import AppError
+from ..schemas import DATE_PATTERN, MONTH_PATTERN
 from .budgets import _carry_in
 
 router = APIRouter(prefix="/stats", tags=["统计"])
@@ -51,11 +52,45 @@ def _category_items(
     end: str,
     kind: str,
     total: int,
+    group: Literal["parent", "sub"] = "parent",
 ) -> list[dict[str, Any]]:
-    """按分类汇总某一收支方向，返回前端图表直接可用的结构。"""
+    """按分类汇总某一收支方向，返回前端图表直接可用的结构。
 
-    # 二级分类按父分类汇总：报表和图表的粒度保持在一级分类，
-    # 记账时选「奶茶」仍然归到「餐饮」那一栏。
+    group="parent"（默认）把二级分类上卷到一级分类，报表粒度停在「餐饮」「交通」；
+    group="sub" 保持记账时选中的具体分类（「奶茶」单独一行），并带上 parent_id，
+    前端可以据此再点回大类。
+    """
+
+    if group == "sub":
+        rows = db.fetchall(
+            f"""
+            SELECT
+                c.id AS category_id,
+                c.name AS name,
+                c.i18n_key AS i18n_key,
+                c.icon AS icon,
+                c.color AS color,
+                c.parent_id AS parent_id,
+                pc.name AS parent_name,
+                pc.i18n_key AS parent_i18n_key,
+                SUM(t.amount) AS amount,
+                COUNT(*) AS count
+            FROM transactions t
+            LEFT JOIN categories c
+                   ON c.id = t.category_id
+                  AND (c.user_id = t.user_id OR c.user_id = '__system__')
+            LEFT JOIN categories pc
+                   ON pc.id = c.parent_id
+                  AND pc.deleted_at IS NULL
+            WHERE {_STATS_FILTER}
+              AND t.type = ?
+            GROUP BY t.category_id
+            ORDER BY amount DESC, name ASC
+            """,
+            (user_id, start, end, kind),
+        )
+        return _build_items(rows, total, with_parent=True)
+
     rows = db.fetchall(
         f"""
         SELECT
@@ -81,24 +116,35 @@ def _category_items(
         (user_id, start, end, kind),
     )
 
+    return _build_items(rows, total, with_parent=False)
+
+
+def _build_items(rows: list[Any], total: int, with_parent: bool) -> list[dict[str, Any]]:
+    """把聚合行转成前端直接可渲染的分类条目（含占比与父子信息）。"""
+
     items: list[dict[str, Any]] = []
     for row in rows:
         amount = int(row["amount"])
         percent = round(amount * 100 / total, 2) if total > 0 else 0.0
         # 没有分类（或分类已删除）的流水归到「未分类」，前端按 uncategorized 翻译
         i18n_key = row["i18n_key"] or ("uncategorized" if row["category_id"] is None else "")
-        items.append(
-            {
-                "category_id": row["category_id"],
-                "name": row["name"] or "未分类",
-                "i18n_key": i18n_key,
-                "icon": row["icon"] or "❓",
-                "color": row["color"] or "#9E9E9E",
-                "amount": amount,
-                "percent": percent,
-                "count": int(row["count"]),
-            }
-        )
+        item: dict[str, Any] = {
+            "category_id": row["category_id"],
+            "name": row["name"] or "未分类",
+            "i18n_key": i18n_key,
+            "icon": row["icon"] or "❓",
+            "color": row["color"] or "#9E9E9E",
+            "amount": amount,
+            "percent": percent,
+            "count": int(row["count"]),
+        }
+        if with_parent:
+            parent_id = row["parent_id"]
+            item["parent_id"] = parent_id
+            item["parent_name"] = row["parent_name"] or ""
+            item["parent_i18n_key"] = row["parent_i18n_key"] or ""
+            item["is_sub"] = parent_id is not None and str(parent_id) != ""
+        items.append(item)
     return items
 
 
@@ -301,6 +347,7 @@ def overview(
 def category_breakdown(
     month: str | None = Query(default=None, pattern=MONTH_PATTERN),
     kind: Literal["expense", "income"] = Query(default="expense"),
+    group: Literal["parent", "sub"] = Query(default="parent"),
     user: dict[str, Any] = Depends(get_current_user),
     ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
@@ -322,115 +369,99 @@ def category_breakdown(
         "month": target_month,
         "kind": kind,
         "total": total,
-        "items": _category_items(db, user_id, start, end, kind, total),
+        "group": group,
+        "items": _category_items(db, user_id, start, end, kind, total, group),
     }
 
 
-# 维度汇总：把同一段区间内的流水按账户 / 标签 / 周 / 星期几之类的口径拆开。
-# 不同维度的「占比」基数算得不一样：账户维度不会重复计（一笔流水只有一账户，未绑定单独一栏），
-# 标签维度一笔流水挂多个标签时会各计一次，所以总额可能大于区间支出总额，前端只拿它排序与占比。
-_DIMENSION_SQL: dict[str, str] = {
-    "account": """
-        SELECT COALESCE(a.id, 'unbound') AS key,
-               COALESCE(a.name, '') AS label,
-               SUM(t.amount) AS amount,
-               COUNT(*) AS count
-        FROM transactions t
-        LEFT JOIN accounts a ON a.id = t.account_id
-        WHERE {filters} AND t.type = ?
-        GROUP BY COALESCE(a.id, 'unbound')
-        ORDER BY amount DESC
-    """,
-    "tag": """
-        SELECT tt.tag AS key,
-               tt.tag AS label,
-               SUM(t.amount) AS amount,
-               COUNT(*) AS count
-        FROM transactions t
-        JOIN transaction_tags tt
-          ON tt.transaction_id = t.id AND tt.user_id = t.user_id
-        WHERE {filters} AND t.type = ?
-        GROUP BY tt.tag
-        ORDER BY amount DESC
-    """,
-    "week": """
-        SELECT strftime('%W', t.occurred_at) AS key,
-               strftime('%W', t.occurred_at) AS label,
-               SUM(t.amount) AS amount,
-               COUNT(*) AS count
-        FROM transactions t
-        WHERE {filters} AND t.type = ?
-        GROUP BY key
-        ORDER BY key ASC
-    """,
-    "weekday": """
-        SELECT strftime('%w', t.occurred_at) AS key,
-               strftime('%w', t.occurred_at) AS label,
-               SUM(t.amount) AS amount,
-               COUNT(*) AS count
-        FROM transactions t
-        WHERE {filters} AND t.type = ?
-        GROUP BY key
-        ORDER BY key ASC
-    """,
-}
-
-
-@router.get("/dimensions", summary="按账户 / 标签 / 周 / 星期几拆解收支")
-def dimension_breakdown(
-    dimension: Literal["account", "tag", "week", "weekday"] = Query(default="account"),
-    kind: Literal["expense", "income"] = Query(default="expense"),
-    month: str | None = Query(default=None, pattern=MONTH_PATTERN),
-    months: int | None = Query(default=None, ge=1, le=36),
+@router.get("/daily", summary="区间每日收支（周 / 月 / 年共用）")
+def daily_range(
+    start_date: str = Query(pattern=DATE_PATTERN),
+    end_date: str = Query(pattern=DATE_PATTERN),
     user: dict[str, Any] = Depends(get_current_user),
     ledger_id: str = Depends(get_ledger_id),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    """维度汇总：默认按当月，传 months=N 会覆盖 month，取最近 N 个月。"""
+    """返回 [start_date, end_date] 闭区间内每一天的收支，缺失的日期补 0。
+
+    日历页的「周 / 月 / 年」三种视图都吃这一个接口，避免前端按视图各写一套聚合。
+    """
 
     user_id = ledger_id
-    if months:
-        end_month = current_month()
-        start_month = shift_month(end_month, -(months - 1))
-        start = f"{start_month}-01"
-        end = f"{shift_month(end_month, 1)}-01"
-        label = f"{start_month}~{end_month}"
-    else:
-        target_month = month or current_month()
-        start, end = month_range(target_month)
-        label = target_month
+    try:
+        start = date.fromisoformat(start_date)
+        end = date.fromisoformat(end_date)
+    except ValueError as exc:
+        raise AppError(
+            "stats.date_invalid",
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "日期格式必须是 YYYY-MM-DD",
+        ) from exc
+    if start > end:
+        raise AppError(
+            "stats.date_range_invalid",
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "start_date 不能晚于 end_date",
+        )
+    if (end - start).days > 366:
+        raise AppError(
+            "stats.date_range_too_long",
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "区间最长一年",
+        )
 
-    filters = """t.ledger_id = ? AND t.deleted_at IS NULL
-        AND t.type IN ('income', 'expense')
-        AND t.occurred_at >= ? AND t.occurred_at < ?"""
+    end_exclusive = (end + timedelta(days=1)).isoformat()
     rows = db.fetchall(
-        _DIMENSION_SQL[dimension].format(filters=filters),
-        (user_id, start, end, kind),
+        f"""
+        SELECT
+            substr(t.occurred_at, 1, 10) AS date,
+            COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0)
+                AS income,
+            COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0)
+                AS expense,
+            COUNT(*) AS count
+        FROM transactions t
+        WHERE {_STATS_FILTER}
+        GROUP BY substr(t.occurred_at, 1, 10)
+        ORDER BY date ASC
+        """,
+        (user_id, start_date, end_exclusive),
     )
+    by_day = {row["date"]: row for row in rows}
 
-    total = sum(int(row["amount"]) for row in rows)
-    items: list[dict[str, Any]] = []
-    for row in rows:
-        amount = int(row["amount"])
-        key = str(row["key"] or "")
-        raw_label = str(row["label"] or "")
-        i18n_key = "unbound_account" if dimension == "account" and key == "unbound" else ""
-        items.append(
+    daily: list[dict[str, Any]] = []
+    total_income = 0
+    total_expense = 0
+    total_count = 0
+    cursor = start
+    while cursor <= end:
+        key = cursor.isoformat()
+        row = by_day.get(key)
+        day_income = int(row["income"]) if row is not None else 0
+        day_expense = int(row["expense"]) if row is not None else 0
+        day_count = int(row["count"]) if row is not None else 0
+        total_income += day_income
+        total_expense += day_expense
+        total_count += day_count
+        daily.append(
             {
-                "key": key,
-                "label": "" if i18n_key else (raw_label or key),
-                "i18n_key": i18n_key,
-                "amount": amount,
-                "percent": round(amount * 100 / total, 2) if total > 0 else 0.0,
-                "count": int(row["count"]),
+                "date": key,
+                "income": day_income,
+                "expense": day_expense,
+                "balance": day_income - day_expense,
+                "count": day_count,
             }
         )
+        cursor += timedelta(days=1)
+
     return {
-        "dimension": dimension,
-        "kind": kind,
-        "range": label,
-        "total": total,
-        "items": items,
+        "start_date": start_date,
+        "end_date": end_date,
+        "income": total_income,
+        "expense": total_expense,
+        "balance": total_income - total_expense,
+        "count": total_count,
+        "daily": daily,
     }
 
 
@@ -485,87 +516,4 @@ def monthly_trend(
         "start_month": start_month,
         "end_month": end_month,
         "items": items,
-    }
-
-
-@router.get("/annual", summary="年度报告")
-def annual_report(
-    year: int | None = Query(default=None, ge=1970, le=2999),
-    detail_limit: int = Query(default=8, ge=1, le=30),
-    user: dict[str, Any] = Depends(get_current_user),
-    ledger_id: str = Depends(get_ledger_id),
-    db: Database = Depends(get_db),
-) -> dict[str, Any]:
-    """整年汇总：12 个月收支、分类排行、笔数与最大月份。"""
-
-    user_id = ledger_id
-    target_year = year or int(current_month()[:4])
-    start = f"{target_year}-01-01"
-    end = f"{target_year + 1}-01-01"
-
-    summary = db.fetchone(
-        f"""
-        SELECT
-            COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0)
-                AS income,
-            COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0)
-                AS expense,
-            COUNT(*) AS transaction_count
-        FROM transactions t
-        WHERE {_STATS_FILTER}
-        """,
-        (user_id, start, end),
-    )
-    income = int(summary["income"]) if summary is not None else 0
-    expense = int(summary["expense"]) if summary is not None else 0
-    count = int(summary["transaction_count"]) if summary is not None else 0
-
-    month_rows = db.fetchall(
-        f"""
-        SELECT
-            substr(t.occurred_at, 1, 7) AS month,
-            COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0)
-                AS income,
-            COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0)
-                AS expense
-        FROM transactions t
-        WHERE {_STATS_FILTER}
-        GROUP BY substr(t.occurred_at, 1, 7)
-        ORDER BY month ASC
-        """,
-        (user_id, start, end),
-    )
-    by_month = {row["month"]: row for row in month_rows}
-
-    months: list[dict[str, Any]] = []
-    for index in range(12):
-        month_key = f"{target_year}-{index + 1:02d}"
-        row = by_month.get(month_key)
-        month_income = int(row["income"]) if row is not None else 0
-        month_expense = int(row["expense"]) if row is not None else 0
-        months.append(
-            {
-                "month": month_key,
-                "income": month_income,
-                "expense": month_expense,
-                "balance": month_income - month_expense,
-            }
-        )
-
-    expense_items = _category_items(db, user_id, start, end, "expense", expense)
-    income_items = _category_items(db, user_id, start, end, "income", income)
-    busiest = max(months, key=lambda item: item["expense"]) if months else None
-
-    return {
-        "year": target_year,
-        "income": income,
-        "expense": expense,
-        "balance": income - expense,
-        "transaction_count": count,
-        "monthly_avg_expense": int(round(expense / 12)) if expense else 0,
-        "months": months,
-        "expense_categories": expense_items[:detail_limit],
-        "income_categories": income_items[:detail_limit],
-        "top_expense_category": expense_items[0] if expense_items else None,
-        "busiest_month": busiest if busiest and busiest["expense"] > 0 else None,
     }

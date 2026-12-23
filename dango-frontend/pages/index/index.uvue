@@ -1,90 +1,105 @@
 <template>
-	<view class="page" :class="themeClass">
+	<view class="page" id="page-root" :class="themeClass">
 		<view class="page-fill"></view>
 		<net-banner></net-banner>
+		<!-- 月份切换：固定在顶部，下面内容自己滚 -->
+		<view class="topbar" id="page-topbar" :style="barStyle">
+			<view class="month-bar">
+				<view class="hit-area" @click="prevMonth">
+					<view class="month-arrow"><view class="chev chev-left"></view></view>
+				</view>
+				<text class="month-title">{{ monthTitle(month) }}</text>
+				<view class="hit-area" @click="nextMonth">
+					<view class="month-arrow"><view class="chev chev-right"></view></view>
+				</view>
+			</view>
+		</view>
+		<view class="head-gap" :style="headStyle"></view>
+
 		<view v-if="offlineAt > 0" class="offline-bar">
 			<text class="offline-text">{{ t('common.offlineCache', { time: cacheClock(offlineAt) }) }}</text>
 		</view>
-		<view class="row-between page-head">
-			<view class="col">
-				<text class="page-title">{{ greeting }}</text>
-				<text class="page-sub">{{ t('index.monthExpense') }}</text>
-			</view>
-			<text class="head-link" @click="goList">{{ t('index.details') }}</text>
-		</view>
 
-		<view class="hero hero-home">
-			<image class="hero-mark" src="/static/icon/dango-mark.png" mode="aspectFit"></image>
-			<view class="hero-copy">
-				<text class="hero-num hero-num-home">{{ formatCents(summary.expense) }}</text>
-				<view class="hero-meta">
-					<view class="hero-meta-item">
-						<text class="hero-meta-label">{{ t('index.income') }}</text>
-						<text class="hero-meta-value">{{ formatCents(summary.income) }}</text>
-					</view>
-					<view class="hero-meta-item">
-						<text class="hero-meta-label">{{ t('index.balance') }}</text>
-						<text class="hero-meta-value">{{ formatCents(summary.balance) }}</text>
-					</view>
-					<view class="hero-meta-item">
-						<text class="hero-meta-label">{{ t('index.budgetLeft') }}</text>
-						<text class="hero-meta-value">{{ budget.amount > 0 ? formatCents(budgetLeft) : t('index.budgetUnset') }}</text>
-					</view>
+		<!-- 本月整体收支 -->
+		<view class="card overview-card">
+			<image class="overview-mark" src="/static/icon/dango-mark.png" mode="aspectFit"></image>
+			<view class="row-between">
+				<text class="tiny">{{ t('list.monthExpense') }}</text>
+				<text class="tiny link" @click="goBills">{{ t('index.details') }}</text>
+			</view>
+			<text class="overview-amount">{{ formatCents(ov.expense) }}</text>
+			<view class="overview-meta">
+				<view class="col meta-col">
+					<text class="tiny">{{ t('stats.monthIncome') }}</text>
+					<text class="meta-value income">{{ formatCents(ov.income) }}</text>
 				</view>
-				<view class="budget-track">
-					<view class="budget-fill" :style="'width:' + budgetPercent + '%'"></view>
+				<view class="col meta-col">
+					<text class="tiny">{{ t('index.balance') }}</text>
+					<text class="meta-value">{{ formatCents(ov.balance) }}</text>
+				</view>
+				<view class="col meta-col">
+					<text class="tiny">{{ t('index.avgDaily') }}</text>
+					<text class="meta-value">{{ formatCents(avgDaily) }}</text>
 				</view>
 			</view>
 		</view>
 
-		<view v-if="!auth.loggedIn" class="card login-card">
-			<view class="row">
-				<image class="login-mark" src="/static/icon/dango-mark.png" mode="aspectFit"></image>
-				<view class="col flex1">
-					<text class="title">{{ t('index.welcomeTitle') }}</text>
-					<text class="muted login-tip">{{ t('index.welcomeTip') }}</text>
+		<!-- 每日收支柱状图：支出/收入各自归一化，收入只有零星几天也不会被压成一条线 -->
+		<view class="card">
+			<view class="row-between">
+				<text class="section-title">{{ t('index.dailyTitle') }}</text>
+				<view class="legend">
+					<view class="legend-dot dot-expense"></view>
+					<text class="tiny">{{ t('list.typeExpense') }}</text>
+					<view class="legend-dot dot-income"></view>
+					<text class="tiny">{{ t('list.typeIncome') }}</text>
 				</view>
 			</view>
-			<button class="btn-primary login-btn" @click="goMine">{{ t('mine.loginTitle') }}</button>
+
+			<view class="chart">
+				<view v-for="day in days" :key="day.date" class="chart-col" @click="pick(day)">
+					<view class="bar-pair">
+						<view class="bar bar-expense" :class="{ 'bar-dim': picked !== '' && picked !== day.date }" :style="'height:' + barHeight(day.expense, maxExpense) + 'rpx'"></view>
+						<view class="bar bar-income" :class="{ 'bar-dim': picked !== '' && picked !== day.date }" :style="'height:' + barHeight(day.income, maxIncome) + 'rpx'"></view>
+					</view>
+				</view>
+			</view>
+			<view class="axis">
+				<view v-for="day in days" :key="day.date" class="axis-col">
+					<text v-if="showTick(day)" class="axis-text">{{ day.day }}</text>
+				</view>
+			</view>
+
+			<view class="pick-bar" :class="{ 'pick-bar-active': picked !== '' }">
+				<text class="pick-text">{{ pickText }}</text>
+			</view>
+			<empty-state v-if="ov.transaction_count === 0" :title="t('index.emptyTip')"></empty-state>
+			<login-hint></login-hint>
 		</view>
 
-		<template v-else>
-			<view class="quick-grid">
-				<view class="quick-item" @click="goCalendar">
-					<view class="quick-icon"><text class="icon-emoji">📅</text></view>
-					<text class="quick-text">{{ t('index.quickCalendar') }}</text>
+		<!-- 最近三日账单：卡片与账单页的分日分组一致，这里不做筛选 -->
+		<view class="recent-block">
+			<view class="row-between recent-head">
+				<text class="section-title">{{ t('index.recentThree') }}</text>
+				<text class="tiny link" @click="goBills">{{ t('index.all') }}</text>
+			</view>
+			<view v-if="recentGroups.length === 0" class="card recent-empty">
+				<text class="tiny">{{ t('index.recentThreeEmpty') }}</text>
+			</view>
+			<view v-for="group in recentGroups" :key="group.date">
+				<view class="day-head">
+					<text class="day-label">{{ group.label }}</text>
+					<text class="tiny">{{ t('list.groupSummary', { expense: formatCents(group.expense), income: formatCents(group.income) }) }}</text>
 				</view>
-				<view class="quick-item" @click="goAccounts">
-					<view class="quick-icon"><text class="icon-emoji">💰</text></view>
-					<text class="quick-text">{{ t('index.quickAccounts') }}</text>
-				</view>
-				<view class="quick-item" @click="goStats">
-					<view class="quick-icon"><text class="icon-emoji">📊</text></view>
-					<text class="quick-text">{{ t('index.quickStats') }}</text>
-				</view>
-				<view class="quick-item" @click="goCategories">
-					<view class="quick-icon"><text class="icon-emoji">🍡</text></view>
-					<text class="quick-text">{{ t('index.quickCategories') }}</text>
+				<view class="card day-card">
+					<transaction-row v-for="tx in group.items" :key="tx.id" :tx="tx"
+						@select="openDetail(tx)" @hold="openDetail(tx)" @edit="goEdit(tx.id)" @delete="confirmDelete(tx)"></transaction-row>
 				</view>
 			</view>
+		</view>
 
-			<view class="card recent-card">
-				<view class="row-between recent-head">
-					<text class="section-title">{{ t('index.recent') }}</text>
-					<text class="head-link" @click="goList">{{ t('index.all') }}</text>
-				</view>
-				<empty-state v-if="groups.length === 0" :title="t('index.emptyTip')"></empty-state>
-				<login-hint></login-hint>
-				<view v-for="group in groups" :key="group.date" class="day-group">
-					<view class="day-head">
-						<text class="day-label">{{ group.label }}</text>
-						<text class="tiny">{{ t('index.groupSummary', { expense: formatCents(group.expense), income: formatCents(group.income) }) }}</text>
-					</view>
-					<transaction-row v-for="tx in group.items" :key="tx.id" :tx="tx" @select="goEdit(tx.id)"></transaction-row>
-				</view>
-			</view>
-		</template>
-
+		<tx-detail-sheet :visible="detailOpen" :tx="detailTx" @close="closeDetail"
+			@edit="onDetailEdit" @delete="onDetailDelete" @copy="onDetailCopy"></tx-detail-sheet>
 		<dango-tab-bar active="home"></dango-tab-bar>
 	</view>
 </template>
@@ -94,169 +109,350 @@
 	import EmptyState from '@/components/EmptyState.uvue'
 	import LoginHint from '@/components/LoginHint.uvue'
 	import TransactionRow from '@/components/TransactionRow.uvue'
+	import TxDetailSheet from '@/components/TxDetailSheet.uvue'
+	import DangoTabBar from '@/components/DangoTabBar.uvue'
 	import { computed, ref } from 'vue'
 	import { useAuthStore } from '@/stores/auth.uts'
 	import { useLedgerStore } from '@/stores/ledger.uts'
-	import { useStatsStore } from '@/stores/stats.uts'
-	import { useBudgetStore } from '@/stores/budget.uts'
-	import DangoTabBar from '@/components/DangoTabBar.uvue'
+	import { api } from '@/services/api.uts'
 	import { formatCents } from '@/utils/money.uts'
-	import { localDate, localMonth } from '@/utils/date.uts'
+	import { dayText, daysInMonth, localDate, localMonth, monthTitle, shiftDate, shiftMonth } from '@/utils/date.uts'
 	import { t } from '@/i18n/index'
 	import { themeClass } from '@/utils/theme'
 	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
-	import { settleAll } from '@/utils/async.uts'
 	import { cacheClock, readScope, saveScope } from '@/utils/offline.uts'
 
 	const auth = useAuthStore()
 	const ledger = useLedgerStore()
-	const stats = useStatsStore()
-	const budget = useBudgetStore()
-	const month = localMonth()
-	/** >0 表示当前展示的是缓存，值是缓存时间戳 */
+	const month = ref(localMonth())
+	const overview = ref<any>(null)
+	const picked = ref('')
+	/** >0 表示整屏来自缓存，值是缓存时间戳 */
 	const offlineAt = ref(0)
 
-	const summary = computed((): any => {
-		if (stats.overview == null) {
-			return { income: 0, expense: 0, balance: 0 }
+	/** 顶部固定条：条钉在页面内容区顶端（H5/App 的原生导航栏之下），正文用 .head-gap 让位 */
+	const headPad = ref(0)
+	// H5/App 的 fixed 相对整个视口，原生导航栏会盖住 top:0，必须让出 windowTop；
+	// 小程序的 webview 视口本就在导航栏下方，再让一次就会出现一条空带
+	const headTop = ref(0)
+	// #ifndef MP-WEIXIN
+	headTop.value = (uni.getSystemInfoSync().windowTop as number) ?? 0
+	// #endif
+	const headStyle = computed((): string => 'height:' + headPad.value + 'px')
+	const barStyle = computed((): string => 'top:' + headTop.value + 'px')
+
+	function pxOf(value: number | null): number {
+		return value != null ? (value as number) : 0
+	}
+
+	// 量一次条的真实高度（含字体缩放）：正文靠 headPad 让位，条靠 headTop 钉在原生导航栏下沿
+	// 两次量都有风险，量不到就保持上一次的值，等下一次定时器再量
+	function measureHead(): void {
+		// H5 首帧前调 exec 会抛 parentElement 空指针（uni-app x 的 H5 实现缺陷），
+		// 这个异常还会中断 onPageShow 后面的数据加载，所以整段必须兜住
+		try {
+			uni.createSelectorQuery()
+				.select('#page-topbar').boundingClientRect()
+				.exec((ret) => {
+					const list = ret as any[]
+					const bar = (list == null || list.length < 1) ? null : (list[0] as NodeInfo)
+					const h = bar != null ? pxOf(bar.height) : 0
+					if (h > 0) headPad.value = h + 8
+				})
+		} catch (error) {
+			// 页面还没挂到 DOM 上，等下一次定时器重试
 		}
-		return stats.overview
+	}
+
+
+	const ov = computed((): any => {
+		if (overview.value == null) {
+			return { income: 0, expense: 0, balance: 0, transaction_count: 0, elapsed_days: 0, days_in_month: 30, daily: [] }
+		}
+		return overview.value
 	})
 
-	const budgetLeft = computed((): number => budget.amount - summary.value.expense)
-
-	const budgetPercent = computed((): number => {
-		if (budget.amount <= 0) return 0
-		const percent = Math.round((summary.value.expense * 100) / budget.amount)
-		return percent > 100 ? 100 : percent
+	/** 后端只返有流水的日子，这里补齐整月，柱状图才连续 */
+	const days = computed((): any[] => {
+		const rows: any[] = []
+		const total = ov.value.days_in_month as number
+		const daily = ov.value.daily as any[]
+		for (let day = 1; day <= total; day++) {
+			const date = dayText(month.value, day)
+			let income = 0
+			let expense = 0
+			if (daily != null) {
+				for (let index = 0; index < daily.length; index++) {
+					if (daily[index].date == date) {
+						income = daily[index].income as number
+						expense = daily[index].expense as number
+					}
+				}
+			}
+			rows.push({ date: date, day: day, income: income, expense: expense })
+		}
+		return rows
 	})
 
-	const greeting = computed((): string => {
-		const hour = new Date().getHours()
-		if (hour < 11) return t('index.greetingMorning')
-		if (hour < 18) return t('index.greetingAfternoon')
-		return t('index.greetingEvening')
+	const maxExpense = computed((): number => {
+		let max = 0
+		const rows = days.value
+		for (let index = 0; index < rows.length; index++) {
+			if (rows[index].expense > max) max = rows[index].expense
+		}
+		return max
 	})
 
-	const groups = computed((): any[] => {
+	const maxIncome = computed((): number => {
+		let max = 0
+		const rows = days.value
+		for (let index = 0; index < rows.length; index++) {
+			if (rows[index].income > max) max = rows[index].income
+		}
+		return max
+	})
+
+	const avgDaily = computed((): number => {
+		const elapsed = ov.value.elapsed_days as number
+		if (elapsed <= 0) return 0
+		return Math.round((ov.value.expense as number) / elapsed)
+	})
+
+	/** 最近三日（今天、昨天、前天）的流水，与月份切换无关 */
+	const recent = ref<any[]>([])
+
+	const recentGroups = computed((): any[] => {
 		const result: any[] = []
 		const today = localDate()
-		const yesterday = localDate(new Date(new Date().getTime() - 86400000))
+		const yesterday = shiftDate(today, -1)
 		let currentDate = ''
 		let current: any = null
-		for (let index = 0; index < ledger.transactions.length; index++) {
-			const tx = ledger.transactions[index]
+		const rows = recent.value
+		for (let index = 0; index < rows.length; index++) {
+			const tx = rows[index]
 			const date = tx.occurred_at.slice(0, 10)
 			if (date != currentDate) {
-				if (result.length >= 3) break
 				currentDate = date
-				current = { date: date, label: '', items: [], expense: 0, income: 0 }
-				if (date == today) {
-					current.label = t('index.today')
-				} else if (date == yesterday) {
-					current.label = t('index.yesterday')
-				} else {
-					current.label = t('index.dateLabel', { month: date.slice(5, 7), day: date.slice(8, 10) })
-				}
+				let label = t('index.dateLabel', { month: date.slice(5, 7), day: date.slice(8, 10) })
+				if (date == today) label = t('index.today')
+				if (date == yesterday) label = t('index.yesterday')
+				current = { date: date, label: label, items: [], expense: 0, income: 0 }
 				result.push(current)
 			}
-			if (current != null) {
-				current.items.push(tx)
-				if (tx.type == 'expense') current.expense += tx.amount
-				if (tx.type == 'income') current.income += tx.amount
-			}
+			current.items.push(tx)
+			if (tx.type == 'expense') current.expense += tx.amount
+			if (tx.type == 'income') current.income += tx.amount
 		}
 		return result
 	})
 
-	/** 首页一屏要的 5 份数据，键名固定，便于离线时整屏还原 */
-	function saveHomeSnapshot(): void {
-		saveScope('home', {
-			transactions: ledger.transactions,
-			total: ledger.total,
-			overview: stats.overview,
-			budget: budget.amount,
-			categories: ledger.categories,
-			accounts: ledger.accounts,
-			balance: ledger.totalBalance
+	const pickText = computed((): string => {
+		if (picked.value === '') return t('index.dailyTip')
+		const rows = days.value
+		for (let index = 0; index < rows.length; index++) {
+			const row = rows[index]
+			if (row.date == picked.value) {
+				const day = parseInt(row.date.slice(8, 10))
+				return t('index.dayMeta', {
+					date: t('list.dateOnly', { month: row.date.slice(5, 7), day: day }),
+					expense: formatCents(row.expense),
+					income: formatCents(row.income)
+				})
+			}
+		}
+		return t('index.dailyTip')
+	})
+
+	function barHeight(cents: number, max: number): number {
+		if (cents <= 0) return 2
+		if (max <= 0) return 2
+		const height = Math.round((cents * 180) / max)
+		return height < 6 ? 6 : height
+	}
+
+	function showTick(day: any): boolean {
+		const total = days.value.length
+		return day.day == 1 || day.day % 5 == 0 || day.day == total
+	}
+
+	function pick(day: any): void {
+		picked.value = picked.value === day.date ? '' : day.date
+	}
+
+	function goBills(): void {
+		uni.redirectTo({ url: '/pages/list/list' })
+	}
+
+	function goEdit(id: string): void {
+		uni.navigateTo({ url: '/pages/edit/edit?id=' + id })
+	}
+
+	/** 长按兜底：小程序端若系统手势抢占了水平滑动，仍可从长按菜单编辑/删除 */
+
+	function confirmDelete(tx: any): void {
+		uni.showModal({
+			title: t('list.deleteTitle'),
+			content: t('list.deleteContent'),
+			success: (result: any) => {
+				if (!result.confirm) return
+				removeTransaction(tx.id)
+			}
 		})
 	}
 
-	function restoreHomeSnapshot(): boolean {
-		const cached = readScope('home')
+	async function removeTransaction(id: string): Promise<void> {
+		try {
+			await api.transactions.remove(id)
+			await load()
+			await loadRecent()
+			toast(t('list.deleted'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	onPageShow(() => {
+		useChrome('nav.home')
+		measureHead()
+		// H5 首次进入时 onPageShow 早于页面激活，选择器查询的回调不会回来，所以在定时器里再补两次
+		setTimeout(() => {
+			measureHead()
+		}, 320)
+		setTimeout(() => {
+			measureHead()
+		}, 900)
+		if (auth.loggedIn) {
+			// 首页也要一份分类字典：最近三日的图标底色按分类索引取色，字典没到就全落成同一个红色
+			ledger.loadCategories().catch((_error: any) => {})
+			load()
+			loadRecent()
+		}
+	})
+
+	onPullDownRefresh(async () => {
+		if (auth.loggedIn) {
+			try {
+				await ledger.loadCategories()
+			} catch (error) {
+				// 顶栏离线提示已经由请求层负责，这里不打断下拉刷新
+			}
+			await load()
+			await loadRecent()
+		}
+		uni.stopPullDownRefresh()
+	})
+
+	function saveSnapshot(): void {
+		saveScope('home.' + month.value, { overview: overview.value })
+	}
+
+	function restoreSnapshot(target: string): boolean {
+		const cached = readScope('home.' + target)
 		if (cached == null) return false
-		const data = cached.data
-		ledger.hydrateTransactions(data.transactions as any[], data.total as number)
-		ledger.hydrateDicts(data.categories as any[], data.accounts as any[], data.balance as number)
-		stats.hydrate(data.overview, [], 0)
-		budget.hydrate(data.budget as number)
+		overview.value = cached.data.overview
 		offlineAt.value = cached.at as number
 		return true
 	}
 
 	async function load(): Promise<void> {
-		if (!auth.loggedIn) return
 		try {
-			// 五个请求互不依赖：一次性发出去再统一等，首屏从 5 个 RTT 压到 1 个
-			const tasks: Promise<any>[] = [
-				ledger.loadAccounts(),
-				ledger.loadCategories(),
-				ledger.loadTransactions(month, '', 1),
-				stats.loadOverview(month),
-				budget.load(month)
-			]
-			await settleAll(tasks)
+			overview.value = await api.stats.overview(month.value)
 			offlineAt.value = 0
-			saveHomeSnapshot()
+			picked.value = ''
+			saveSnapshot()
 		} catch (error) {
-			// 地铁/电梯里进来：能还原上次整屏就还原，并标明缓存时间
-			if (!restoreHomeSnapshot()) toast((error as Error).message)
+			if (!restoreSnapshot(month.value)) toast((error as Error).message)
 		}
 	}
 
-	onPageShow(() => {
-		useChrome('nav.index')
+	/** 最近三日：区间筛不传 month（后端 month 与 start_date/end_date 互斥） */
+	async function loadRecent(): Promise<void> {
+		const end = localDate()
+		const start = shiftDate(end, -2)
+		try {
+			const data = await api.transactions.list('', '', 1, 100, { start_date: start, end_date: end })
+			recent.value = data.items != null ? data.items : []
+		} catch (error) {
+			// 最近三日是锦上添花，失败不打断首页其它区块
+			recent.value = []
+		}
+	}
+
+	function prevMonth(): void {
+		month.value = shiftMonth(month.value, -1)
 		load()
-	})
-
-	// 下拉刷新：pages.json 里已开 enablePullDownRefresh，这里负责重新拉一次并收起指示器
-	onPullDownRefresh(async () => {
-		await load()
-		uni.stopPullDownRefresh()
-	})
-
-	function goEdit(id: string = ''): void {
-		uni.navigateTo({ url: id === '' ? '/pages/edit/edit' : '/pages/edit/edit?id=' + id })
 	}
 
-	function goList(): void {
-		uni.reLaunch({ url: '/pages/list/list' })
+	function nextMonth(): void {
+		const next = shiftMonth(month.value, 1)
+		if (next > localMonth()) return
+		month.value = next
+		load()
+	}
+	/** 账单明细卡：点击任意流水小项后从底部弹出 */
+	const detailTx = ref<any>({})
+	const detailOpen = computed((): boolean => detailTx.value != null && detailTx.value.id != null)
+
+	function openDetail(tx: any): void {
+		detailTx.value = tx
 	}
 
-	function goStats(): void {
-		uni.reLaunch({ url: '/pages/stats/stats' })
+	function closeDetail(): void {
+		detailTx.value = {}
 	}
 
-	function goMine(): void {
-		uni.reLaunch({ url: '/pages/mine/mine' })
+	function onDetailEdit(tx: any): void {
+		detailTx.value = {}
+		goEdit(tx.id as string)
 	}
 
-	function goAccounts(): void {
-		uni.navigateTo({ url: '/pages/accounts/accounts' })
+	function onDetailDelete(tx: any): void {
+		detailTx.value = {}
+		confirmDelete(tx)
 	}
 
-	function goCategories(): void {
-		uni.navigateTo({ url: '/pages/categories/categories' })
+	function onDetailCopy(tx: any): void {
+		detailTx.value = {}
+		uni.navigateTo({ url: '/pages/edit/edit?from=' + (tx.id as string) })
 	}
 
-	function goCalendar(): void {
-		uni.navigateTo({ url: '/pages/calendar/calendar' })
-	}
 </script>
 
 <style>
-	/* ---------- 离线只读提示 ---------- */
+	/* ---------- 最近三日（对齐账单页的分日分组） ---------- */
+	.recent-block {
+		margin-top: 20rpx;
+	}
+
+	.recent-head {
+		padding: 0 10rpx 12rpx;
+	}
+
+	.recent-empty {
+		padding: 28rpx 20rpx;
+		align-items: center;
+	}
+
+	.day-head {
+		display: flex;
+		flex-direction: row;
+		justify-content: space-between;
+		align-items: center;
+		padding: 6rpx 10rpx 12rpx;
+	}
+
+	.day-label {
+		font-size: 24rpx;
+		color: var(--ink-2);
+		font-weight: 600;
+	}
+
+	.day-card {
+		padding-top: 6rpx;
+		padding-bottom: 6rpx;
+	}
+
 	.offline-bar {
 		margin-top: 8rpx;
 		margin-bottom: 8rpx;
@@ -270,171 +466,167 @@
 		color: var(--ink-2);
 	}
 
-	.page-head {
-		margin-bottom: 22rpx;
+	/* ---------- 顶部固定条（月份切换） ---------- */
+	.page {
+		/* 固定条不占流式空间，正文靠 .head-gap 撑开，这里不留顶部内边距 */
+		padding-top: 0;
 	}
 
-	.head-link {
-		font-size: 24rpx;
-		font-weight: 600;
-		color: var(--brand-deep);
-		/* padding 撑到 88rpx 触控高度，负 margin 不改变原有排版 */
-		padding: 32rpx 8rpx 32rpx 20rpx;
-		margin: -32rpx 0;
+	.topbar {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		z-index: 60;
+		background-color: var(--canvas);
+		padding: 6rpx 32rpx 10rpx;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline-weak);
 	}
 
-	/* ---------- Hero：底板/渐变/阴影来自 App.uvue 的全局 .hero，这里只补首页差异 ---------- */
-	.hero-home {
+	.head-gap {
+		width: 100%;
+	}
+
+	.overview-card {
 		position: relative;
-		background-color: var(--hero-1);
-		padding: 40rpx 38rpx 34rpx;
 		overflow: hidden;
+		padding: 30rpx 34rpx 26rpx;
 	}
 
-	.hero-mark {
+	/* 团子 logo：右上水印，落在「明细」行与三列元数据之间的空白带里 */
+	.overview-mark {
 		position: absolute;
-		right: -40rpx;
-		top: -20rpx;
-		width: 260rpx;
-		height: 260rpx;
-		opacity: 0.85;
+		right: 2rpx;
+		top: 62rpx;
+		width: 124rpx;
+		height: 124rpx;
+		opacity: 0.95;
 	}
 
-	.hero-copy {
-		position: relative;
-		z-index: 2;
-	}
-
-	/* 数字右侧给角标图留位置，其余字重/字号继承全局 .hero-num */
-	.hero-num-home {
-		padding-right: 120rpx;
-	}
-
-	.hero-meta {
-		display: flex;
-		flex-direction: row;
-		margin-top: 30rpx;
-		padding-right: 110rpx;
-	}
-
-	.hero-meta-item {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-	}
-
-	.hero-meta-label {
-		color: var(--ink-2);
-		font-size: 22rpx;
-	}
-
-	.hero-meta-value {
+	.overview-amount {
+		font-size: 60rpx;
+		font-weight: 700;
 		color: var(--ink);
-		font-size: 24rpx;
-		font-weight: 600;
-		margin-top: 6rpx;
+		letter-spacing: -1rpx;
+		margin-top: 8rpx;
 		font-variant-numeric: tabular-nums;
 	}
 
-	.budget-track {
-		height: 12rpx;
-		background-color: var(--track-hero);
-		border-radius: 6rpx;
-		margin-top: 26rpx;
-		overflow: hidden;
-	}
-
-	.budget-fill {
-		height: 12rpx;
-		background-color: var(--brand-deep);
-		border-radius: 6rpx;
-	}
-
-	/* ---------- 登录卡 ---------- */
-	.login-card {
-		padding: 34rpx;
-	}
-
-	.login-mark {
-		width: 112rpx;
-		height: 112rpx;
-		margin-right: 22rpx;
-	}
-
-	.login-tip {
-		margin-top: 6rpx;
-	}
-
-	.login-btn {
-		margin-top: 28rpx;
-		height: 92rpx;
-		line-height: 92rpx;
-	}
-
-	/* ---------- 四格 squircle 快捷入口 ---------- */
-	.quick-grid {
+	.overview-meta {
 		display: flex;
 		flex-direction: row;
-		justify-content: space-between;
-		background-color: var(--surface);
-		border-radius: 40rpx;
-		padding: 30rpx 16rpx;
-		margin-bottom: 24rpx;
-		border-width: 1rpx;
-		border-style: solid;
-		border-color: var(--hairline);
-		box-shadow: 0 6rpx 20rpx var(--shadow-1), 0 18rpx 48rpx var(--shadow-2);
+		margin-top: 18rpx;
 	}
 
-	.quick-item {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
+	.meta-col {
 		flex: 1;
 	}
 
-	.quick-icon {
-		width: 88rpx;
-		height: 88rpx;
-		border-radius: 30rpx;
-		background-color: var(--surface-2);
+	.meta-value {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: var(--ink);
+		margin-top: 6rpx;
+	}
+
+	.legend {
 		display: flex;
+		flex-direction: row;
 		align-items: center;
+	}
+
+	.legend-dot {
+		width: 12rpx;
+		height: 12rpx;
+		border-radius: 6rpx;
+		margin-right: 6rpx;
+	}
+
+	.dot-expense {
+		background-color: var(--expense-fill);
+	}
+
+	.dot-income {
+		background-color: var(--brand);
+		margin-left: 14rpx;
+	}
+
+	.chart {
+		display: flex;
+		flex-direction: row;
+		align-items: flex-end;
+		height: 196rpx;
+		margin-top: 16rpx;
+	}
+
+	.chart-col {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: flex-end;
+		height: 100%;
+	}
+
+	.bar-pair {
+		display: flex;
+		flex-direction: row;
+		align-items: flex-end;
+		justify-content: center;
+		height: 100%;
+	}
+
+	.bar {
+		width: 6rpx;
+		border-radius: 4rpx;
+	}
+
+	.bar-expense {
+		background-color: var(--expense-fill);
+	}
+
+	.bar-income {
+		background-color: var(--brand);
+		margin-left: 2rpx;
+	}
+
+	.bar-dim {
+		opacity: 0.32;
+	}
+
+	.axis {
+		display: flex;
+		flex-direction: row;
+		margin-top: 6rpx;
+	}
+
+	.axis-col {
+		flex: 1;
+		display: flex;
+		flex-direction: row;
 		justify-content: center;
 	}
 
-	.quick-text {
-		font-size: 24rpx;
-		font-weight: 500;
+	.axis-text {
+		font-size: 20rpx;
+		color: var(--ink-3);
+	}
+
+	.pick-bar {
+		margin-top: 14rpx;
+		padding: 12rpx 18rpx;
+		border-radius: 16rpx;
+		background-color: var(--surface-2);
+	}
+
+	.pick-bar-active {
+		background-color: var(--brand-tint);
+	}
+
+	.pick-text {
+		font-size: 22rpx;
 		color: var(--ink-2);
-		margin-top: 12rpx;
 	}
-
-	/* ---------- 最近账单 ---------- */
-	.recent-card {
-		padding: 34rpx;
-	}
-
-	.recent-head {
-		padding-bottom: 6rpx;
-	}
-
-	.day-group {
-		margin-top: 20rpx;
-	}
-
-	.day-head {
-		display: flex;
-		flex-direction: row;
-		justify-content: space-between;
-		align-items: center;
-		padding-bottom: 8rpx;
-	}
-
-	.day-label {
-		font-size: 24rpx;
-		color: var(--ink-2);
-		font-weight: 600;
-	}
-
 </style>

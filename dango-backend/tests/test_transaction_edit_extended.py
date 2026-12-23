@@ -92,71 +92,6 @@ def test_edit_type_with_matching_category(client: TestClient) -> None:
     assert get_account(client, token, source["id"])["balance"] == 12000
 
 
-def test_edit_currency_recomputes_amount(client: TestClient) -> None:
-    token, source, _, expense, _ = _setup(client)
-    created = create_transaction(
-        client,
-        token,
-        tx_type="expense",
-        amount=3000,
-        account_id=source["id"],
-        category_id=expense["id"],
-    )
-    response = _put(
-        client,
-        token,
-        created["id"],
-        {"currency": "USD", "original_amount": 500, "rate": 7.2},
-    )
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["currency"] == "USD"
-    assert body["amount"] == 3600
-    assert body["original_amount"] == 500
-    assert body["rate"] == 7.2
-    assert get_account(client, token, source["id"])["balance"] == 6400
-
-
-def test_edit_currency_back_to_cny_clears_fx(client: TestClient) -> None:
-    token, source, _, expense, _ = _setup(client)
-    created = create_transaction(
-        client,
-        token,
-        tx_type="expense",
-        amount=3000,
-        account_id=source["id"],
-        category_id=expense["id"],
-    )
-    _put(
-        client,
-        token,
-        created["id"],
-        {"currency": "USD", "original_amount": 500, "rate": 7.2},
-    )
-    response = _put(client, token, created["id"], {"currency": "CNY", "amount": 1000})
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["amount"] == 1000
-    assert body["original_amount"] is None
-    assert body["rate"] == 1.0
-    assert get_account(client, token, source["id"])["balance"] == 9000
-
-
-def test_edit_currency_without_fx_detail_rejected(client: TestClient) -> None:
-    token, source, _, expense, _ = _setup(client)
-    created = create_transaction(
-        client,
-        token,
-        tx_type="expense",
-        amount=3000,
-        account_id=source["id"],
-        category_id=expense["id"],
-    )
-    response = _put(client, token, created["id"], {"currency": "USD"})
-    assert response.status_code == 422
-    assert response.json()["code"] == "transaction.fx_detail_required"
-
-
 def test_edit_rejects_stale_updated_at(client: TestClient) -> None:
     token, source, _, expense, _ = _setup(client)
     created = create_transaction(
@@ -199,26 +134,3 @@ def test_transfer_cannot_change_account(client: TestClient) -> None:
     response = _put(client, token, created["id"], {"account_id": target["id"]})
     assert response.status_code == 400
     assert response.json()["code"] == "transaction.transfer_edit_unsupported"
-
-
-def test_quick_note_rename_and_duplicate(client: TestClient) -> None:
-    token = register(client)["token"]
-    headers = auth_headers(token)
-    first = client.post("/api/quick-notes", headers=headers, json={"text": "午饭"}).json()
-    client.post("/api/quick-notes", headers=headers, json={"text": "晚饭"})
-
-    renamed = client.put(
-        f"/api/quick-notes/{first['id']}",
-        headers=headers,
-        json={"text": "午饭（食堂）"},
-    )
-    assert renamed.status_code == 200, renamed.text
-    assert renamed.json()["text"] == "午饭（食堂）"
-
-    duplicate = client.put(
-        f"/api/quick-notes/{first['id']}",
-        headers=headers,
-        json={"text": "晚饭"},
-    )
-    assert duplicate.status_code == 409
-    assert duplicate.json()["code"] == "quick_note.duplicate"

@@ -92,20 +92,34 @@ python run.py                  # 默认 http://127.0.0.1:8000
 | `DANGO_AI_TIMEOUT` | `20`（最小 5） | 单次模型调用超时（秒） |
 | `DANGO_AI_DAILY_QUOTA` | `30` | 每用户每日识别次数，`0` 不限 |
 | `DANGO_AI_MAX_IMAGE` | 4MB（最小 64KB） | 送模型的小票图片上限 |
+| `DANGO_EMAIL_PROVIDER` | `console` | `console` 打日志 / `webhook` 调邮件网关 / `smtp` 直连邮箱服务商；`prod` 下仍为 `console` 时发码返回 502 |
+| `DANGO_EMAIL_WEBHOOK_URL` / `DANGO_EMAIL_WEBHOOK_TOKEN` | 空 | 邮件网关地址与 Bearer 令牌 |
+| `DANGO_SMTP_HOST` / `DANGO_SMTP_PORT` / `DANGO_SMTP_FROM` | 空 / `587` / 空 | SMTP 服务器、端口与发件人（`email_provider=smtp` 时生效） |
+| `DANGO_SMTP_USERNAME` / `DANGO_SMTP_PASSWORD` / `DANGO_SMTP_STARTTLS` | 空 / 空 / `true` | SMTP 认证与 STARTTLS 开关 |
+| `DANGO_EMAIL_DEV_CODE` | 非 prod 开 | 发码响应回 `dev_code`，仅供联调 |
+| `DANGO_EMAIL_CODE_EXPIRE_MINUTES` | `5` | 验证码有效期 |
+| `DANGO_EMAIL_CODE_RESEND_SECONDS` | `60` | 同一邮箱重发冷却 |
+| `DANGO_EMAIL_CODE_HOURLY_LIMIT` | `5` | 同一邮箱每小时上限 |
+| `DANGO_EMAIL_CODE_MAX_ATTEMPTS` | `5` | 单条验证码最多试错次数 |
+| `DANGO_EMAIL_TOKEN_EXPIRE_MINUTES` | `10` | 验证通过后的 `email_token` 有效期 |
 
 ## 接口一览
 
-22 个路由模块，全部挂在 `/api` 下（OpenAPI 快照：79 条路径 / 107 个操作）。除 `/api/health`、`/api/auth/register|login|refresh` 外都需要 `Authorization: Bearer <token>`；业务请求还建议带 `X-Ledger-Id`。
+22 个路由模块，全部挂在 `/api` 下（OpenAPI 快照：79 条路径 / 107 个操作）。除 `/api/health`、`/api/auth/register|login|refresh|email/*` 外都需要 `Authorization: Bearer <token>`；业务请求还建议带 `X-Ledger-Id`。
 
 ### 认证 `routers/auth.py`
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/api/auth/register` | 注册，成功即建默认账本 |
-| POST | `/api/auth/login` | 登录，返回 token + 用户 |
+| POST | `/api/auth/login` | 登录，接受用户名或邮箱，返回 token + 用户 |
 | GET | `/api/auth/me` | 当前用户 |
 | POST | `/api/auth/password` | 改密码，校验旧密码并轮换令牌 |
 | POST | `/api/auth/refresh` | 续期，宽限期内可用过期令牌换新 |
 | POST | `/api/auth/logout-all` | 登出所有设备（`token_version` +1） |
+| POST | `/api/auth/email/code` | 发验证码：60s 冷却、每小时 5 条，已绑定直接 409 |
+| POST | `/api/auth/email/verify` | 校验验证码，返回 10 分钟 `email_token` 与默认用户名 |
+| POST | `/api/auth/email/register` | 用 `email_token` 建账号，成功即建默认账本并登录 |
+| POST | `/api/auth/email/bind` | 用 `email_token` + 用户名密码绑定已有账号 |
 
 ### 账本 `routers/ledgers.py`（10）
 `GET /`、`POST /`、`GET /{id}`、`PUT /{id}`、`PATCH /{id}`（别名，微信不支持 PATCH）、`DELETE /{id}`、`GET /{id}/members`、`POST /{id}/members`（按用户名添加）、`PUT/PATCH /{id}/members/{member_id}`（改角色）、`DELETE /{id}/members/{member_id}`、`GET /{id}/audit`。

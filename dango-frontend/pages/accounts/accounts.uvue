@@ -18,7 +18,7 @@
 			<image class="asset-mark" src="/static/icon/dango-mark.png" mode="aspectFit"></image>
 		</view>
 
-		<button class="btn-primary add-btn" @click="toggleForm">{{ showForm ? t('accounts.collapse') : t('accounts.addAsset') }}</button>
+		<button class="btn btn-primary add-btn" @click="toggleForm">{{ showForm ? t('accounts.collapse') : t('accounts.addAsset') }}</button>
 
 		<view v-if="showForm" class="card form-card">
 			<text class="section-title">{{ editingId === '' ? t('accounts.addAsset') : t('accounts.editAsset') }}</text>
@@ -50,8 +50,8 @@
 				<input class="field-input" v-model="dueDayText" type="number" placeholder="1-28" />
 			</view>
 			<view class="form-actions">
-				<button class="btn-soft form-btn" @click="cancelEdit">{{ t('common.cancel') }}</button>
-				<button class="btn-primary form-btn" @click="submitForm">{{ editingId === '' ? t('accounts.add') : t('common.save') }}</button>
+				<button class="btn btn-soft form-btn" @click="cancelEdit">{{ t('common.cancel') }}</button>
+				<button class="btn btn-primary form-btn" @click="submitForm">{{ editingId === '' ? t('accounts.add') : t('common.save') }}</button>
 			</view>
 			<text v-if="editingId !== ''" class="delete-link" @click="confirmDelete">{{ t('accounts.deleteAsset') }}</text>
 		</view>
@@ -215,21 +215,23 @@
 		}
 		try {
 			const cents = initial.value.trim() === '' ? 0 : yuanToCents(initial.value)
-			// 信用卡字段：只对 credit 类型下发，空值表示不设置
+			// 信用卡字段：只对 credit 类型下发；清空输入框要显式送 0，否则后端会当作「不修改」保留旧值
 			const extra: any = {}
 			if (isCreditForm.value) {
-				if (creditLimitText.value.trim() !== '') extra.credit_limit = yuanToCents(creditLimitText.value)
-				if (billDayText.value.trim() !== '') extra.bill_day = parseInt(billDayText.value)
-				if (dueDayText.value.trim() !== '') extra.due_day = parseInt(dueDayText.value)
+				extra.credit_limit = creditLimitText.value.trim() === '' ? 0 : yuanToCents(creditLimitText.value)
+				extra.bill_day = billDayText.value.trim() === '' ? 0 : parseInt(billDayText.value)
+				extra.due_day = dueDayText.value.trim() === '' ? 0 : parseInt(dueDayText.value)
 			}
 			if (editingId.value === '') {
 				await ledger.createAccount(name.value.trim(), typeValues[typeIndex.value], cents, extra)
 				toast(t('accounts.added'), 'success')
 			} else {
 				const payload: any = { name: name.value.trim(), initial_balance: cents }
-				if (extra.credit_limit != null) payload.credit_limit = extra.credit_limit
-				if (extra.bill_day != null) payload.bill_day = extra.bill_day
-				if (extra.due_day != null) payload.due_day = extra.due_day
+				if (isCreditForm.value) {
+					payload.credit_limit = extra.credit_limit
+					payload.bill_day = extra.bill_day
+					payload.due_day = extra.due_day
+				}
 				await ledger.updateAccount(editingId.value, payload)
 				toast(t('edit.saved'), 'success')
 			}
@@ -280,7 +282,7 @@
 		padding: 40rpx 38rpx 34rpx;
 		margin-bottom: 26rpx;
 		overflow: hidden;
-		box-shadow: 0 10rpx 30rpx var(--shadow-2), 0 32rpx 80rpx var(--shadow-5);
+		box-shadow: 0 4rpx 16rpx var(--shadow-3);
 	}
 
 	.asset-label {

@@ -1,137 +1,78 @@
 <template>
-	<view class="page" :class="themeClass">
+	<view class="page" id="page-root" :class="themeClass">
 		<view class="page-fill"></view>
 		<net-banner></net-banner>
+		<!-- 报表/日历 + 月份 + 支出·收入/大类·小类：整条钉在顶部，下面内容自己滚 -->
+		<view class="topbar" id="page-topbar" :style="barStyle">
+			<view class="seg seg-block">
+				<view class="seg-item" :class="{ 'seg-item-active': mode === 'report' }" @click="switchMode('report')">{{ t('stats.tabChart') }}</view>
+				<view class="seg-item" :class="{ 'seg-item-active': mode === 'calendar' }" @click="switchMode('calendar')">{{ t('stats.tabCalendar') }}</view>
+			</view>
+			<view v-if="mode === 'report'" class="head-report">
+				<view class="month-bar">
+					<view class="hit-area" @click="prevMonth">
+						<view class="month-arrow"><view class="chev chev-left"></view></view>
+					</view>
+					<text class="month-title">{{ monthTitle(month) }}</text>
+					<view class="hit-area" @click="nextMonth">
+						<view class="month-arrow"><view class="chev chev-right"></view></view>
+					</view>
+				</view>
+				<view class="head-switches">
+					<view class="kind-switch">
+						<text class="kind-item" :class="{ 'kind-active': kind === 'expense' }" @click="switchKind('expense')">{{ t('list.typeExpense') }}</text>
+						<text class="kind-item" :class="{ 'kind-active': kind === 'income' }" @click="switchKind('income')">{{ t('list.typeIncome') }}</text>
+					</view>
+					<view class="group-switch">
+						<text class="group-item" :class="{ 'group-active': group === 'parent' }" @click="switchGroup('parent')">{{ t('stats.groupParent') }}</text>
+						<text class="group-item" :class="{ 'group-active': group === 'sub' }" @click="switchGroup('sub')">{{ t('stats.groupSub') }}</text>
+					</view>
+				</view>
+			</view>
+		</view>
+		<view class="head-gap" :style="headStyle"></view>
+
 		<view v-if="offlineAt > 0" class="offline-bar">
 			<text class="offline-text">{{ t('common.offlineCache', { time: cacheClock(offlineAt) }) }}</text>
 		</view>
-		<view class="month-bar">
-			<view class="month-arrow" @click="prevMonth">‹</view>
-			<text class="month-title">{{ monthTitle(month) }}</text>
-			<view class="month-arrow" @click="nextMonth">›</view>
-		</view>
 
-		<view class="seg seg-block">
-			<view class="seg-item" :class="{ 'seg-item-active': kind === 'expense' }" @click="switchKind('expense')">{{ t('stats.expenseReport') }}</view>
-			<view class="seg-item" :class="{ 'seg-item-active': kind === 'income' }" @click="switchKind('income')">{{ t('stats.incomeReport') }}</view>
-		</view>
-
-		<view class="card summary-card">
-			<text class="tiny">{{ kind === 'expense' ? t('list.monthExpense') : t('stats.monthIncome') }}</text>
-			<text class="summary-amount">{{ formatCents(total) }}</text>
-			<view class="row-between summary-meta">
-				<text class="tiny">{{ t('stats.categoryMeta', { categories: items.length, entries: tn('stats.countEntries', itemCount), kind: kindLabel }) }}</text>
-				<text class="tiny">{{ t('stats.totalBills', { n: overview.transaction_count }) }}</text>
+		<view v-if="mode === 'report'">
+			<!-- 本月收支合计：点哪边就进哪个方向的账单明细 -->
+			<view class="card sum-card">
+				<view class="sum-cell" @click="openKind('expense')">
+					<text class="tiny">{{ t('bills.expense') }}</text>
+					<text class="sum-amount expense">{{ formatCents(ov.expense) }}</text>
+				</view>
+				<view class="sum-split"></view>
+				<view class="sum-cell" @click="openKind('income')">
+					<text class="tiny">{{ t('bills.income') }}</text>
+					<text class="sum-amount income">{{ formatCents(ov.income) }}</text>
+				</view>
 			</view>
 
-			<view v-if="items.length > 0" class="allocation-bar">
-				<view v-for="item in items" :key="item.category_id" class="allocation-seg" :style="'width:' + item.percent + '%;background-color:' + item.color"></view>
-			</view>
-		</view>
+			<view class="card donut-card">
+				<view class="donut-wrap">
+					<donut-chart :items="items" :caption="donutCaption" :value="formatCents(total)"></donut-chart>
+				</view>
+				<text class="tiny donut-tip">{{ t('stats.totalBills', { n: ov.transaction_count }) }}</text>
 
-		<view class="card insight-card">
-			<view class="insight-row">
-				<text class="tiny">{{ t('stats.expenseChange') }}</text>
-				<text class="insight-value" :class="changeClass(overview.expense_change)">{{ changeText(overview.expense_change) }}</text>
-			</view>
-			<view class="insight-row">
-				<text class="tiny">{{ t('stats.savingsRate') }}</text>
-				<text class="insight-value">{{ overview.savings_rate }}%</text>
-			</view>
-			<view class="insight-row">
-				<text class="tiny">{{ t('stats.forecast') }}</text>
-				<text class="insight-value">{{ formatCents(overview.forecast_expense) }}</text>
-			</view>
-			<text class="tiny insight-tip">{{ t('stats.forecastTip', { days: overview.days_in_month }) }}</text>
-		</view>
+				<empty-state v-if="items.length === 0" :title="t('stats.emptyKind', { kind: kindLabel })"></empty-state>
+				<login-hint></login-hint>
 
-		<view class="card">
-			<text class="section-title">{{ t('stats.dimensionTitle') }}</text>
-			<view class="dim-chips">
-				<view v-for="item in dimensions" :key="item.key" class="dim-chip" :class="dimension === item.key ? 'dim-chip-active' : ''" @click="switchDimension(item.key)">
-					<text class="dim-chip-text" :class="dimension === item.key ? 'dim-chip-text-active' : ''">{{ item.label }}</text>
+				<view v-for="item in items" :key="item.category_id" class="legend-row" @click="openCategory(item)">
+					<view class="legend-dot" :style="'background-color:' + item.color"></view>
+					<view class="legend-main">
+						<text class="legend-name">{{ categoryLabel(item) }}</text>
+						<text v-if="item.parent_name != null && item.parent_name !== ''" class="tiny">{{ item.parent_name }}</text>
+					</view>
+					<text class="legend-percent">{{ item.percent }}%</text>
+					<text class="legend-amount" :class="kind === 'expense' ? 'expense' : 'income'">{{ formatCents(item.amount) }}</text>
+					<text class="legend-arrow">›</text>
 				</view>
 			</view>
 		</view>
 
-		<view v-if="dimension === 'category'" class="card">
-			<text class="section-title">{{ t('stats.ranking') }}</text>
-			<empty-state v-if="items.length === 0" :title="t('stats.emptyKind', { kind: kindLabel })"></empty-state>
-			<login-hint></login-hint>
-			<view v-for="item in items" :key="item.category_id" class="rank-row">
-				<view class="icon-circle">
-					<text class="icon-emoji">{{ item.icon }}</text>
-				</view>
-				<view class="rank-main">
-					<view class="row-between">
-						<text class="rank-name">{{ categoryLabel(item) }}</text>
-						<text class="amount" :class="kind === 'expense' ? 'expense' : 'income'">{{ formatCents(item.amount) }}</text>
-					</view>
-					<view class="bar-track">
-						<view class="bar-fill" :style="'width:' + item.percent + '%;background-color:' + item.color"></view>
-					</view>
-					<text class="tiny">{{ t('stats.itemMeta', { percent: item.percent, entries: tn('stats.countEntries', item.count) }) }}</text>
-				</view>
-			</view>
-		</view>
-
-		<view v-else class="card">
-			<view class="row-between">
-				<text class="section-title">{{ currentDimensionLabel }}</text>
-				<text class="tiny">{{ formatCents(dimTotal) }}</text>
-			</view>
-			<login-hint></login-hint>
-			<empty-state v-if="dimItems.length === 0" :title="t('stats.dimensionsEmpty')"></empty-state>
-			<view v-for="item in dimItems" :key="item.key" class="rank-row">
-				<view class="rank-main">
-					<view class="row-between">
-						<text class="rank-name">{{ dimLabel(item) }}</text>
-						<text class="amount" :class="kind === 'expense' ? 'expense' : 'income'">{{ formatCents(item.amount) }}</text>
-					</view>
-					<view class="bar-track">
-						<view class="bar-fill dim-bar" :style="'width:' + item.percent + '%'"></view>
-					</view>
-					<text class="tiny">{{ t('stats.itemMeta', { percent: item.percent, entries: tn('stats.countEntries', item.count) }) }}</text>
-				</view>
-			</view>
-		</view>
-
-		<view class="card">
-			<view class="row-between">
-				<text class="section-title">{{ t('stats.recentMonths', { kind: kindLabel }) }}</text>
-				<text class="tiny">{{ t('stats.unitYuan') }}</text>
-			</view>
-			<view class="trend">
-				<view v-for="item in trend" :key="item.month" class="trend-col">
-					<view class="trend-bars">
-						<view class="trend-bar" :class="kind === 'expense' ? 'trend-expense' : 'trend-income'" :style="'height:' + trendHeight(trendValue(item)) + 'rpx'"></view>
-					</view>
-					<text class="tiny">{{ monthShort(item.month) }}</text>
-				</view>
-			</view>
-		</view>
-
-		<view class="card">
-			<view class="row-between">
-				<text class="section-title">{{ t('stats.budgetTitle') }}</text>
-				<text class="tiny">{{ t('stats.spent', { amount: formatCents(overview.expense) }) }}</text>
-			</view>
-			<view class="budget-track">
-				<view class="budget-fill" :style="'width:' + budgetPercent + '%'"></view>
-			</view>
-			<view class="row-between budget-meta">
-				<text class="tiny">{{ budget.amount > 0 ? t('stats.budgetSet', { amount: formatCents(budget.amount) }) : t('stats.budgetUnset') }}</text>
-				<text class="tiny">{{ budget.amount > 0 ? t('stats.budgetLeft', { amount: formatCents(budgetLeft) }) : '' }}</text>
-			</view>
-			<view class="budget-edit">
-				<input class="budget-input" v-model="budgetInput" type="digit" :placeholder="t('stats.budgetPlaceholder')" />
-				<button class="btn-soft budget-save" @click="saveBudget">{{ t('common.save') }}</button>
-			</view>
-			<view class="budget-links">
-				<text class="tiny link" @click="goBudgetPage">{{ t('stats.categoryBudgetLink') }} ›</text>
-				<text class="tiny link" @click="goAnnual">{{ t('stats.annualLink') }} ›</text>
-			</view>
-		</view>
+		<report-calendar v-else :month="month"></report-calendar>
 
 		<dango-tab-bar active="stats"></dango-tab-bar>
 	</view>
@@ -141,101 +82,118 @@
 	import NetBanner from '@/components/NetBanner.uvue'
 	import EmptyState from '@/components/EmptyState.uvue'
 	import LoginHint from '@/components/LoginHint.uvue'
+	import DangoTabBar from '@/components/DangoTabBar.uvue'
+	import DonutChart from '@/components/DonutChart.uvue'
+	import ReportCalendar from '@/components/ReportCalendar.uvue'
 	import { computed, ref } from 'vue'
 	import { useAuthStore } from '@/stores/auth.uts'
-	import { useStatsStore } from '@/stores/stats.uts'
-	import { useBudgetStore } from '@/stores/budget.uts'
 	import { api } from '@/services/api.uts'
-	import { formatCents, yuanToCents } from '@/utils/money.uts'
-	import { monthShort } from '@/utils/date.uts'
+	import { formatCents } from '@/utils/money.uts'
 	import { localMonth, monthTitle, shiftMonth } from '@/utils/date.uts'
 	import { categoryLabel } from '@/utils/category.uts'
-	import DangoTabBar from '@/components/DangoTabBar.uvue'
-	import { t, tn } from '@/i18n/index'
+	import { t } from '@/i18n/index'
 	import { themeClass } from '@/utils/theme'
 	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
-	import { settleAll } from '@/utils/async.uts'
 	import { cacheClock, readScope, saveScope } from '@/utils/offline.uts'
 
 	const auth = useAuthStore()
-	const stats = useStatsStore()
-	const budget = useBudgetStore()
+	// report = 分类占比圆环；calendar = 月/周/年日历与流水，底栏仍算这一格
+	const mode = ref('report')
 	const month = ref(localMonth())
 	const kind = ref('expense')
-	const kindLabel = computed((): string => kind.value == 'expense' ? t('list.typeExpense') : t('list.typeIncome'))
-	const budgetInput = ref('')
-	const dimension = ref('category')
-	const dimItems = ref<any[]>([])
-	const dimTotal = ref(0)
+	const group = ref('parent')
+	const overview = ref<any>(null)
+	const catItems = ref<any[]>([])
+	const catTotal = ref(0)
 	/** >0 表示报表整屏来自缓存，值是缓存时间戳 */
 	const offlineAt = ref(0)
 
-	const dimensions = computed((): any[] => {
+	/** 顶部固定条：条钉在页面内容区顶端（H5/App 的原生导航栏之下），正文用 .head-gap 让位 */
+	const headPad = ref(0)
+	// H5/App 的 fixed 相对整个视口，原生导航栏会盖住 top:0，必须让出 windowTop；
+	// 小程序的 webview 视口本就在导航栏下方，再让一次就会出现一条空带
+	const headTop = ref(0)
+	// #ifndef MP-WEIXIN
+	headTop.value = (uni.getSystemInfoSync().windowTop as number) ?? 0
+	// #endif
+	const headStyle = computed((): string => 'height:' + headPad.value + 'px')
+	const barStyle = computed((): string => 'top:' + headTop.value + 'px')
+
+	function pxOf(value: number | null): number {
+		return value != null ? (value as number) : 0
+	}
+
+	// 报表/日历两档条高不同，所以切档后要再量一次
+	// 量一次条的真实高度（含字体缩放）：正文靠 headPad 让位，条靠 headTop 钉在原生导航栏下沿
+	// 两次量都有风险，量不到就保持上一次的值，等下一次定时器再量
+	function measureHead(): void {
+		// H5 首帧前调 exec 会抛 parentElement 空指针（uni-app x 的 H5 实现缺陷），
+		// 这个异常还会中断 onPageShow 后面的数据加载，所以整段必须兜住
+		try {
+			uni.createSelectorQuery()
+				.select('#page-topbar').boundingClientRect()
+				.exec((ret) => {
+					const list = ret as any[]
+					const bar = (list == null || list.length < 1) ? null : (list[0] as NodeInfo)
+					const h = bar != null ? pxOf(bar.height) : 0
+					if (h > 0) headPad.value = h + 8
+				})
+		} catch (error) {
+			// 页面还没挂到 DOM 上，等下一次定时器重试
+		}
+	}
+
+
+	const PALETTE: string[] = ['#0BA672', '#E0523F', '#E7A33E', '#3D8BFD', '#8E6BE8', '#2FB6A8', '#D268A8', '#7FA650', '#C08552', '#5C8D89']
+
+	const kindLabel = computed((): string => kind.value == 'expense' ? t('list.typeExpense') : t('list.typeIncome'))
+
+	const donutCaption = computed((): string => kind.value == 'expense' ? t('list.monthExpense') : t('stats.monthIncome'))
+
+	/** overview 未到位时给一份零值，模板不必到处判空 */
+	const ov = computed((): any => {
+		if (overview.value == null) {
+			return { income: 0, expense: 0, balance: 0, transaction_count: 0 }
+		}
+		return overview.value
+	})
+
+	/** 同一份数据既要画圆环又要排图例，颜色按顺序统一分配，避免自定义分类颜色撞色 */
+	const items = computed((): any[] => {
+		const rows = catItems.value
 		const result: any[] = []
-		result.push({ key: 'category', label: t('stats.dimCategory') })
-		result.push({ key: 'account', label: t('stats.dimAccount') })
-		result.push({ key: 'tag', label: t('stats.dimTag') })
-		result.push({ key: 'week', label: t('stats.dimWeek') })
-		result.push({ key: 'weekday', label: t('stats.dimWeekday') })
+		for (let index = 0; index < rows.length; index++) {
+			const row = rows[index]
+			result.push({
+				category_id: row.category_id,
+				name: row.name,
+				i18n_key: row.i18n_key,
+				icon: row.icon,
+				is_system: row.is_system,
+				parent_id: row.parent_id,
+				parent_name: row.parent_name,
+				amount: row.amount,
+				count: row.count,
+				percent: row.percent,
+				color: PALETTE[index % PALETTE.length]
+			})
+		}
 		return result
 	})
 
-	const currentDimensionLabel = computed((): string => {
-		for (let index = 0; index < dimensions.value.length; index++) {
-			const entry = dimensions.value[index]
-			if (entry.key == dimension.value) return entry.label
-		}
-		return t('stats.ranking')
-	})
-
-	const overview = computed((): any => {
-		if (stats.overview == null) {
-			return {
-				income: 0,
-				expense: 0,
-				balance: 0,
-				transaction_count: 0,
-				categories: [],
-				savings_rate: 0,
-				expense_change: null,
-				forecast_expense: 0,
-				days_in_month: 30
-			}
-		}
-		return stats.overview
-	})
-
-	const items = computed((): any[] => {
-		if (kind.value == 'income') return stats.incomeItems
-		return overview.value.categories
-	})
-
-	const total = computed((): number => {
-		if (kind.value == 'income') return stats.incomeTotal
-		return overview.value.expense
-	})
-
-	const itemCount = computed((): number => {
-		let count = 0
-		for (let index = 0; index < items.value.length; index++) {
-			count += items.value[index].count
-		}
-		return count
-	})
-
-	const trend = computed((): any[] => stats.trend)
-
-	const budgetPercent = computed((): number => {
-		if (budget.amount <= 0) return 0
-		const percent = Math.round((overview.value.expense * 100) / budget.amount)
-		return percent > 100 ? 100 : percent
-	})
-
-	const budgetLeft = computed((): number => budget.amount - overview.value.expense)
+	const total = computed((): number => catTotal.value)
 
 	onPageShow(() => {
 		useChrome('nav.stats')
+		measureHead()
+		// H5 首次进入时 onPageShow 早于页面激活，选择器查询的回调不会回来，所以在定时器里再补两次
+		setTimeout(() => {
+			measureHead()
+		}, 320)
+		setTimeout(() => {
+			measureHead()
+		}, 900)
 		load()
 	})
 
@@ -244,22 +202,43 @@
 		uni.stopPullDownRefresh()
 	})
 
-	function saveStatsSnapshot(): void {
-		saveScope('stats.' + month.value, {
-			overview: stats.overview,
-			incomeItems: stats.incomeItems,
-			incomeTotal: stats.incomeTotal,
-			budget: budget.amount
+	function switchMode(value: string): void {
+		if (mode.value === value) return
+		mode.value = value
+		// 日历档没有月份与收支开关那一行，条会变矮，等它渲染完再量
+		setTimeout(() => {
+			measureHead()
+		}, 80)
+	}
+
+	async function loadOverview(): Promise<void> {
+		overview.value = await api.stats.overview(month.value)
+	}
+
+	async function loadCategories(): Promise<void> {
+		const data = await api.stats.categories(month.value, kind.value, group.value)
+		const rows = data.items as any[]
+		catItems.value = rows == null ? [] : rows
+		catTotal.value = data.total == null ? 0 : data.total as number
+	}
+
+	function saveSnapshot(): void {
+		saveScope('stats.' + month.value + '.' + kind.value + '.' + group.value, {
+			overview: overview.value,
+			items: catItems.value,
+			total: catTotal.value
 		})
 	}
 
-	function restoreStatsSnapshot(monthValue: string): boolean {
-		const cached = readScope('stats.' + monthValue)
+	/** 离线时先还原本月缓存；换月且没缓存才提示失败 */
+	function restoreSnapshot(target: string): boolean {
+		const cached = readScope('stats.' + target + '.' + kind.value + '.' + group.value)
 		if (cached == null) return false
 		const data = cached.data
-		stats.hydrate(data.overview, data.incomeItems as any[], data.incomeTotal as number)
-		budget.hydrate(data.budget as number)
-		budgetInput.value = budget.amount > 0 ? (budget.amount / 100).toFixed(2) : ''
+		if (data.overview != null) overview.value = data.overview
+		const rows = data.items as any[]
+		catItems.value = rows == null ? [] : rows
+		catTotal.value = data.total as number
 		offlineAt.value = cached.at as number
 		return true
 	}
@@ -267,134 +246,82 @@
 	async function load(): Promise<void> {
 		if (!auth.loggedIn) return
 		try {
-			const tasks: Promise<any>[] = [
-				stats.load(month.value),
-				stats.loadIncome(month.value),
-				budget.load(month.value),
-				loadDimension()
-			]
-			await settleAll(tasks)
-			budgetInput.value = budget.amount > 0 ? (budget.amount / 100).toFixed(2) : ''
+			const tasks: Promise<any>[] = [loadOverview(), loadCategories()]
+			for (let index = 0; index < tasks.length; index++) {
+				await tasks[index]
+			}
 			offlineAt.value = 0
-			saveStatsSnapshot()
+			saveSnapshot()
 		} catch (error) {
-			// 离线时先还原本月的缓存；换月且没缓存才提示失败
-			if (!restoreStatsSnapshot(month.value)) toast((error as Error).message)
+			if (!restoreSnapshot(month.value)) toast((error as Error).message)
 		}
 	}
 
 	function prevMonth(): void {
-		switchMonth(shiftMonth(month.value, -1))
+		month.value = shiftMonth(month.value, -1)
+		catItems.value = []
+		catTotal.value = 0
+		load()
 	}
 
 	function nextMonth(): void {
 		const next = shiftMonth(month.value, 1)
 		if (next > localMonth()) return
-		switchMonth(next)
-	}
-
-	function switchMonth(target: string): void {
-		month.value = target
+		month.value = next
+		catItems.value = []
+		catTotal.value = 0
 		load()
 	}
 
-	/** 环比文案：null 表示上月无数据，不当成 0% 处理 */
-	function changeText(change: any): string {
-		if (change == null) return t('stats.changeNone')
-		const value = change as number
-		if (value > 0) return t('stats.changeUp', { percent: value })
-		if (value < 0) return t('stats.changeDown', { percent: -value })
-		return t('stats.changeFlat')
-	}
-
-	function changeClass(change: any): string {
-		if (change == null) return 'insight-flat'
-		const value = change as number
-		if (value > 0) return 'insight-up'
-		if (value < 0) return 'insight-down'
-		return 'insight-flat'
-	}
-
-	function switchKind(value: string): void {
+	async function switchKind(value: string): Promise<void> {
 		if (kind.value == value) return
 		kind.value = value
-		loadDimension()
-	}
-
-	function switchDimension(key: string): void {
-		if (dimension.value == key) return
-		dimension.value = key
-		dimItems.value = []
-		dimTotal.value = 0
-		loadDimension()
-	}
-
-	async function loadDimension(): Promise<void> {
-		if (dimension.value == 'category') return
-		if (!auth.loggedIn) return
+		catItems.value = []
+		catTotal.value = 0
 		try {
-			const data = await api.stats.dimensions(dimension.value, kind.value, month.value)
-			const rows = data.items as any[]
-			dimItems.value = rows == null ? [] : rows
-			dimTotal.value = data.total as number
-		} catch (error) {
-			// 维度排行不进离线缓存：整屏已经是缓存态时，不再叠一层错误提示
-			if (offlineAt.value == 0) toast((error as Error).message)
-		}
-	}
-
-	function dimLabel(item: any): string {
-		const i18nKey = item.i18n_key as string
-		if (i18nKey != null && i18nKey != '') return t('stats.unboundAccount')
-		if (dimension.value == 'weekday') return t('date.week' + weekdayIndex(item.key))
-		if (dimension.value == 'week') return t('stats.weekLabel', { n: item.key })
-		const label = item.label as string
-		if (label != null && label != '') return label
-		return item.key
-	}
-
-	function weekdayIndex(value: string): string {
-		if (value == '0') return '7'
-		if (value == '6') return '6'
-		return value
-	}
-
-	function trendValue(item: any): number {
-		return kind.value == 'income' ? item.income : item.expense
-	}
-
-	function trendHeight(amount: number): number {
-		if (amount <= 0) return 0
-		let max = 1
-		for (let index = 0; index < trend.value.length; index++) {
-			const value = trendValue(trend.value[index])
-			if (value > max) max = value
-		}
-		const height = Math.round((amount * 120) / max)
-		return height < 6 ? 6 : height
-	}
-
-	function goBudgetPage(): void {
-		uni.navigateTo({ url: '/pages/budget/budget' })
-	}
-
-	function goAnnual(): void {
-		uni.navigateTo({ url: '/pages/annual/annual' })
-	}
-
-	async function saveBudget(): Promise<void> {
-		try {
-			const cents = budgetInput.value.trim() === '' ? 0 : yuanToCents(budgetInput.value)
-			await budget.save(month.value, cents)
-			toast(t('stats.budgetSaved'), 'success')
+			await loadCategories()
+			saveSnapshot()
 		} catch (error) {
 			toast((error as Error).message)
 		}
 	}
+
+	async function switchGroup(value: string): Promise<void> {
+		if (group.value == value) return
+		group.value = value
+		catItems.value = []
+		catTotal.value = 0
+		try {
+			await loadCategories()
+			saveSnapshot()
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	/** 点某一类 → 账单明细页（只读流水，不带筛选），大类带 parent_category_id（含子分类），小类带 category_id */
+	function openCategory(item: any): void {
+		const id = item.category_id as string
+		if (id == null || id === '') return
+		const prefix = group.value === 'sub' ? '&category_id=' : '&parent_category_id='
+		const title = categoryLabel(item)
+		uni.navigateTo({
+			url: '/pages/bills/bills?month=' + month.value + '&kind=' + kind.value + prefix + id +
+				'&title=' + encodeURIComponent(title)
+		})
+	}
+
+	/** 点收支合计 → 账单明细页，不带分类（整月该方向的全部流水） */
+	function openKind(value: string): void {
+		const title = value == 'expense' ? t('list.typeExpense') : t('list.typeIncome')
+		uni.navigateTo({
+			url: '/pages/bills/bills?month=' + month.value + '&kind=' + value +
+				'&title=' + encodeURIComponent(title)
+		})
+	}
 </script>
 
 <style>
-	/* ---------- 离线只读提示 ---------- */
 	.offline-bar {
 		margin-top: 8rpx;
 		margin-bottom: 8rpx;
@@ -402,284 +329,177 @@
 		border-radius: 16rpx;
 		background-color: var(--surface-2);
 	}
-
 	.offline-text {
 		font-size: 22rpx;
 		color: var(--ink-2);
 	}
 
-	.month-bar {
+	/* ---------- 本月收支合计（点进账单明细） ---------- */
+	.sum-card {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding: 26rpx 20rpx;
+	}
+
+	.sum-cell {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		padding-left: 14rpx;
+		padding-right: 14rpx;
+	}
+
+	.sum-amount {
+		font-size: 40rpx;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+		margin-top: 4rpx;
+	}
+
+	.sum-split {
+		width: 1rpx;
+		height: 56rpx;
+		background-color: var(--hairline);
+	}
+	/* ---------- 顶部固定条（报表/日历 + 月份 + 收支/大类） ---------- */
+	.page {
+		/* 固定条不占流式空间，正文靠 .head-gap 撑开 */
+		padding-top: 0;
+	}
+
+	.topbar {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		z-index: 60;
+		background-color: var(--canvas);
+		padding: 6rpx 32rpx 10rpx;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline-weak);
+	}
+
+	.head-gap {
+		width: 100%;
+	}
+
+	.head-report {
+		display: flex;
+		flex-direction: column;
+		margin-top: 6rpx;
+	}
+
+	.head-switches {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 10rpx;
+	}
+
+	.seg-block {
+		margin-top: 4rpx;
+		margin-bottom: 0;
+	}
+	.donut-card {
+		padding: 24rpx 28rpx 18rpx;
+	}
+	.kind-switch {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+	.kind-item {
+		font-size: 24rpx;
+		color: var(--ink-3);
+		padding: 4rpx 14rpx;
+		border-radius: 999rpx;
+		margin-right: 8rpx;
+	}
+	.kind-active {
+		background-color: var(--brand-tint);
+		color: var(--brand-deep);
+		font-weight: 600;
+	}
+	.group-switch {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		background-color: var(--surface-2);
+		border-radius: 999rpx;
+		padding: 4rpx;
+	}
+	.group-item {
+		font-size: 22rpx;
+		color: var(--ink-3);
+		padding: 6rpx 16rpx;
+		border-radius: 999rpx;
+	}
+	.group-active {
+		background-color: var(--surface);
+		color: var(--ink);
+		font-weight: 600;
+	}
+	.donut-wrap {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
 		justify-content: center;
-		margin-bottom: 20rpx;
+		margin-top: 18rpx;
 	}
-
-	.month-arrow {
-		width: 60rpx;
-		height: 60rpx;
-		border-radius: 30rpx;
-		background-color: var(--surface-2);
+	.donut-tip {
 		text-align: center;
-		line-height: 54rpx;
-		font-size: 36rpx;
-		color: var(--ink-2);
-		margin-left: 16rpx;
+		margin-top: 10rpx;
+		margin-bottom: 6rpx;
+	}
+	.legend-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding-top: 18rpx;
+		padding-bottom: 18rpx;
+		border-top-width: 1rpx;
+		border-top-style: solid;
+		border-top-color: var(--hairline);
+	}
+	.legend-dot {
+		width: 16rpx;
+		height: 16rpx;
+		border-radius: 8rpx;
 		margin-right: 16rpx;
 	}
-
-	.month-title {
-		font-size: 40rpx;
-		font-weight: 700;
-		color: var(--ink);
-		min-width: 240rpx;
-		text-align: center;
-	}
-
-	.seg-block {
-		margin-bottom: 24rpx;
-	}
-
-	.summary-card {
-		padding: 36rpx 34rpx 30rpx;
-	}
-
-	.summary-amount {
-		font-size: 60rpx;
-		font-weight: 700;
-		color: var(--ink);
-		letter-spacing: -1rpx;
-		margin-top: 10rpx;
-		font-variant-numeric: tabular-nums;
-	}
-
-	.summary-meta {
-		margin-top: 14rpx;
-	}
-
-	.allocation-bar {
-		display: flex;
-		flex-direction: row;
-		height: 20rpx;
-		border-radius: 10rpx;
-		overflow: hidden;
-		margin-top: 24rpx;
-		background-color: var(--surface-2);
-	}
-
-	.allocation-seg {
-		height: 20rpx;
-	}
-
-	.dim-chips {
-		display: flex;
-		flex-direction: row;
-		flex-wrap: wrap;
-		margin-top: 14rpx;
-	}
-
-	.dim-chip {
-		padding: 10rpx 24rpx;
-		margin-right: 12rpx;
-		margin-top: 10rpx;
-		background-color: var(--surface-2);
-		border-radius: 999rpx;
-	}
-
-	.dim-chip-active {
-		background-color: var(--brand);
-	}
-
-	.dim-chip-text {
-		font-size: 24rpx;
-		color: var(--ink-3);
-	}
-
-	.dim-chip-text-active {
-		color: #FFFFFF;
-		font-weight: 600;
-	}
-
-	.dim-bar {
-		background-color: var(--brand);
-	}
-
-	.rank-row {
-		display: flex;
-		flex-direction: row;
-		align-items: flex-start;
-		margin-top: 26rpx;
-	}
-
-	.rank-main {
+	.legend-main {
 		flex: 1;
-		margin-left: 20rpx;
+		display: flex;
+		flex-direction: column;
 	}
-
-	.rank-name {
+	.legend-name {
 		font-size: 28rpx;
 		font-weight: 500;
 		color: var(--ink);
 	}
-
-	.bar-track {
-		height: 12rpx;
-		background-color: var(--surface-2);
-		border-radius: 6rpx;
-		margin-top: 10rpx;
-		margin-bottom: 6rpx;
-		overflow: hidden;
+	.legend-percent {
+		font-size: 22rpx;
+		color: var(--ink-3);
+		margin-right: 14rpx;
+		font-variant-numeric: tabular-nums;
 	}
-
-	.bar-fill {
-		height: 12rpx;
-		border-radius: 6rpx;
-	}
-
-	.legend {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-	}
-
-	.legend-dot {
-		width: 12rpx;
-		height: 12rpx;
-		border-radius: 6rpx;
-		margin-left: 12rpx;
-		margin-right: 6rpx;
-	}
-
-	.legend-expense {
-		background-color: var(--expense);
-	}
-
-	.legend-income {
-		background-color: var(--brand-deep);
-	}
-
-	.trend {
-		display: flex;
-		flex-direction: row;
-		align-items: flex-end;
-		justify-content: space-between;
-		height: 190rpx;
-		margin-top: 26rpx;
-	}
-
-	.trend-col {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: flex-end;
-		flex: 1;
-	}
-
-	.trend-bars {
-		display: flex;
-		flex-direction: row;
-		align-items: flex-end;
-		height: 140rpx;
-	}
-
-	.trend-bar {
-		width: 26rpx;
-		border-radius: 8rpx;
-	}
-
-	.trend-expense {
-		background-color: var(--expense);
-		background-image: linear-gradient(180deg, var(--expense-fill), var(--expense-fill-2));
-	}
-
-	.trend-income {
-		background-color: var(--brand-deep);
-		background-image: linear-gradient(180deg, var(--brand), var(--brand-light));
-	}
-
-	.budget-track {
-		height: 16rpx;
-		background-color: var(--surface-2);
-		border-radius: 8rpx;
-		margin-top: 24rpx;
-		overflow: hidden;
-	}
-
-	.budget-fill {
-		height: 16rpx;
-		background-color: var(--brand-deep);
-		border-radius: 8rpx;
-	}
-
-	.budget-links {
-		display: flex;
-		flex-direction: row;
-		justify-content: space-between;
-		margin-top: 16rpx;
-	}
-
-	.budget-meta {
-		margin-top: 12rpx;
-	}
-
-	.budget-edit {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		margin-top: 22rpx;
-	}
-
-	.budget-input {
-		flex: 1;
-		height: 76rpx;
-		background-color: var(--surface-2);
-		border-radius: 999rpx;
-		text-align: center;
-		font-size: 26rpx;
-	}
-
-	.budget-save {
-		margin-left: 16rpx;
-		height: 76rpx;
-		padding-left: 30rpx;
-		padding-right: 30rpx;
-	}
-	/* ---------- 环比 / 储蓄率 ---------- */
-	.insight-card {
-		padding-top: 20rpx;
-		padding-bottom: 20rpx;
-	}
-
-	.insight-row {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		justify-content: space-between;
-		padding-top: 10rpx;
-		padding-bottom: 10rpx;
-	}
-
-	.insight-value {
-		font-size: 26rpx;
+	.legend-amount {
+		font-size: 28rpx;
 		font-weight: 600;
-		color: var(--ink);
+		font-variant-numeric: tabular-nums;
 	}
-
-	.insight-up {
+	.legend-arrow {
+		font-size: 26rpx;
+		color: var(--arrow);
+		margin-left: 10rpx;
+	}
+	.expense {
 		color: var(--expense);
 	}
-
-	.insight-down {
-		color: var(--tone-green);
+	.income {
+		color: var(--brand-deep);
 	}
-
-	.insight-flat {
-		color: var(--ink-2);
-	}
-
-	.insight-tip {
-		margin-top: 8rpx;
-	}
-
 </style>

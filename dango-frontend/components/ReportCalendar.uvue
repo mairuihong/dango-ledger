@@ -1,0 +1,756 @@
+<template>
+	<view class="cal">
+		<view class="cal-nav">
+			<view class="cal-arrow" @click="shift(-1)"><text class="cal-arrow-glyph">‹</text></view>
+			<text class="cal-title">{{ titleText }}</text>
+			<view class="cal-arrow" @click="shift(1)"><text class="cal-arrow-glyph">›</text></view>
+		</view>
+
+		<view class="seg seg-block">
+			<view class="seg-item" :class="{ 'seg-item-active': span === 'month' }" @click="setSpan('month')">{{ t('calendar.dayTab') }}</view>
+			<view class="seg-item" :class="{ 'seg-item-active': span === 'week' }" @click="setSpan('week')">{{ t('calendar.weekTab') }}</view>
+			<view class="seg-item" :class="{ 'seg-item-active': span === 'year' }" @click="setSpan('year')">{{ t('calendar.yearTab') }}</view>
+		</view>
+
+		<!-- 月视图：日历控件，格子里带当日收支 -->
+		<view v-if="span === 'month'" class="card cal-card">
+			<view class="grid-head">
+				<text v-for="(label, index) in weekdays" :key="index.toString()" class="grid-head-cell">{{ label }}</text>
+			</view>
+			<view class="grid">
+				<view v-for="cell in monthCells" :key="cell.key" class="grid-cell" @click="pickCell(cell)">
+					<view class="day-inner" :class="cell.cls">
+						<text class="day-num">{{ cell.day }}</text>
+						<text class="day-amt" :class="cell.amtCls">{{ cell.amt }}</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 周视图：一周 7 天竖排收支 -->
+		<view v-else-if="span === 'week'" class="card">
+			<view class="week-row">
+				<view v-for="cell in weekCells" :key="cell.key" class="week-cell" :class="{ 'week-today': cell.isToday, 'week-picked': cell.isPicked }" @click="pickCell(cell)">
+					<text class="week-wd">{{ cell.wd }}</text>
+					<text class="week-day">{{ cell.day }}</text>
+					<text class="week-amt">{{ cell.expense }}</text>
+					<text class="week-amt income-amt">{{ cell.income }}</text>
+				</view>
+			</view>
+		</view>
+
+		<!-- 年视图：12 个月 -->
+		<view v-else class="card">
+			<view class="year-grid">
+				<view v-for="cell in yearCells" :key="cell.key" class="year-cell" :class="{ 'year-current': cell.isCurrent }">
+					<text class="year-month">{{ cell.label }}</text>
+					<text class="year-amt">{{ cell.expense }}</text>
+					<text class="year-amt income-amt">{{ cell.income }}</text>
+				</view>
+			</view>
+		</view>
+
+		<!-- 区间合计 -->
+		<view class="card sum-card">
+			<view class="sum-row">
+				<view class="sum-col">
+					<text class="tiny">{{ t('list.typeExpense') }}</text>
+					<text class="sum-value expense">{{ formatCents(summary.expense) }}</text>
+				</view>
+				<view class="sum-col">
+					<text class="tiny">{{ t('index.income') }}</text>
+					<text class="sum-value income">{{ formatCents(summary.income) }}</text>
+				</view>
+			</view>
+			<view class="sum-row">
+				<view class="sum-col">
+					<text class="tiny">{{ t('index.balance') }}</text>
+					<text class="sum-value">{{ formatCents(summary.balance) }}</text>
+				</view>
+				<view class="sum-col">
+					<text class="tiny">{{ t('stats.avgEntry') }}</text>
+					<text class="sum-value">{{ summary.avgText }}</text>
+				</view>
+			</view>
+		</view>
+
+		<!-- 下方明细：日 / 周显示流水且不设「明细」入口；年显示 12 个月合计，点月份进只读明细页 -->
+		<view class="card">
+			<text class="section-title">{{ listTitle }}</text>
+			<view v-if="span === 'year'" class="month-list">
+				<view v-for="(cell, index) in monthRows" :key="cell.key" class="month-row" :class="{ 'month-row-last': index === 11 }" @click="openMonth(cell)">
+					<view class="month-main">
+						<text class="month-name">{{ cell.label }}</text>
+						<text class="tiny month-count">{{ t('stats.totalBills', { n: cell.count }) }}</text>
+					</view>
+					<view class="month-figure">
+						<text class="tiny">{{ t('list.typeExpense') }}</text>
+						<text class="month-amount expense">{{ formatCents(cell.expenseCents) }}</text>
+					</view>
+					<view class="month-figure">
+						<text class="tiny">{{ t('index.income') }}</text>
+						<text class="month-amount income">{{ formatCents(cell.incomeCents) }}</text>
+					</view>
+					<text class="month-arrow">›</text>
+				</view>
+			</view>
+			<view v-else>
+				<transaction-row v-for="item in items" :key="item.id" :tx="item"
+					@select="openDetail(item)" @hold="openDetail(item)" @edit="openEdit(item)" @delete="confirmDelete(item)"></transaction-row>
+				<empty-state v-if="items.length === 0" :title="t('calendar.emptyDay')"></empty-state>
+			</view>
+			<login-hint></login-hint>
+		</view>
+	<tx-detail-sheet :visible="detailOpen" :tx="detailTx" @close="closeDetail"
+		@edit="onDetailEdit" @delete="onDetailDelete" @copy="onDetailCopy"></tx-detail-sheet>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import EmptyState from '@/components/EmptyState.uvue'
+	import LoginHint from '@/components/LoginHint.uvue'
+	import TransactionRow from '@/components/TransactionRow.uvue'
+	import TxDetailSheet from '@/components/TxDetailSheet.uvue'
+	import { computed, ref } from 'vue'
+	import { api } from '@/services/api.uts'
+	import { useAuthStore } from '@/stores/auth.uts'
+	import { formatCents } from '@/utils/money.uts'
+	import {
+		dayText,
+		daysInMonth,
+		firstDayOfWeek,
+		gridOffset,
+		localDate,
+		monthShort,
+		monthTitle,
+		orderedWeekdays,
+		shiftDate,
+		shiftMonth,
+		weekdayLabel
+	} from '@/utils/date.uts'
+	import { t } from '@/i18n/index'
+	import { toast } from '@/utils/toast'
+
+	const props = defineProps({
+		// 父页面当前选中的月份 YYYY-MM，日历以此为初始锚点
+		month: {
+			type: String,
+			default: ''
+		}
+	})
+
+	const auth = useAuthStore()
+	const span = ref('month')
+	const anchor = ref(props.month === '' ? localDate() : props.month + '-01')
+	const dailyRows = ref<any[]>([])
+	const summary = ref<any>({ expense: 0, income: 0, balance: 0, count: 0, avgText: '—' })
+	const items = ref<any[]>([])
+	const selectedDate = ref('')
+	const listTotal = ref(0)
+	const weekdays = computed((): string[] => orderedWeekdays())
+
+	/** 当前区间（日 / 周 / 年由 span 决定），报表与账单列表共用 */
+	const range = computed((): any => {
+		const date = anchor.value
+		if (span.value === 'week') {
+			const start = firstDayOfWeek()
+			const dow = new Date(date + 'T12:00:00').getDay()
+			let back = dow - start
+			if (back < 0) back = back + 7
+			const weekStart = shiftDate(date, -back)
+			return { start: weekStart, end: shiftDate(weekStart, 6) }
+		}
+		if (span.value === 'year') {
+			const year = date.slice(0, 4)
+			return { start: year + '-01-01', end: year + '-12-31' }
+		}
+		const month = date.slice(0, 7)
+		return { start: dayText(month, 1), end: dayText(month, daysInMonth(month)) }
+	})
+
+	/** 下方账单列表跟随所选日期；未选日期时跟随后面的月 / 周 / 年区间 */
+	const listRange = computed((): any => {
+		if (selectedDate.value !== '') return { start: selectedDate.value, end: selectedDate.value }
+		return { start: range.value.start, end: range.value.end }
+	})
+
+	const titleText = computed((): string => {
+		if (span.value === 'week') {
+			const start = range.value.start as string
+			const end = range.value.end as string
+			return t('calendar.weekRange', {
+				start: monthShort(start.slice(0, 7)) + start.slice(8, 10),
+				end: monthShort(end.slice(0, 7)) + end.slice(8, 10)
+			})
+		}
+		if (span.value === 'year') {
+			return anchor.value.slice(0, 4) + ' ' + t('calendar.yearTab')
+		}
+		return monthTitle(anchor.value.slice(0, 7))
+	})
+
+	const listTitle = computed((): string => {
+		if (selectedDate.value !== '') {
+			const date = selectedDate.value
+			const monthRaw = date.slice(5, 7)
+			const dayRaw = date.slice(8, 10)
+			const monthNum = monthRaw.charAt(0) === '0' ? monthRaw.slice(1, 2) : monthRaw
+			const dayNum = dayRaw.charAt(0) === '0' ? dayRaw.slice(1, 2) : dayRaw
+			return t('index.dateLabel', { month: monthNum, day: dayNum }) + ' · ' + t('stats.totalBills', { n: listTotal.value })
+		}
+		if (span.value === 'week') return t('calendar.weekTab') + ' · ' + t('stats.totalBills', { n: summary.value.count })
+		if (span.value === 'year') return t('calendar.monthlySummary')
+		return monthTitle(anchor.value.slice(0, 7))
+	})
+
+	/** 按日期建立索引，日历格子取值 O(1) */
+	const dayMap = computed((): any => {
+		const map: any = {}
+		const rows = dailyRows.value
+		for (let index = 0; index < rows.length; index++) {
+			const row = rows[index]
+			map[row.date as string] = row
+		}
+		return map
+	})
+
+	const today = localDate()
+
+	const monthCells = computed((): any[] => {
+		const month = anchor.value.slice(0, 7)
+		const offset = gridOffset(month)
+		const total = daysInMonth(month)
+		const map = dayMap.value as any
+		const cells: any[] = []
+		for (let index = 0; index < offset; index++) {
+			cells.push({ key: 'p' + index.toString(), day: '', cls: 'day-blank', amt: '', amtCls: '' })
+		}
+		for (let day = 1; day <= total; day++) {
+			const date = dayText(month, day)
+			const row = map[date]
+			const expense = row == null ? 0 : row.expense as number
+			const income = row == null ? 0 : row.income as number
+			const isToday = date === today
+			let cls = 'day-on'
+			if (isToday) cls = cls + ' day-today'
+			if (date === selectedDate.value) cls = cls + ' day-picked'
+			// 一格只放一个数字：优先支出，当天只有收入时显示收入（带 + 号区分）
+			let text = ''
+			let tone = ''
+			if (expense > 0) {
+				text = shortMoney(expense)
+				tone = 'expense'
+			} else if (income > 0) {
+				text = '+' + shortMoney(income)
+				tone = 'income'
+			}
+			cells.push({
+				key: date,
+				date: date,
+				day: day.toString(),
+				cls: cls,
+				amt: text,
+				amtCls: tone
+			})
+		}
+		return cells
+	})
+
+	const weekCells = computed((): any[] => {
+		const start = range.value.start as string
+		const map = dayMap.value as any
+		const cells: any[] = []
+		for (let index = 0; index < 7; index++) {
+			const date = shiftDate(start, index)
+			const row = map[date]
+			cells.push({
+				key: date,
+				date: date,
+				wd: weekdayLabel(date),
+				day: date.slice(8, 10),
+				expense: shortMoney(row == null ? 0 : row.expense as number),
+				income: shortMoney(row == null ? 0 : row.income as number),
+				isToday: date === today,
+				isPicked: date === selectedDate.value
+			})
+		}
+		return cells
+	})
+
+	const yearCells = computed((): any[] => {
+		const year = anchor.value.slice(0, 4)
+		const totals: any = {}
+		const rows = dailyRows.value
+		for (let index = 0; index < rows.length; index++) {
+			const row = rows[index]
+			const key = (row.date as string).slice(5, 7)
+			const rowCount = row.count == null ? 0 : row.count as number
+			const bucket = totals[key]
+			if (bucket == null) {
+				totals[key] = { expense: row.expense as number, income: row.income as number, count: rowCount }
+			} else {
+				bucket.expense = (bucket.expense as number) + (row.expense as number)
+				bucket.income = (bucket.income as number) + (row.income as number)
+				bucket.count = (bucket.count as number) + rowCount
+			}
+		}
+		const cells: any[] = []
+		for (let index = 1; index <= 12; index++) {
+			const key = index < 10 ? '0' + index.toString() : index.toString()
+			const bucket = totals[key]
+			const expense = bucket == null ? 0 : bucket.expense as number
+			const income = bucket == null ? 0 : bucket.income as number
+			cells.push({
+				key: year + '-' + key,
+				month: year + '-' + key,
+				label: monthShort(year + '-' + key),
+				expense: shortMoney(expense),
+				income: shortMoney(income),
+				expenseCents: expense,
+				incomeCents: income,
+				count: bucket == null ? 0 : bucket.count as number,
+				isCurrent: anchor.value.slice(0, 7) === year + '-' + key
+			})
+		}
+		return cells
+	})
+
+	/** 下方每月合计按 12 → 1 月展示，顶部年格子仍保持 1 → 12 月 */
+	const monthRows = computed((): any[] => {
+		const rows = yearCells.value.slice()
+		rows.reverse()
+		return rows
+	})
+
+	onMounted(() => {
+		load()
+	})
+
+	async function load(): Promise<void> {
+		if (!auth.loggedIn) return
+		const start = range.value.start as string
+		const end = range.value.end as string
+		try {
+			const data = await api.stats.daily(start, end)
+			const rows = data.daily as any[]
+			dailyRows.value = rows == null ? [] : rows
+			const expense = data.expense == null ? 0 : data.expense as number
+			const income = data.income == null ? 0 : data.income as number
+			const count = data.count == null ? 0 : data.count as number
+				summary.value = {
+				expense: expense,
+				income: income,
+				balance: (data.balance == null ? 0 : data.balance as number),
+				count: count,
+				avgText: count > 0 ? formatCents(Math.round(expense / count)) : '—'
+			}
+		} catch (error) {
+			toast((error as Error).message)
+			return
+		}
+		if (span.value === 'year') {
+			items.value = []
+			return
+		}
+		await loadItems(listRange.value.start as string, listRange.value.end as string)
+	}
+
+	let listSeq = 0
+	async function loadItems(start: string, end: string): Promise<void> {
+		const seq = ++listSeq
+		try {
+			const filters: any = { start_date: start, end_date: end }
+			const data = await api.transactions.list('', '', 1, 20, filters)
+			if (seq !== listSeq) return
+			const rows = data.items as any[]
+			items.value = rows == null ? [] : rows
+			listTotal.value = data.total == null ? items.value.length : (data.total as number)
+		} catch (error) {
+			if (seq === listSeq) toast((error as Error).message)
+		}
+	}
+
+	function shift(delta: number): void {
+		selectedDate.value = ''
+		if (span.value === 'week') {
+			anchor.value = shiftDate(anchor.value, delta * 7)
+		} else if (span.value === 'year') {
+			anchor.value = shiftDate(anchor.value, delta * 365)
+		} else {
+			anchor.value = shiftMonth(anchor.value.slice(0, 7), delta) + '-01'
+		}
+		load()
+	}
+
+	function setSpan(value: string): void {
+		if (span.value === value) return
+		span.value = value
+		selectedDate.value = ''
+		load()
+	}
+
+	function pickCell(cell: any): void {
+		if (cell.day === '') return
+		const date = cell.date as string
+		selectedDate.value = date
+		loadItems(date, date)
+	}
+
+	function openMonth(cell: any): void {
+		uni.navigateTo({ url: '/pages/bills/bills?month=' + (cell.month as string) })
+	}
+
+	function openEdit(item: any): void {
+		uni.navigateTo({ url: '/pages/edit/edit?id=' + (item.id as string) })
+	}
+
+	/** 长按兜底：小程序端若系统手势抢占了水平滑动，仍可从长按菜单编辑/删除 */
+
+	function confirmDelete(item: any): void {
+		uni.showModal({
+			title: t('list.deleteTitle'),
+			content: t('list.deleteContent'),
+			success: (result: any) => {
+				if (!result.confirm) return
+				removeItem(item.id as string)
+			}
+		})
+	}
+
+	async function removeItem(id: string): Promise<void> {
+		try {
+			await api.transactions.remove(id)
+			await load()
+			toast(t('list.deleted'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+
+	/** 格子里的金额只留一位有效小数，12.5 / 128 / 1.2k / 3w */
+	function shortMoney(cents: number): string {
+		if (cents <= 0) return ''
+		const yuan = cents / 100
+		if (yuan >= 10000) return (Math.round(yuan / 1000) / 10).toString() + 'w'
+		if (yuan >= 1000) return (Math.round(yuan / 10) / 100).toString() + 'k'
+		if (yuan >= 100) return Math.round(yuan).toString()
+		return (Math.round(yuan * 10) / 10).toString()
+	}
+	/** 账单明细卡：点击任意流水小项后从底部弹出 */
+	const detailTx = ref<any>({})
+	const detailOpen = computed((): boolean => detailTx.value != null && detailTx.value.id != null)
+
+	function openDetail(tx: any): void {
+		detailTx.value = tx
+	}
+
+	function closeDetail(): void {
+		detailTx.value = {}
+	}
+
+	function onDetailEdit(tx: any): void {
+		detailTx.value = {}
+		openEdit(tx)
+	}
+
+	function onDetailDelete(tx: any): void {
+		detailTx.value = {}
+		confirmDelete(tx)
+	}
+
+	function onDetailCopy(tx: any): void {
+		detailTx.value = {}
+		uni.navigateTo({ url: '/pages/edit/edit?from=' + (tx.id as string) })
+	}
+
+</script>
+
+<style>
+	/* 组件样式隔离：App.uvue 的全局类在组件内不生效，用到的这几个就地复制同值定义 */
+	.card {
+		background-color: var(--surface);
+		border-radius: 40rpx;
+		padding: 34rpx;
+		margin-bottom: 24rpx;
+		border-width: 1rpx;
+		border-style: solid;
+		border-color: var(--hairline);
+		box-shadow: 0 3rpx 12rpx var(--shadow-2);
+	}
+	.section-title {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: var(--ink);
+	}
+	.tiny {
+		color: var(--ink-3);
+		font-size: 22rpx;
+	}
+	.seg {
+		display: flex;
+		flex-direction: row;
+		padding: 6rpx;
+		background-color: var(--surface-2);
+		border-radius: 999rpx;
+	}
+	.seg-item {
+		flex: 1;
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		padding: 14rpx 0;
+		border-radius: 999rpx;
+		font-size: 26rpx;
+		color: var(--ink-2);
+	}
+	.seg-item-active {
+		background-color: var(--elev-1);
+		color: var(--brand-deep);
+		font-weight: 600;
+		box-shadow: 0 4rpx 14rpx var(--shadow-4);
+	}
+	.cal-nav {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 20rpx;
+	}
+	.cal-arrow {
+		width: 60rpx;
+		height: 60rpx;
+		border-radius: 30rpx;
+		background-color: var(--surface-2);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin-left: 16rpx;
+		margin-right: 16rpx;
+	}
+	.cal-arrow-glyph {
+		font-size: 36rpx;
+		color: var(--ink-2);
+		line-height: 36rpx;
+	}
+	.cal-title {
+		font-size: 36rpx;
+		font-weight: 700;
+		color: var(--ink);
+		min-width: 300rpx;
+		text-align: center;
+	}
+	.seg-block {
+		margin-bottom: 24rpx;
+	}
+	.cal-card {
+		padding: 14rpx 12rpx 16rpx;
+	}
+	.grid-head {
+		display: flex;
+		flex-direction: row;
+		margin-bottom: 6rpx;
+	}
+	.grid-head-cell {
+		flex: 1;
+		text-align: center;
+		font-size: 22rpx;
+		color: var(--ink-3);
+	}
+	.grid {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+	/* 7 列等分：flex-basis 用百分比，Wrap 时每行正好 7 格 */
+	.grid-cell {
+		width: 14.2857%;
+		height: 92rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+	.day-inner {
+		width: 88rpx;
+		height: 86rpx;
+		border-radius: 20rpx;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: flex-start;
+		padding-top: 6rpx;
+	}
+	.day-on {
+		background-color: transparent;
+	}
+	.day-today {
+		border-width: 2rpx;
+		border-style: solid;
+		border-color: var(--brand);
+	}
+	.day-picked {
+		background-color: var(--brand-tint);
+	}
+	.day-blank {
+		background-color: transparent;
+	}
+	.day-num {
+		font-size: 26rpx;
+		color: var(--ink);
+		line-height: 34rpx;
+		height: 34rpx;
+		font-variant-numeric: tabular-nums;
+	}
+	/* 金额行固定占位：没有金额的格子也留出这一行，日期数字才不会上下跳 */
+	.day-amt {
+		font-size: 20rpx;
+		line-height: 26rpx;
+		height: 26rpx;
+		color: transparent;
+	}
+	.income-amt {
+		color: var(--brand-deep);
+	}
+	.expense {
+		color: var(--expense);
+	}
+	.income {
+		color: var(--brand-deep);
+	}
+	.week-row {
+		display: flex;
+		flex-direction: row;
+	}
+	.week-cell {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		box-sizing: border-box;
+		padding-top: 8rpx;
+		padding-bottom: 8rpx;
+	}
+	.week-today {
+		background-color: var(--brand-tint);
+		border-radius: 18rpx;
+	}
+	.week-picked {
+		background-color: var(--brand-tint);
+		border-width: 2rpx;
+		border-style: solid;
+		border-color: var(--brand-deep);
+		border-radius: 18rpx;
+	}
+	.week-wd {
+		font-size: 20rpx;
+		color: var(--ink-3);
+	}
+	.week-day {
+		font-size: 30rpx;
+		font-weight: 600;
+		color: var(--ink);
+		margin-top: 4rpx;
+		margin-bottom: 6rpx;
+	}
+	.week-amt {
+		font-size: 20rpx;
+	}
+	.year-grid {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+	.year-cell {
+		width: 33.3333%;
+		height: 132rpx;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		border-radius: 20rpx;
+	}
+	.year-current {
+		background-color: var(--brand-tint);
+	}
+	.year-month {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: var(--ink);
+	}
+	.year-amt {
+		font-size: 20rpx;
+		margin-top: 4rpx;
+	}
+	.sum-card {
+		padding-top: 12rpx;
+		padding-bottom: 12rpx;
+	}
+	.sum-row {
+		display: flex;
+		flex-direction: row;
+		padding-top: 10rpx;
+		padding-bottom: 10rpx;
+	}
+	.sum-col {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+	.sum-value {
+		font-size: 32rpx;
+		font-weight: 700;
+		color: var(--ink);
+		margin-top: 6rpx;
+		font-variant-numeric: tabular-nums;
+	}
+	.month-list {
+		margin-top: 8rpx;
+	}
+	.month-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding-top: 18rpx;
+		padding-bottom: 18rpx;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline-weak);
+	}
+	.month-row-last {
+		border-bottom-width: 0;
+	}
+	.month-main {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	.month-name {
+		font-size: 30rpx;
+		font-weight: 600;
+		color: var(--ink);
+		line-height: 36rpx;
+	}
+	.month-count {
+		margin-top: 2rpx;
+	}
+	.month-figure {
+		width: 188rpx;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+	}
+	.month-amount {
+		font-size: 28rpx;
+		font-weight: 600;
+		margin-top: 2rpx;
+		font-variant-numeric: tabular-nums;
+	}
+	.month-arrow {
+		width: 32rpx;
+		margin-left: 8rpx;
+		text-align: right;
+		font-size: 32rpx;
+		color: var(--ink-3);
+	}
+</style>

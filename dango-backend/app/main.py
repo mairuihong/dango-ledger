@@ -17,34 +17,19 @@ from fastapi.responses import JSONResponse
 
 from .config import BASE_DIR, Settings
 from .db import Database
+from .email_auth import build_email_sender
 from .errors import AppError, app_error_handler
 from .hardening import REQUEST_ID_HEADER, request_context_middleware
 from .maintenance import maintenance_loop
 from .ratelimit import SlidingWindowLimiter
-from .recurring_service import apply_for_all_users
 from .routers import (
     accounts,
-    ai,
     auth,
     budgets,
     categories,
-    debts,
     export,
-    fx,
-    goals,
-    imports,
-    ledgers,
-    notifications,
-    privacy,
-    quick_notes,
-    receipts,
-    recurring,
-    splits,
     stats,
-    tags,
-    templates,
     transactions,
-    trash,
 )
 from .seed import seed_system_categories
 
@@ -56,39 +41,15 @@ def _resolve_path(path: str | Path) -> Path:
     return resolved
 
 
-async def _recurring_loop(application: FastAPI, interval: int) -> None:
-    """周期账单后台补齐：启动后先等一会儿，之后每 interval 秒跑一遍。
-
-    没人打开前端时也能自动记账；失败只记日志，不拖垮进程。
-    """
-
-    logger = logging.getLogger("dango.recurring")
-    await asyncio.sleep(min(30, interval))
-    while True:
-        try:
-            database: Database = application.state.db
-            # 同步 sqlite 操作放线程池，避免阻塞事件循环
-            results = await asyncio.to_thread(apply_for_all_users, database)
-            created = sum(item["created"] for _, item in results)
-            if created:
-                logger.info("周期账单自动补齐：%s 位用户，共 %s 笔", len(results), created)
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # noqa: BLE001 - 后台任务不允许因为单次失败退出
-            logger.exception("周期账单自动补齐失败")
-        await asyncio.sleep(interval)
-
-
 def create_app(
     settings: Settings | None = None,
     *,
     database_path: str | Path | None = None,
     dev_token_enabled: bool | None = None,
-    recurring_scheduler: bool | None = None,
     refresh_grace_minutes: int | None = None,
     backup_enabled: bool | None = None,
     trash_retention_days: int | None = None,
-    credit_remind_days: int | None = None,
+    email_sender: Any | None = None,
 ) -> FastAPI:
     """创建应用；测试可传入独立的临时 SQLite 路径。"""
 
@@ -97,16 +58,12 @@ def create_app(
         current = replace(current, database_path=_resolve_path(database_path))
     if dev_token_enabled is not None:
         current = replace(current, dev_token_enabled=dev_token_enabled)
-    if recurring_scheduler is not None:
-        current = replace(current, recurring_scheduler=recurring_scheduler)
     if refresh_grace_minutes is not None:
         current = replace(current, refresh_grace_minutes=max(0, refresh_grace_minutes))
     if backup_enabled is not None:
         current = replace(current, backup_enabled=backup_enabled)
     if trash_retention_days is not None:
         current = replace(current, trash_retention_days=max(0, trash_retention_days))
-    if credit_remind_days is not None:
-        current = replace(current, credit_remind_days=max(0, credit_remind_days))
 
     logging.basicConfig(
         level=getattr(logging, current.log_level, logging.INFO),
@@ -138,18 +95,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         tasks: list[asyncio.Task[None]] = []
-        if current.recurring_scheduler:
-            tasks.append(
-                asyncio.create_task(
-                    _recurring_loop(application, current.recurring_interval_seconds)
-                )
-            )
         # 备份、回收站清理、还款提醒：启动先跑一次，之后按小时轮询
-        if (
-            current.backup_enabled
-            or current.trash_retention_days > 0
-            or current.credit_remind_days > 0
-        ):
+        if current.backup_enabled or current.trash_retention_days > 0:
             tasks.append(
                 asyncio.create_task(
                     maintenance_loop(application, current.maintenance_interval_seconds)
@@ -180,6 +127,8 @@ def create_app(
     application.state.db = database
     # 认证接口的进程内限流器：每个应用实例独立计数，测试之间不会串
     application.state.auth_limiter = SlidingWindowLimiter(current.auth_rate_limit_per_minute, 60.0)
+    # 邮箱通道：测试注入假发送器；生产按 DANGO_EMAIL_PROVIDER 构建
+    application.state.email_sender = email_sender or build_email_sender(current)
 
     # 请求 ID + 访问日志：日志里每行都带 rid，排查时能和客户端对得上
     application.middleware("http")(request_context_middleware())
@@ -242,28 +191,9 @@ def create_app(
             },
         )
 
-    application.include_router(auth.router, prefix="/api")
-    application.include_router(ledgers.router, prefix="/api")
-    application.include_router(accounts.router, prefix="/api")
-    application.include_router(categories.router, prefix="/api")
-    application.include_router(transactions.router, prefix="/api")
-    application.include_router(splits.router, prefix="/api")
-    application.include_router(budgets.router, prefix="/api")
-    application.include_router(stats.router, prefix="/api")
-    application.include_router(imports.router, prefix="/api")
-    application.include_router(recurring.router, prefix="/api")
-    application.include_router(tags.router, prefix="/api")
-    application.include_router(quick_notes.router, prefix="/api")
-    application.include_router(export.router, prefix="/api")
-    application.include_router(privacy.router, prefix="/api")
-    application.include_router(receipts.router, prefix="/api")
-    application.include_router(trash.router, prefix="/api")
-    application.include_router(templates.router, prefix="/api")
-    application.include_router(debts.router, prefix="/api")
-    application.include_router(goals.router, prefix="/api")
-    application.include_router(fx.router, prefix="/api")
-    application.include_router(notifications.router, prefix="/api")
-    application.include_router(ai.router, prefix="/api")
+    # v2 简化：只挂 7 个核心路由（认证 / 账户 / 分类 / 流水 / 预算 / 统计 / 导出）
+    for module in (auth, accounts, categories, transactions, budgets, stats, export):
+        application.include_router(module.router, prefix="/api")
 
     return application
 

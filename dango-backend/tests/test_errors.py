@@ -45,7 +45,7 @@ def test_wrong_password_code(client: TestClient) -> None:
     assert response.status_code == 401
     body = response.json()
     assert body["code"] == "auth.invalid_credentials"
-    assert body["detail"] == "用户名或密码错误"
+    assert body["detail"] == "用户名或邮箱或密码错误"
 
 
 def test_duplicate_username_code(client: TestClient) -> None:

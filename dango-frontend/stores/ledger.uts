@@ -8,14 +8,15 @@ export const useLedgerStore = defineStore('ledger', () => {
 	const accounts = ref<any[]>([])
 	const totalBalance = ref(0)
 	const categories = ref<any[]>([])
-	const tagPresets = ref<any[]>([])
-	const quickNotes = ref<any[]>([])
 	const transactions = ref<any[]>([])
 	const monthTransactions = ref<any[]>([])
 	const total = ref(0)
 	const page = ref(1)
 	const pageSize = ref(20)
 	const loading = ref(false)
+	const loadingMore = ref(false)
+	/** 列表请求代次：刷新后旧的分页响应作废，避免把上一份筛选的结果拼到新列表里 */
+	let listSeq = 0
 
 	/**
 	 * 字典缓存：账户与分类是「每个页面 onPageShow 都要摸一遍」的静态数据，
@@ -48,54 +49,17 @@ export const useLedgerStore = defineStore('ledger', () => {
 		categoriesFetchedAt = now
 	}
 
-	/**
-	 * 标签库：/api/tags/library 返回用户自己的标签（首次进入自动灌 20 条预设），
-	 * 元素形如 { id, tag, i18n_key, count }；i18n_key 用于把预设标签翻成当前语言。
-	 */
-	async function loadTags(): Promise<void> {
-		const data = await api.tags.library()
-		const items = data.items as any[]
-		tagPresets.value = items == null ? [] : items
-	}
-
-	/** 常用备注：记账时后端自动积累，也可以手动保存/删除 */
-	async function loadQuickNotes(): Promise<void> {
-		const data = await api.quickNotes.list()
-		const items = data.items as any[]
-		quickNotes.value = items == null ? [] : items
-	}
-
-	async function addQuickNote(text: string): Promise<void> {
-		await api.quickNotes.create(text)
-		await loadQuickNotes()
-	}
-
-	async function removeQuickNote(id: string): Promise<void> {
-		await api.quickNotes.remove(id)
-		await loadQuickNotes()
-	}
-
-	/** 改名：后端会按新文本去重，撞名时抛「已存在同名常用备注」 */
-	async function renameQuickNote(id: string, text: string): Promise<void> {
-		await api.quickNotes.rename(id, text)
-		await loadQuickNotes()
-	}
-
-	/** 置顶 / 取消置顶常用备注（列表里置顶的排在前面） */
-	async function pinQuickNote(id: string, pinned: boolean): Promise<void> {
-		await api.quickNotes.pin(id, pinned)
-		await loadQuickNotes()
-	}
-
 	async function loadTransactions(month: string = '', keyword: string = '', targetPage: number = 1, filters: any = null): Promise<void> {
+		const seq = ++listSeq
 		loading.value = true
 		try {
 			const data = await api.transactions.list(month, keyword, targetPage, pageSize.value, filters)
+			if (seq != listSeq) return
 			transactions.value = data.items
 			total.value = data.total
 			page.value = data.page
 		} finally {
-			loading.value = false
+			if (seq == listSeq) loading.value = false
 		}
 	}
 
@@ -110,17 +74,27 @@ export const useLedgerStore = defineStore('ledger', () => {
 
 	/** 离线兜底：把缓存里的列表直接灌进来，不发请求。 */
 	function hydrateTransactions(items: any[], totalCount: number): void {
+		listSeq++
 		transactions.value = items
 		total.value = totalCount
 		page.value = 1
 	}
 
 	async function loadMore(month: string = '', keyword: string = '', filters: any = null): Promise<void> {
-		const nextPage = page.value + 1
-		const data = await api.transactions.list(month, keyword, nextPage, pageSize.value, filters)
-		transactions.value = transactions.value.concat(data.items)
-		total.value = data.total
-		page.value = data.page
+		// onReachBottom 与「加载更多」按钮可能同时触发：同一时刻只允许一个分页请求在飞
+		if (loading.value || loadingMore.value) return
+		loadingMore.value = true
+		const seq = listSeq
+		try {
+			const nextPage = page.value + 1
+			const data = await api.transactions.list(month, keyword, nextPage, pageSize.value, filters)
+			if (seq != listSeq) return
+			transactions.value = transactions.value.concat(data.items)
+			total.value = data.total
+			page.value = data.page
+		} finally {
+			loadingMore.value = false
+		}
 	}
 
 	/** 拉取整月流水（每页 100 条循环），供日历/报表使用 */
@@ -191,24 +165,6 @@ export const useLedgerStore = defineStore('ledger', () => {
 		await loadAccounts(true)
 	}
 
-	/** 批量删除：返回真正删掉的条数，列表里同步移除 */
-	async function batchRemoveTransactions(ids: string[]): Promise<number> {
-		const result = await api.transactions.batchRemove(ids)
-		for (let index = 0; index < ids.length; index++) dropTransaction(ids[index])
-		await loadAccounts(true)
-		return result.deleted as number
-	}
-
-	/** 批量改分类：返回更新条数；列表项的分类就地刷新，避免整页重拉 */
-	async function batchSetCategory(ids: string[], categoryId: string): Promise<number> {
-		const result = await api.transactions.batchCategory(ids, categoryId)
-		for (let index = 0; index < transactions.value.length; index++) {
-			const item = transactions.value[index]
-			if (ids.indexOf(item.id) >= 0) item.category_id = categoryId
-		}
-		return result.updated as number
-	}
-
 	async function createAccount(name: string, type: string, initialBalance: number, extra: any = null): Promise<void> {
 		await api.accounts.create(name, type, initialBalance, extra)
 		await loadAccounts(true)
@@ -239,6 +195,22 @@ export const useLedgerStore = defineStore('ledger', () => {
 		await loadCategories(true)
 	}
 
+	/** 登出/切换账号时清空内存态：账户、分类、流水与字典缓存都不能带给下一个身份 */
+	function reset(): void {
+		listSeq++
+		accounts.value = []
+		totalBalance.value = 0
+		categories.value = []
+		transactions.value = []
+		monthTransactions.value = []
+		total.value = 0
+		page.value = 1
+		loading.value = false
+		loadingMore.value = false
+		accountsFetchedAt = 0
+		categoriesFetchedAt = 0
+	}
+	
 	function categoryName(id: string | null): string {
 		if (id == null) return t('index.uncategorized')
 		for (let index = 0; index < categories.value.length; index++) {
@@ -270,9 +242,6 @@ export const useLedgerStore = defineStore('ledger', () => {
 		accounts,
 		totalBalance,
 		categories,
-		tagPresets,
-		quickNotes,
-		pinQuickNote,
 		transactions,
 		monthTransactions,
 		total,
@@ -281,27 +250,22 @@ export const useLedgerStore = defineStore('ledger', () => {
 		page,
 		pageSize,
 		loading,
+		loadingMore,
 		loadAccounts,
 		loadCategories,
-		loadTags,
-		loadQuickNotes,
-		addQuickNote,
-		removeQuickNote,
-		renameQuickNote,
 		loadTransactions,
 		loadMore,
 		loadMonthTransactions,
 		createTransaction,
 		updateTransaction,
 		removeTransaction,
-		batchRemoveTransactions,
-		batchSetCategory,
 		createAccount,
 		updateAccount,
 		removeAccount,
 		recalcAccounts,
 		createCategory,
 		removeCategory,
+		reset,
 		categoryName,
 		categoryIcon,
 		accountName

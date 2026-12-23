@@ -13,9 +13,6 @@ from .config import Settings
 from .db import Database
 from .errors import AppError
 
-# 会改数据的方法；viewer 对这些一律 403
-_WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
-
 bearer_scheme = HTTPBearer(
     auto_error=False,
     description="Authorization: Bearer <token>",
@@ -67,7 +64,7 @@ def get_current_user(
 
     row = db.fetchone(
         """
-        SELECT id, username, created_at, token_version
+        SELECT id, username, email, created_at, token_version
         FROM users
         WHERE id = ? AND deleted_at IS NULL
         """,
@@ -88,39 +85,12 @@ def get_current_user_id(user: dict[str, Any] = Depends(get_current_user)) -> str
     return str(user["id"])
 
 
-def get_ledger_id(
-    request: Request,
-    user: dict[str, Any] = Depends(get_current_user),
-    db: Database = Depends(get_db),
-) -> str:
-    """当前账本 id：优先请求头 X-Ledger-Id，其次查询参数 ledger_id，缺省为默认账本。
+def get_ledger_id(user: dict[str, Any] = Depends(get_current_user)) -> str:
+    """当前账本 id。
 
-    默认账本直接复用 user_id（见 db.ensure_default_ledger），所以没传时不必查库。
+    v2 简化后是单账本产品：每个用户只有一本账，账本 id 恒等于 user_id
+    （见 db.ensure_default_ledger）。多账本、成员与角色概念已下线，
+    请求头 X-Ledger-Id 被忽略，历史客户端也不会因此报错。
     """
 
-    raw = (
-        request.headers.get("X-Ledger-Id") or request.query_params.get("ledger_id") or ""
-    ).strip()
-    if not raw or raw == str(user["id"]):
-        return str(user["id"])
-
-    row = db.fetchone(
-        """
-        SELECT m.role
-        FROM ledgers l
-        JOIN ledger_members m
-          ON m.ledger_id = l.id AND m.user_id = ? AND m.deleted_at IS NULL
-        WHERE l.id = ? AND l.deleted_at IS NULL
-        """,
-        (str(user["id"]), raw),
-    )
-    if row is None:
-        raise AppError("ledger.not_found", status.HTTP_404_NOT_FOUND, "账本不存在或没有访问权限")
-    # viewer 是只读角色：读接口照常，写接口统一在这里挡下，避免每个路由各写一遍
-    if str(row["role"]) == "viewer" and request.method.upper() in _WRITE_METHODS:
-        raise AppError(
-            "ledger.read_only",
-            status.HTTP_403_FORBIDDEN,
-            "当前账本是只读权限，请联系账本创建者调整角色",
-        )
-    return raw
+    return str(user["id"])

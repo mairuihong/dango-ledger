@@ -1,0 +1,104 @@
+<template>
+	<view class="donut">
+		<view v-for="item in slices" :key="item.key" class="slice" :style="item.style"></view>
+		<view class="donut-hole">
+			<text class="donut-caption">{{ caption }}</text>
+			<text class="donut-value">{{ value }}</text>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { computed } from 'vue'
+
+	/**
+	 * 圆环图：不用 canvas / conic-gradient（蒸汽模式 App 端是自绘渲染器，这两个都不可靠），
+	 * 改成 72 根切向短条绕圆心旋转拼接，每根 5°、相邻略微重叠，视觉上就是一圈平滑的环。
+	 */
+	const props = defineProps({
+		items: {
+			type: Array,
+			default: () => []
+		},
+		caption: {
+			type: String,
+			default: ''
+		},
+		value: {
+			type: String,
+			default: ''
+		}
+	})
+
+	const SEGMENTS = 72
+	const SEG_ANGLE = 360 / SEGMENTS
+
+	const slices = computed((): any[] => {
+		const rows = props.items as any[]
+		const result: any[] = []
+		for (let index = 0; index < SEGMENTS; index++) {
+			// 取这一根短条正中的百分比位置，落在哪一段就染哪一段的颜色
+			const mid = (index + 0.5) * 100 / SEGMENTS
+			let color = 'var(--surface-2)'
+			let acc = 0
+			for (let i = 0; i < rows.length; i++) {
+				const percent = rows[i].percent as number
+				acc += percent
+				if (mid <= acc) {
+					color = rows[i].color as string
+					break
+				}
+			}
+			result.push({
+				key: index.toString(),
+				style: 'transform: rotate(' + (index * SEG_ANGLE).toString() + 'deg); background-color: ' + color
+			})
+		}
+		return result
+	})
+</script>
+
+<style>
+	.donut {
+		position: relative;
+		width: 400rpx;
+		height: 400rpx;
+	}
+	/* 短条放在圆心正上方 187rpx 处（块中心），旋转原点即圆心 */
+	.slice {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: 17rpx;
+		height: 26rpx;
+		margin-left: -8.5rpx;
+		margin-top: -200rpx;
+		border-radius: 3rpx;
+		transform-origin: 8.5rpx 200rpx;
+	}
+	.donut-hole {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: 348rpx;
+		height: 348rpx;
+		margin-left: -174rpx;
+		margin-top: -174rpx;
+		border-radius: 174rpx;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+	}
+	.donut-caption {
+		font-size: 22rpx;
+		color: var(--ink-3);
+	}
+	.donut-value {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: var(--ink);
+		margin-top: 6rpx;
+		font-variant-numeric: tabular-nums;
+	}
+</style>

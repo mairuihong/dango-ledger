@@ -56,8 +56,9 @@
 					<view v-for="color in colors" :key="color" class="color-dot" :class="{ 'color-active': selectedColor === color }" :style="'background-color:' + color" @click="selectedColor = color"></view>
 				</view>
 			</view>
-			<button class="btn-primary add-btn" @click="add">{{ t('categories.addButton') }}</button>
+			<button class="btn btn-primary add-btn" @click="add">{{ t('categories.addButton') }}</button>
 		</view>
+
 	</view>
 </template>
 
@@ -146,6 +147,11 @@
 		load()
 	})
 
+	onPullDownRefresh(async () => {
+		await load()
+		uni.stopPullDownRefresh()
+	})
+
 	async function load(): Promise<void> {
 		if (!auth.loggedIn) return
 		try {
@@ -197,6 +203,12 @@
 </script>
 
 <style>
+	/* 分类管理不在底栏上，从「我的」进来，底部只留常规呼吸位 */
+	/* App 端 min-height 不接受 vh：底色由 App.uvue 的 .page-fill 铺满 */
+	.page {
+		padding-bottom: 60rpx;
+	}
+
 	.group {
 		margin-top: 18rpx;
 		padding-bottom: 6rpx;

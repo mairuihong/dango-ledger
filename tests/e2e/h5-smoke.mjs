@@ -1,4 +1,4 @@
-// H5 逐页冒烟：登录后遍历全部 21 个页面，检查
+// H5 逐页冒烟：登录后遍历全部 7 个页面，检查
 //   1) 该页没有 console error / 未捕获异常
 //   2) 关键文案出现（说明接口数据真的渲染出来了）
 //   3) 没有 NaN / undefined 这类解析失败的痕迹
@@ -11,39 +11,28 @@ import { attach, argValue, launchBrowser } from './lib/cdp.mjs'
 
 const BASE = argValue(process.argv, 'base', 'http://127.0.0.1:5173')
 const PORT = Number(argValue(process.argv, 'port', '9400'))
-const USER = argValue(process.argv, 'user', process.env.E2E_USER || 'demo87431')
+const USER = argValue(process.argv, 'user', process.env.E2E_USER || 'test')
 const PASS = argValue(process.argv, 'pass', process.env.E2E_PASS || '123456')
 const NO_LOGIN = process.argv.includes('--no-login')
 const SHOTS = argValue(process.argv, 'shots', '')
 
 const SPECS = [
-  { name: 'index', path: '/pages/index/index', expect: ['团子账本'], loginOnly: ['本月支出'] },
-  { name: 'list', path: '/pages/list/list', expect: ['月账单'], loginOnly: ['搜索'] },
-  { name: 'stats', path: '/pages/stats/stats', expect: ['支出报表'], loginOnly: ['分类排行'] },
+  // 首页是启动页：本月概览 + 每日柱状图
+  { name: 'index', path: '/pages/index/index', expect: ['本月支出'], loginOnly: ['日均支出'] },
+  { name: 'list', path: '/pages/list/list', expect: ['账单'], loginOnly: ['回收站'] },
+  { name: 'stats', path: '/pages/stats/stats', expect: ['报表', '日历'], loginOnly: ['大类', '小类'] },
   { name: 'edit', path: '/pages/edit/edit', expect: ['支出', '收入', '转账'] },
   { name: 'accounts', path: '/pages/accounts/accounts', expect: ['资产'] },
   { name: 'categories', path: '/pages/categories/categories', expect: ['分类'] },
-  { name: 'calendar', path: '/pages/calendar/calendar', expect: ['日历'] },
   { name: 'budget', path: '/pages/budget/budget', expect: ['预算'] },
-  { name: 'import', path: '/pages/import/import', expect: ['导入'] },
-  { name: 'recurring', path: '/pages/recurring/recurring', expect: ['周期'] },
-  { name: 'annual', path: '/pages/annual/annual', expect: ['年度'] },
-  { name: 'trash', path: '/pages/trash/trash', expect: ['回收站'] },
-  { name: 'security', path: '/pages/security/security', expect: ['账号'] },
+  // 账单明细：无筛选，只有范围内流水；空范围只留合计卡和空态
+  { name: 'bills', path: '/pages/bills/bills', expect: ['支出合计'], loginOnly: ['收入合计'] },
   { name: 'mine', path: '/pages/mine/mine', expect: ['团子账本'] },
-  // P3 新增页面：分账/模板/债务/目标/外币/标签/账本
-  { name: 'ledgers', path: '/pages/ledgers/ledgers', expect: ['当前账本'], loginOnly: ['新建账本'] },
-  { name: 'splits', path: '/pages/splits/splits', expect: ['待结算合计'], loginOnly: ['按人汇总'] },
-  { name: 'tags', path: '/pages/tags/tags', expect: ['标签库'] },
-  { name: 'notifications', path: '/pages/notifications/notifications', expect: ['只看未读'], loginOnly: ['全部已读'] },
-  { name: 'templates', path: '/pages/templates/templates', expect: ['记账模板'] },
-  { name: 'debts', path: '/pages/debts/debts', expect: ['待收', '待还'] },
-  { name: 'goals', path: '/pages/goals/goals', expect: ['新建储蓄目标'] },
-  { name: 'fx', path: '/pages/fx/fx', expect: ['汇率', '基准币种'] },
-  // P1：操作审计（owner/admin 可见）
-  { name: 'audit', path: '/pages/audit/audit', expect: ['操作记录'] },
-  // AI 记账：模型配置页
-  { name: 'ai', path: '/pages/ai/ai', expect: ['AI 记账'], loginOnly: ['模型配置'] },
+  // 账号安全已独立成页：改密码 + 绑定/修改邮箱
+  { name: 'security', path: '/pages/security/security', expect: ['修改密码'], loginOnly: ['当前邮箱'] },
+  // 邮箱注册：第一步发码；第二步没带中间态时应显示过期兜底
+  { name: 'email', path: '/pages/email/email', expect: ['邮箱注册'] },
+  { name: 'email-setup', path: '/pages/email-setup/email-setup', expect: ['验证已过期'] },
 ]
 
 const BAD_MARKERS = ['¥NaN', 'NaN.NaN', 'undefined']

@@ -2,99 +2,81 @@
 	"pages": [
 		{
 			"path": "pages/index/index",
-			"style": { "navigationBarTitleText": "团子账本", "enablePullDownRefresh": true }
+			"style": {
+				"navigationBarTitleText": "首页",
+				"enablePullDownRefresh": true
+			}
 		},
 		{
 			"path": "pages/list/list",
-			"style": { "navigationBarTitleText": "账单", "enablePullDownRefresh": true }
+			"style": {
+				"navigationBarTitleText": "账单",
+				"enablePullDownRefresh": true
+			}
 		},
 		{
 			"path": "pages/stats/stats",
-			"style": { "navigationBarTitleText": "报表", "enablePullDownRefresh": true }
-		},
-		{
-			"path": "pages/mine/mine",
-			"style": { "navigationBarTitleText": "我的", "enablePullDownRefresh": true }
+			"style": {
+				"navigationBarTitleText": "统计",
+				"enablePullDownRefresh": true
+			}
 		},
 		{
 			"path": "pages/edit/edit",
-			"style": { "navigationBarTitleText": "记一笔" }
+			"style": {
+				"navigationBarTitleText": "记一笔"
+			}
 		},
 		{
-			"path": "pages/accounts/accounts",
-			"style": { "navigationBarTitleText": "资产" }
-		},
-		{
-			"path": "pages/ledgers/ledgers",
-			"style": { "navigationBarTitleText": "账本" }
-		},
-		{
-			"path": "pages/splits/splits",
-			"style": { "navigationBarTitleText": "AA 分账" }
-		},
-		{
-			"path": "pages/audit/audit",
-			"style": { "navigationBarTitleText": "操作记录" }
-		},
-		{
-			"path": "pages/categories/categories",
-			"style": { "navigationBarTitleText": "分类" }
-		},
-		{
-			"path": "pages/calendar/calendar",
-			"style": { "navigationBarTitleText": "账单日历" }
-		},
-		{
-			"path": "pages/budget/budget",
-			"style": { "navigationBarTitleText": "预算" }
-		},
-		{
-			"path": "pages/import/import",
-			"style": { "navigationBarTitleText": "账单导入" }
-		},
-		{
-			"path": "pages/recurring/recurring",
-			"style": { "navigationBarTitleText": "周期账单" }
-		},
-		{
-			"path": "pages/annual/annual",
-			"style": { "navigationBarTitleText": "年度报告" }
-		},
-		{
-			"path": "pages/trash/trash",
-			"style": { "navigationBarTitleText": "回收站" }
-		},
-		{
-			"path": "pages/notifications/notifications",
-			"style": { "navigationBarTitleText": "消息" }
-		},
-		{
-			"path": "pages/tags/tags",
-			"style": { "navigationBarTitleText": "标签管理" }
-		},
-		{
-			"path": "pages/templates/templates",
-			"style": { "navigationBarTitleText": "记账模板" }
-		},
-		{
-			"path": "pages/debts/debts",
-			"style": { "navigationBarTitleText": "借入借出" }
-		},
-		{
-			"path": "pages/goals/goals",
-			"style": { "navigationBarTitleText": "储蓄目标" }
-		},
-		{
-			"path": "pages/fx/fx",
-			"style": { "navigationBarTitleText": "汇率设置" }
+			"path": "pages/mine/mine",
+			"style": {
+				"navigationBarTitleText": "我的",
+				"enablePullDownRefresh": true
+			}
 		},
 		{
 			"path": "pages/security/security",
-			"style": { "navigationBarTitleText": "账号安全" }
+			"style": {
+				"navigationBarTitleText": "账号安全"
+			}
 		},
 		{
-			"path": "pages/ai/ai",
-			"style": { "navigationBarTitleText": "AI 记账" }
+			"path": "pages/accounts/accounts",
+			"style": {
+				"navigationBarTitleText": "资产"
+			}
+		},
+		{
+			"path": "pages/categories/categories",
+			"style": {
+				"navigationBarTitleText": "分类",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/budget/budget",
+			"style": {
+				"navigationBarTitleText": "预算"
+			}
+		},
+		{
+			"path": "pages/email/email",
+			"style": {
+				"navigationBarTitleText": "邮箱注册"
+			}
+		},
+		{
+			"path": "pages/email-setup/email-setup",
+			"style": {
+				"navigationBarTitleText": "设置账号"
+			}
+		},
+		{
+			"path": "pages/bills/bills",
+			"style": {
+				"navigationBarTitleText": "账单明细",
+				"enablePullDownRefresh": true
+			}
 		}
 	],
 	"globalStyle": {

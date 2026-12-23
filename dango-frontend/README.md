@@ -69,7 +69,7 @@ dango-frontend/
 | 外币 | `pages/fx/fx` | 汇率维护与折算预览 |
 | 账号安全 | `pages/security/security` | 改密码、刷新令牌、登出所有设备 |
 
-底栏是自定义组件 `components/DangoTabBar.uvue`（`pages.json` **没有** `tabBar`）：首页 / 账单 / ＋ / 报表 / 我的。中间「＋」进记账页，其余用 `uni.redirectTo` 切换（不用 `reLaunch`，保留返回栈语义）。底栏规格见 [`../docs/dock-spec.md`](../docs/dock-spec.md)。
+底栏是自定义组件 `components/DangoTabBar.uvue`（`pages.json` **没有** `tabBar`）：账单 / 分类 / ＋ / 统计 / 我的。中间「＋」进记账页，其余用 `uni.redirectTo` 切换（不用 `reLaunch`，保留返回栈语义）。底栏规格见 [`../docs/dock-spec.md`](../docs/dock-spec.md)。
 
 ## 状态与数据
 

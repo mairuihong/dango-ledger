@@ -38,6 +38,7 @@ $appDist = Join-Path $frontend "unpackage\resources\app-android\__UNI__3556FD4\w
 
 $failed = @()
 $notLoggedIn = $false
+$compileFailed = $false
 
 foreach ($platform in ($Platforms -split ",")) {
     $p = $platform.Trim()
@@ -77,11 +78,15 @@ foreach ($platform in ($Platforms -split ",")) {
         node (Join-Path $root "scripts\patch-dist.mjs") --fix-appid | ForEach-Object { Write-Host $_ }
     }
 
-    if (($out -join " ") -match "需要先登录") {
+    # cli.exe 在「编译失败」时仍然返回 0，只能靠输出里的关键字判断，
+    # 否则脚本会在产物缺失的情况下打印「三端发行完成」。
+    $joined = $out -join "`n"
+    if ($joined -match "需要先登录") {
         $notLoggedIn = $true
         $failed += $p
-    } elseif ($LASTEXITCODE -ne 0) {
+    } elseif ($LASTEXITCODE -ne 0 -or $joined -match "编译失败|Build failed|编译错误|导出 .* 失败") {
         $failed += $p
+        $compileFailed = $true
     }
 }
 
@@ -109,7 +114,8 @@ if ($notLoggedIn) {
 
 if ($failed.Count -gt 0) {
     Write-Host ""
-    Write-Host "发行失败：$($failed -join ', ')"
+    if ($compileFailed) { Write-Host "发行失败（编译没通过，产物可能已缺失）：$($failed -join ', ')" }
+    else { Write-Host "发行失败：$($failed -join ', ')" }
     exit 1
 }
 

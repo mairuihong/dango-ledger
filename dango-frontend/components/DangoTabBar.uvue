@@ -23,9 +23,6 @@
 					<view class="tab-item" :class="{ 'tab-item-active': current === 'mine' }" hover-class="tab-item-hover" hover-stay-time="70" @click="go('/pages/mine/mine')">
 						<image class="tab-icon" :src="current === 'mine' ? '/static/tabbar/mine-active.png' : '/static/tabbar/mine.png'" mode="aspectFit"></image>
 						<text class="tab-label" :class="{ 'tab-label-active': current === 'mine' }">{{ t('nav.mine') }}</text>
-						<view v-if="unread > 0" class="tab-badge">
-							<text class="tab-badge-text">{{ unread > 99 ? '99+' : unread.toString() }}</text>
-						</view>
 					</view>
 				</view>
 			</view>
@@ -40,10 +37,9 @@
 </template>
 
 <script setup lang="uts">
-	import { computed, onMounted, ref } from 'vue'
+	import { computed, ref } from 'vue'
 	import { isRtl, t } from '@/i18n/index'
 	import { themeClass } from '@/utils/theme'
-	import { useNotifyStore } from '@/stores/notify.uts'
 
 	const props = defineProps({
 		active: {
@@ -53,13 +49,6 @@
 	})
 
 	const current = computed((): string => props.active)
-
-	// 未读红点：「我的」tab 右上角，60 秒节流，切 tab 不会每次都请求
-	const notify = useNotifyStore()
-	const unread = computed((): number => notify.unread)
-	onMounted(() => {
-		notify.refresh()
-	})
 
 	// 方向与形态适配：RTL 语言镜像排列；横屏（平板/横放手机）收窄胶囊并避开左右刘海
 	const rtl = computed((): boolean => isRtl())
@@ -144,7 +133,7 @@
 		border-width: 1rpx;
 		border-style: solid;
 		border-color: var(--glass-edge);
-		box-shadow: inset 0 1rpx 0 var(--glass-edge), 0 8rpx 24rpx var(--shadow-3), 0 26rpx 64rpx var(--shadow-7);
+		box-shadow: inset 0 1rpx 0 var(--glass-edge), 0 6rpx 18rpx var(--shadow-4);
 		overflow: visible;
 	}
 
@@ -201,6 +190,10 @@
 		text-align: center;
 	}
 
+	/* 四个 tab 各占 20%，中间 slot 也占 20% → 「＋」正好压在 40%–60% 的留白上，
+	   不会盖住任何一格图标。三 tab 布局下 slot 只能落在 26.7%–46.7%，
+	   加号无论放 50% 还是居中都必然压住「统计」。 */
+
 	/* 触控反馈：按下有底色，明确「点到了」（小程序 / App 用 hover-class 实现） */
 	.tab-item-hover {
 		background-color: var(--surface-2);
@@ -243,10 +236,11 @@
 	}
 
 	.tab-plus {
-		/* 圆形底盘 128rpx，底部只离胶囊底 16rpx，胶囊高 116rpx → 顶部外露 28rpx，突出更明显 */
+		/* 圆形底盘 128rpx，底部离胶囊底 36rpx，胶囊高 116rpx → 顶部外露 48rpx
+	   用户要求「再往上突一点」（约 10px = 20rpx）：底盘整体上移，仍压住胶囊上沿，重心更活 */
 		position: absolute;
 		left: 50%;
-		bottom: calc(max(env(safe-area-inset-bottom) - 11px, 10px) + 16rpx);
+		bottom: calc(max(env(safe-area-inset-bottom) - 11px, 10px) + 36rpx);
 		margin-left: -64rpx;
 		z-index: 101;
 		width: 128rpx;
@@ -261,7 +255,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		box-shadow: inset 0 1rpx 0 var(--glass-edge), 0 8rpx 20rpx var(--shadow-5), 0 20rpx 44rpx var(--shadow-7);
+		box-shadow: inset 0 1rpx 0 var(--glass-edge), 0 6rpx 16rpx var(--shadow-5);
 	}
 
 	.tab-plus-text {

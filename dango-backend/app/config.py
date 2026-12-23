@@ -99,28 +99,33 @@ class Settings:
     request_log: bool = True
     # 认证类接口（登录/注册/调试 token）每 IP 每分钟允许次数
     auth_rate_limit_per_minute: int = 20
+    # 邮箱验证码：有效期、重发冷却、每小时上限、单条最多试错次数、验证通过后的注册凭证有效期
+    email_code_expire_minutes: int = 5
+    email_code_resend_seconds: int = 60
+    email_code_hourly_limit: int = 5
+    email_code_max_attempts: int = 5
+    email_token_expire_minutes: int = 10
+    # 邮件通道：console 只写日志（开发用），webhook 交给外部邮件服务，smtp 直连邮箱服务商
+    email_provider: str = "console"
+    email_webhook_url: str = ""
+    email_webhook_token: str = ""
+    # SMTP 直连邮箱服务商（email_provider=smtp 时使用）
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+    # 开发态直接把验证码回给前端，方便没有邮件通道时联调；生产默认关闭
+    email_dev_code: bool = True
     # /docs /redoc /openapi.json：生产默认关闭，避免暴露接口结构
     docs_enabled: bool = True
     trust_forwarded_for: bool = False
-    # 周期账单后台调度：没人打开前端时也按小时级周期自动补记（测试里关掉）
-    recurring_scheduler: bool = True
-    recurring_interval_seconds: int = 6 * 60 * 60
     # 后台维护：每天热备份一次（保留 backup_keep 份），回收站软删数据保留 trash_retention_days 天
     backup_enabled: bool = True
     backup_dir: Path = BASE_DIR / "backups"
     backup_keep: int = 7
     trash_retention_days: int = 30
-    # 信用卡还款提醒：还款日前 N 天推送（0 表示关闭）
-    credit_remind_days: int = 3
-    # AI 记账：服务端默认模型配置。留空则由用户在「AI 设置」页填自己的 Key
-    ai_enabled: bool = False
-    ai_base_url: str = ""
-    ai_model: str = ""
-    ai_api_key: str = ""
-    ai_timeout_seconds: int = 20
-    # 每人每天 AI 识别次数上限（0 表示不限）
-    ai_daily_quota: int = 30
-    ai_max_image_bytes: int = 4 * 1024 * 1024
     maintenance_interval_seconds: int = 60 * 60
     app_name: str = "团子账本 · Dango Ledger"
     version: str = "1.0.0"
@@ -166,14 +171,28 @@ class Settings:
             log_level=(os.getenv("DANGO_LOG_LEVEL") or "INFO").strip().upper() or "INFO",
             request_log=_env_bool("DANGO_REQUEST_LOG", True),
             auth_rate_limit_per_minute=max(1, _env_int("DANGO_AUTH_RATE_LIMIT", 20)),
+            email_code_expire_minutes=max(1, _env_int("DANGO_EMAIL_CODE_EXPIRE_MINUTES", 5)),
+            email_code_resend_seconds=max(0, _env_int("DANGO_EMAIL_CODE_RESEND_SECONDS", 60)),
+            email_code_hourly_limit=max(1, _env_int("DANGO_EMAIL_CODE_HOURLY_LIMIT", 5)),
+            email_code_max_attempts=max(1, _env_int("DANGO_EMAIL_CODE_MAX_ATTEMPTS", 5)),
+            email_token_expire_minutes=max(1, _env_int("DANGO_EMAIL_TOKEN_EXPIRE_MINUTES", 10)),
+            email_provider=(os.getenv("DANGO_EMAIL_PROVIDER") or "console").strip().lower()
+            or "console",
+            email_webhook_url=(os.getenv("DANGO_EMAIL_WEBHOOK_URL") or "").strip(),
+            email_webhook_token=(os.getenv("DANGO_EMAIL_WEBHOOK_TOKEN") or "").strip(),
+            smtp_host=(os.getenv("DANGO_SMTP_HOST") or "").strip(),
+            smtp_port=max(1, _env_int("DANGO_SMTP_PORT", 587)),
+            smtp_username=(os.getenv("DANGO_SMTP_USERNAME") or "").strip(),
+            smtp_password=os.getenv("DANGO_SMTP_PASSWORD") or "",
+            smtp_from=(os.getenv("DANGO_SMTP_FROM") or "").strip(),
+            smtp_starttls=_env_bool("DANGO_SMTP_STARTTLS", True),
+            email_dev_code=_env_bool("DANGO_EMAIL_DEV_CODE", not is_prod),
             trust_forwarded_for=_env_bool("DANGO_TRUST_PROXY", False),
             host=os.getenv("DANGO_HOST", "0.0.0.0").strip() or "0.0.0.0",
             port=port,
             reload=_env_bool("DANGO_RELOAD", False),
             cors_origins=cors_origins,
             docs_enabled=_env_bool("DANGO_DOCS", not is_prod),
-            recurring_scheduler=_env_bool("DANGO_RECURRING_SCHEDULER", True),
-            recurring_interval_seconds=max(60, _env_int("DANGO_RECURRING_INTERVAL", 6 * 60 * 60)),
             backup_enabled=_env_bool("DANGO_BACKUP", True),
             # 备份默认丢在库文件旁边的 backups/，部署时跟着数据卷走
             backup_dir=_resolve_database_path(
@@ -181,13 +200,5 @@ class Settings:
             ),
             backup_keep=max(1, _env_int("DANGO_BACKUP_KEEP", 7)),
             trash_retention_days=max(0, _env_int("DANGO_TRASH_RETENTION_DAYS", 30)),
-            credit_remind_days=max(0, _env_int("DANGO_CREDIT_REMIND_DAYS", 3)),
-            ai_enabled=_env_bool("DANGO_AI", False),
-            ai_base_url=(os.getenv("DANGO_AI_BASE_URL") or "").strip(),
-            ai_model=(os.getenv("DANGO_AI_MODEL") or "").strip(),
-            ai_api_key=(os.getenv("DANGO_AI_API_KEY") or "").strip(),
-            ai_timeout_seconds=max(5, _env_int("DANGO_AI_TIMEOUT", 20)),
-            ai_daily_quota=max(0, _env_int("DANGO_AI_DAILY_QUOTA", 30)),
-            ai_max_image_bytes=max(64 * 1024, _env_int("DANGO_AI_MAX_IMAGE", 4 * 1024 * 1024)),
             maintenance_interval_seconds=max(300, _env_int("DANGO_MAINTENANCE_INTERVAL", 60 * 60)),
         )

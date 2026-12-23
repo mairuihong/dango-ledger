@@ -1,0 +1,374 @@
+<template>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+		<net-banner></net-banner>
+
+		<!-- 范围摘要：谁、哪个月、多少笔、收支合计 -->
+		<view class="card sum-card">
+			<view class="row-between">
+				<text class="section-title">{{ headerLabel }}</text>
+				<text class="tiny">{{ periodLabel }}</text>
+			</view>
+			<view class="sum-row">
+				<view class="sum-col">
+					<text class="tiny">{{ t('bills.expense') }}</text>
+					<text class="sum-value expense">{{ formatCents(expenseSum) }}</text>
+				</view>
+				<view class="sum-col">
+					<text class="tiny">{{ t('bills.income') }}</text>
+					<text class="sum-value income">{{ formatCents(incomeSum) }}</text>
+				</view>
+			</view>
+			<text class="tiny">{{ t('bills.count', { n: total }) }}</text>
+			<text v-if="items.length > 0" class="tiny sum-tip">{{ t('bills.swipeTip') }}</text>
+		</view>
+
+		<view v-for="group in groups" :key="group.date" class="day-block">
+			<view class="day-head">
+				<text class="day-label">{{ group.label }}</text>
+				<text class="tiny">{{ t('list.groupSummary', { expense: formatCents(group.expense), income: formatCents(group.income) }) }}</text>
+			</view>
+			<view class="card day-card">
+				<transaction-row v-for="tx in group.items" :key="tx.id" :tx="tx"
+					@select="openDetail(tx)" @hold="openDetail(tx)" @edit="openEdit(tx)" @delete="confirmDelete(tx)"></transaction-row>
+			</view>
+		</view>
+
+		<view v-if="items.length === 0" class="card">
+			<empty-state :title="t('bills.empty')" icon="🍡"></empty-state>
+			<login-hint></login-hint>
+		</view>
+
+		<button v-if="items.length < total" class="btn btn-soft load-more" :disabled="loading" @click="loadMore">
+			{{ loading ? t('list.loading') : t('list.more') }}
+		</button>
+		<view v-else-if="items.length > 0" class="tiny bottom-tip">{{ t('list.bottom') }}</view>
+	<tx-detail-sheet :visible="detailOpen" :tx="detailTx" @close="closeDetail"
+		@edit="onDetailEdit" @delete="onDetailDelete" @copy="onDetailCopy"></tx-detail-sheet>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import EmptyState from '@/components/EmptyState.uvue'
+	import LoginHint from '@/components/LoginHint.uvue'
+	import NetBanner from '@/components/NetBanner.uvue'
+	import TransactionRow from '@/components/TransactionRow.uvue'
+	import TxDetailSheet from '@/components/TxDetailSheet.uvue'
+	import { computed, ref } from 'vue'
+	import { api } from '@/services/api.uts'
+	import { formatCents } from '@/utils/money.uts'
+	import { localDate, localMonth, monthTitle } from '@/utils/date.uts'
+	import { t } from '@/i18n/index'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
+	import { toast } from '@/utils/toast'
+	import { useAuthStore } from '@/stores/auth.uts'
+
+	/**
+	 * 账单明细页：报表页点分类 / 点收支合计进来的只读流水页。
+	 *
+	 * 与账单页的区别是「不带筛选」——范围由 URL 一次定死（月份或起止日期 + 收支方向 + 分类），
+	 * 页面上没有搜索、没有筛选面板，只有账单本身，避免从报表进来还要再收一次面板。
+	 */
+	const auth = useAuthStore()
+	const month = ref(localMonth())
+	const startDate = ref('')
+	const endDate = ref('')
+	const kind = ref('')
+	const categoryId = ref('')
+	const parentId = ref('')
+	const scopeLabel = ref('')
+	const items = ref<any[]>([])
+	const total = ref(0)
+	const page = ref(1)
+	const loading = ref(false)
+	// 服务端范围合计（-1 表示接口未返回，退回按已加载项估算）
+	const rangeExpense = ref(-1)
+	const rangeIncome = ref(-1)
+	let fetchSeq = 0
+	const PAGE_SIZE = 100
+
+	const headerLabel = computed((): string => {
+		if (scopeLabel.value !== '') return scopeLabel.value
+		if (kind.value == 'expense') return t('stats.expenseReport')
+		if (kind.value == 'income') return t('stats.incomeReport')
+		return t('detail.title')
+	})
+
+	const periodLabel = computed((): string => {
+		const start = startDate.value
+		const end = endDate.value
+		if (start !== '' || end !== '') {
+			if (start !== '' && start === end) {
+				const monthRaw = start.slice(5, 7)
+				const dayRaw = start.slice(8, 10)
+				const monthNum = monthRaw.charAt(0) === '0' ? monthRaw.slice(1, 2) : monthRaw
+				const dayNum = dayRaw.charAt(0) === '0' ? dayRaw.slice(1, 2) : dayRaw
+				return t('index.dateLabel', { month: monthNum, day: dayNum })
+			}
+			if (start !== '' && end !== '') return start + ' ~ ' + end
+			return start !== '' ? start : end
+		}
+		return monthTitle(month.value)
+	})
+
+	const expenseSum = computed((): number => {
+		if (rangeExpense.value >= 0) return rangeExpense.value
+		let sum = 0
+		for (let index = 0; index < items.value.length; index++) {
+			const tx = items.value[index]
+			if (tx.type == 'expense') sum += tx.amount as number
+		}
+		return sum
+	})
+
+	const incomeSum = computed((): number => {
+		if (rangeIncome.value >= 0) return rangeIncome.value
+		let sum = 0
+		for (let index = 0; index < items.value.length; index++) {
+			const tx = items.value[index]
+			if (tx.type == 'income') sum += tx.amount as number
+		}
+		return sum
+	})
+
+	const groups = computed((): any[] => {
+		const result: any[] = []
+		const today = localDate()
+		let currentDate = ''
+		let current: any = null
+		for (let index = 0; index < items.value.length; index++) {
+			const tx = items.value[index]
+			const date = tx.occurred_at.slice(0, 10)
+			if (date != currentDate) {
+				currentDate = date
+				current = { date: date, label: '', items: [], expense: 0, income: 0 }
+				if (date == today) {
+					current.label = t('list.todayDate', { month: date.slice(5, 7), day: date.slice(8, 10) })
+				} else {
+					current.label = t('list.dateOnly', { month: date.slice(5, 7), day: date.slice(8, 10) })
+				}
+				result.push(current)
+			}
+			current.items.push(tx)
+			if (tx.type == 'expense') current.expense += tx.amount
+			if (tx.type == 'income') current.income += tx.amount
+		}
+		return result
+	})
+
+	function readParam(value: any): string {
+		if (value == null) return ''
+		const text = value.toString()
+		if (text == '') return ''
+		// H5 已经把 query 解码过一次，带 % 的才会再解，避免二次解码抛错
+		if (text.indexOf('%') >= 0) {
+			try {
+				const decoded = decodeURIComponent(text)
+				return decoded != null ? decoded : text
+			} catch (e) {
+				return text
+			}
+		}
+		return text
+	}
+
+	onLoad((options: any) => {
+		if (options != null) {
+			const m = readParam(options.month)
+			if (m !== '') month.value = m
+			startDate.value = readParam(options.start_date)
+			endDate.value = readParam(options.end_date)
+			kind.value = readParam(options.kind)
+			categoryId.value = readParam(options.category_id)
+			parentId.value = readParam(options.parent_category_id)
+			scopeLabel.value = readParam(options.title)
+		}
+		syncTitle()
+	})
+
+	function syncTitle(): void {
+		try {
+			uni.setNavigationBarTitle({
+				title: headerLabel.value,
+				fail: (): void => {}
+			} as any)
+		} catch (e) { /* 平台不支持就保持 pages.json 的静态标题 */ }
+	}
+
+	async function fetchPage(reset: boolean): Promise<void> {
+		if (!reset && loading.value) return
+		const seq = ++fetchSeq
+		if (reset) {
+			page.value = 1
+			rangeExpense.value = -1
+			rangeIncome.value = -1
+		}
+		loading.value = true
+		try {
+			const filters: any = {}
+			let listMonth = month.value
+			if (startDate.value !== '' || endDate.value !== '') {
+				listMonth = ''
+				if (startDate.value !== '') filters.start_date = startDate.value
+				if (endDate.value !== '') filters.end_date = endDate.value
+			}
+			if (kind.value !== '') filters.type = kind.value
+			if (categoryId.value !== '') filters.category_id = categoryId.value
+			if (parentId.value !== '') filters.parent_category_id = parentId.value
+			const data = await api.transactions.list(listMonth, '', page.value, PAGE_SIZE, filters)
+			// 刷新期间旧分页请求可能晚到：只接受最后一次请求的响应
+			if (seq != fetchSeq) return
+			const rows: any[] = data.items != null ? data.items : []
+			total.value = data.total != null ? (data.total as number) : rows.length
+			if (data.summary != null) {
+				rangeExpense.value = data.summary.expense != null ? (data.summary.expense as number) : -1
+				rangeIncome.value = data.summary.income != null ? (data.summary.income as number) : -1
+			}
+			items.value = reset ? rows : items.value.concat(rows)
+		} catch (error) {
+			if (seq == fetchSeq) {
+				if (!reset && page.value > 1) page.value = page.value - 1
+				toast((error as Error).message)
+			}
+		} finally {
+			if (seq == fetchSeq) loading.value = false
+		}
+	}
+
+	async function loadMore(): Promise<void> {
+		if (loading.value || items.value.length >= total.value) return
+		page.value = page.value + 1
+		await fetchPage(false)
+	}
+
+	onPageShow(() => {
+		useChrome()
+		syncTitle()
+		if (auth.loggedIn) fetchPage(true)
+	})
+
+	onPullDownRefresh(async () => {
+		if (auth.loggedIn) await fetchPage(true)
+		uni.stopPullDownRefresh()
+	})
+
+	function openEdit(tx: any): void {
+		uni.navigateTo({ url: '/pages/edit/edit?id=' + (tx.id as string) })
+	}
+
+	/** 长按兜底：小程序端若系统手势抢占了水平滑动，仍可从长按菜单编辑/删除 */
+
+	function confirmDelete(tx: any): void {
+		uni.showModal({
+			title: t('list.deleteTitle'),
+			content: t('list.deleteContent'),
+			success: (result: any) => {
+				if (!result.confirm) return
+				removeTransaction(tx.id as string)
+			}
+		})
+	}
+
+	async function removeTransaction(id: string): Promise<void> {
+		try {
+			await api.transactions.remove(id)
+			await fetchPage(true)
+			toast(t('list.deleted'), 'success')
+		} catch (error) {
+			toast((error as Error).message)
+		}
+	}
+	/** 账单明细卡：点击任意流水小项后从底部弹出 */
+	const detailTx = ref<any>({})
+	const detailOpen = computed((): boolean => detailTx.value != null && detailTx.value.id != null)
+
+	function openDetail(tx: any): void {
+		detailTx.value = tx
+	}
+
+	function closeDetail(): void {
+		detailTx.value = {}
+	}
+
+	function onDetailEdit(tx: any): void {
+		detailTx.value = {}
+		openEdit(tx)
+	}
+
+	function onDetailDelete(tx: any): void {
+		detailTx.value = {}
+		confirmDelete(tx)
+	}
+
+	function onDetailCopy(tx: any): void {
+		detailTx.value = {}
+		uni.navigateTo({ url: '/pages/edit/edit?from=' + (tx.id as string) })
+	}
+
+</script>
+
+<style>
+	.page {
+		padding-top: 8rpx;
+	}
+
+	.sum-card {
+		padding-bottom: 30rpx;
+	}
+
+	.sum-row {
+		display: flex;
+		flex-direction: row;
+		margin-top: 18rpx;
+		margin-bottom: 10rpx;
+	}
+
+	.sum-col {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+	}
+
+	.sum-value {
+		font-size: 40rpx;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+		margin-top: 6rpx;
+	}
+
+	.sum-tip {
+		margin-top: 6rpx;
+	}
+
+	.day-block {
+		margin-bottom: 8rpx;
+	}
+
+	.day-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 8rpx 10rpx;
+	}
+
+	.day-label {
+		font-size: 26rpx;
+		font-weight: 600;
+		color: var(--ink-2);
+	}
+
+	.day-card {
+		padding: 10rpx 34rpx;
+	}
+
+	.load-more {
+		margin-top: 16rpx;
+	}
+
+	.bottom-tip {
+		margin-top: 40rpx;
+		text-align: center;
+	}
+</style>

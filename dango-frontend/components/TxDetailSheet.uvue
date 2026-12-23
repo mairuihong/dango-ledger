@@ -1,0 +1,300 @@
+<template>
+	<view v-if="visible" class="sheet-mask" @click="onClose()">
+		<view class="sheet" @click.stop>
+			<view class="sheet-head">
+				<text class="sheet-title">{{ t('detail.title') }}</text>
+				<view class="head-acts">
+					<view class="head-btn head-del" @click.stop="onDelete()">
+						<text class="head-btn-text">{{ t('common.delete') }}</text>
+					</view>
+					<view class="head-btn head-edit" @click.stop="onEdit()">
+						<text class="head-btn-text">{{ t('common.edit') }}</text>
+					</view>
+				</view>
+			</view>
+
+			<view class="hero">
+				<view class="icon-circle" :class="tone">
+					<text class="icon-emoji">{{ icon }}</text>
+				</view>
+				<view class="hero-main">
+					<text class="hero-title">{{ title }}</text>
+					<text class="hero-type">{{ typeLabel }}</text>
+				</view>
+				<text class="hero-amount" :class="amountTone">{{ amountText }}</text>
+			</view>
+
+			<view class="info">
+				<view class="info-row">
+					<text class="info-label">{{ t('detail.type') }}</text>
+					<text class="info-value">{{ typeLabel }}</text>
+				</view>
+				<view class="info-row">
+					<text class="info-label">{{ t('detail.date') }}</text>
+					<text class="info-value">{{ dateText }}</text>
+				</view>
+				<view class="info-row">
+					<text class="info-label">{{ t('detail.account') }}</text>
+					<text class="info-value">{{ accountText }}</text>
+				</view>
+				<view class="info-row">
+					<text class="info-label">{{ t('detail.note') }}</text>
+					<text class="info-value">{{ noteText }}</text>
+				</view>
+			</view>
+
+			<view class="copy-btn" @click.stop="onCopy()">
+				<text class="copy-text">{{ t('list.copyOne') }}</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { computed } from 'vue'
+	import { t } from '@/i18n/index'
+	import { useLedgerStore } from '@/stores/ledger.uts'
+	import { txAccountText, txAmountText, txAmountTone, txDateText, txIcon, txNote, txTitle, txTone, txTypeLabel } from '@/utils/tx'
+
+	/**
+	 * 账单明细卡：所有列表里的账单小项点击后都从底部弹出这一张卡，
+	 * 右上角固定「删除 / 编辑」，底部保留「复制一笔」；点击遮罩关闭。
+	 */
+	const props = defineProps({
+		tx: {
+			type: Object,
+			default: () => ({})
+		},
+		visible: {
+			type: Boolean,
+			default: false
+		}
+	})
+
+	const emit = defineEmits(['close', 'edit', 'delete', 'copy'])
+
+	const icon = computed((): string => txIcon(props.tx))
+	const title = computed((): string => txTitle(props.tx))
+	const typeLabel = computed((): string => txTypeLabel(props.tx))
+	const accountText = computed((): string => txAccountText(props.tx))
+	const amountText = computed((): string => txAmountText(props.tx))
+	const amountTone = computed((): string => txAmountTone(props.tx))
+	const ledger = useLedgerStore()
+	const tone = computed((): string => txTone(props.tx, ledger.categories))
+	const dateText = computed((): string => txDateText(props.tx))
+	const noteText = computed((): string => {
+		const value = txNote(props.tx)
+		return value === '' ? t('detail.emptyNote') : value
+	})
+
+	function onClose(): void {
+		emit('close')
+	}
+
+	function onEdit(): void {
+		emit('edit', props.tx)
+	}
+
+	function onDelete(): void {
+		emit('delete', props.tx)
+	}
+
+	function onCopy(): void {
+		emit('copy', props.tx)
+	}
+</script>
+
+<style>
+	/* 组件样式隔离：App.uvue 的全局类不会穿透进组件，用到的类就地复制同值定义 */
+	.sheet-mask {
+		position: fixed;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		z-index: 120;
+		background-color: rgba(0, 0, 0, 0.35);
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+	}
+
+	.sheet {
+		background-color: var(--surface);
+		border-top-left-radius: 36rpx;
+		border-top-right-radius: 36rpx;
+		padding: 28rpx 32rpx 44rpx;
+		box-shadow: 0 -6rpx 20rpx var(--shadow-4);
+	}
+
+	.sheet-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.sheet-title {
+		font-size: 32rpx;
+		font-weight: 600;
+		color: var(--ink);
+	}
+
+	.head-acts {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.head-btn {
+		height: 64rpx;
+		padding: 0 26rpx;
+		margin-left: 12rpx;
+		border-radius: 999rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.head-del {
+		background-color: var(--expense-fill);
+	}
+
+	.head-edit {
+		background-color: var(--brand);
+	}
+
+	.head-btn-text {
+		font-size: 24rpx;
+		font-weight: 600;
+		color: #FFFFFF;
+	}
+
+	.hero {
+		margin-top: 32rpx;
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.icon-circle {
+		width: 96rpx;
+		height: 96rpx;
+		border-radius: 32rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		background-color: var(--surface-2);
+	}
+
+	.icon-emoji {
+		font-size: 44rpx;
+	}
+
+	.hero-main {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		margin-left: 20rpx;
+	}
+
+	.hero-title {
+		font-size: 32rpx;
+		font-weight: 600;
+		color: var(--ink);
+	}
+
+	.hero-type {
+		font-size: 22rpx;
+		color: var(--ink-3);
+		margin-top: 6rpx;
+	}
+
+	.hero-amount {
+		font-size: 40rpx;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+		flex-shrink: 0;
+		margin-left: 16rpx;
+	}
+
+	.expense {
+		color: var(--expense);
+	}
+
+	.income {
+		color: var(--brand-deep);
+	}
+
+	.transfer {
+		color: var(--ink-2);
+	}
+
+
+	.tone-0 { background-color: var(--tone-red); }
+	.tone-1 { background-color: var(--tone-amber); }
+	.tone-2 { background-color: var(--brand-tint); }
+	.tone-3 { background-color: var(--tone-blue); }
+	.tone-4 { background-color: var(--tone-violet); }
+	.tone-5 { background-color: var(--tone-cream); }
+
+	.tone-expense {
+		background-color: var(--tone-red);
+	}
+
+	.tone-income {
+		background-color: var(--brand-tint);
+	}
+
+	.tone-transfer {
+		background-color: var(--tone-blue);
+	}
+
+	.info {
+		margin-top: 30rpx;
+		border-top-width: 1rpx;
+		border-top-style: solid;
+		border-top-color: var(--hairline);
+	}
+
+	.info-row {
+		display: flex;
+		flex-direction: row;
+		align-items: flex-start;
+		justify-content: space-between;
+		padding: 22rpx 0;
+		border-bottom-width: 1rpx;
+		border-bottom-style: solid;
+		border-bottom-color: var(--hairline);
+	}
+
+	.info-label {
+		font-size: 26rpx;
+		color: var(--ink-3);
+		width: 140rpx;
+		flex-shrink: 0;
+	}
+
+	.info-value {
+		font-size: 26rpx;
+		color: var(--ink);
+		flex: 1;
+		text-align: right;
+	}
+
+	.copy-btn {
+		margin-top: 30rpx;
+		height: 84rpx;
+		border-radius: 999rpx;
+		background-color: var(--surface-2);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.copy-text {
+		font-size: 26rpx;
+		font-weight: 600;
+		color: var(--brand-deep);
+	}
+</style>

@@ -1,204 +1,353 @@
 <template>
-	<view class="tx-row" @click="onSelect()" @longpress="onHold()">
-		<view class="icon-circle" :class="tone">
-			<text class="icon-emoji">{{ icon }}</text>
-		</view>
-		<view class="tx-main">
-			<text class="tx-name">{{ title }}</text>
-			<text v-if="subtitle !== ''" class="tiny">{{ subtitle }}</text>
-		</view>
-		<view class="tx-right">
-			<text class="amount" :class="amountTone">{{ amountText }}</text>
-			<text v-if="showAccount" class="tiny">{{ accountText }}</text>
-		</view>
-		<view v-if="showMore" class="tx-more" @click.stop="onMore()">
-			<text class="tx-more-dot">⋯</text>
-		</view>
-	</view>
+  <view class="tx-swipe">
+    <!-- 左滑露出的操作条：绝对定位在右侧，行本身平移过去盖住它 -->
+    <view class="tx-actions">
+      <view class="tx-act tx-act-edit" @click.stop="onEdit()">
+        <text class="tx-act-icon">✎</text>
+        <text class="tx-act-text">{{ t('common.edit') }}</text>
+      </view>
+      <view class="tx-act tx-act-del" @click.stop="onDelete()">
+        <text class="tx-act-icon tx-act-text-del">🗑</text>
+        <text class="tx-act-text tx-act-text-del">{{ t('common.delete') }}</text>
+      </view>
+    </view>
+    <view class="tx-row" :style="rowStyle" @click="onSelect()" @longpress="onHold()" @touchstart="onTouchStart" @touchmove="onTouchMove" @touchend="onTouchEnd">
+      <view class="icon-circle" :class="tone">
+        <text class="icon-emoji">{{ icon }}</text>
+      </view>
+      <view class="tx-main">
+        <text class="tx-name">{{ title }}</text>
+        <text v-if="note !== ''" class="tiny">{{ note }}</text>
+      </view>
+      <view class="tx-right">
+        <text class="amount" :class="amountTone">{{ amountText }}</text>
+        <text class="tiny">{{ accountText }}</text>
+      </view>
+      <view class="tx-chevron-hit" @click.stop="onChevron()">
+        <text class="tx-chevron">{{ opened ? '‹' : '›' }}</text>
+      </view>
+    </view>
+  </view>
 </template>
 
 <script setup lang="uts">
-	import { computed } from 'vue'
-	import { formatCents } from '@/utils/money.uts'
-	import { t } from '@/i18n/index'
+  import { computed, ref } from 'vue'
+  import { t } from '@/i18n/index'
+  import { useLedgerStore } from '@/stores/ledger.uts'
+  import { txAccountText, txAmountText, txAmountTone, txIcon, txNote, txTitle, txTone } from '@/utils/tx'
 
-	/**
-	 * 流水行：首页 / 账单 / 日历三处原本各抄一份 iconOf/nameOf/noteOf/amountText/toneClass，
-	 * 连同 .tx-row 模板与样式共 300 余行重复。收敛在这里，三处只传数据。
-	 */
-	const props = defineProps({
-		tx: {
-			type: Object,
-			default: () => ({})
-		},
-		// 账单页右侧要显示账户名，此时副标题不再回落到账户名，避免同一行写两遍
-		showAccount: {
-			type: Boolean,
-			default: false
-		},
-		// 账单页有「⋯」显式菜单（长按在桌面 H5 不触发）
-		showMore: {
-			type: Boolean,
-			default: false
-		}
-	})
+  /**
+   * 流水行：首页 / 账单 / 日历 / 明细页统一用这一份。
+   * 样式统一：图标 + 分类 + 备注，右侧金额 + 账户，末尾 › 提示可点开明细卡；
+   * 点 › 不弹明细卡，而是把行左移露出「编辑 / 删除」，再点一次收回。
+   * 左滑：行整体 translateX 到负值，露出右侧醒目的「编辑 / 删除」两枚按钮。
+   * 手势只认水平方向（垂直方向放行给页面滚动），所以先做轴判定再写 offset。
+   */
+  const props = defineProps({
+    tx: {
+      type: Object,
+      default: () => ({})
+    }
+  })
 
-	// 事件名不能叫 tap / longpress：那是 view 的原生事件，同名会与组件内原生监听互相触发
-	const emit = defineEmits(['select', 'hold', 'more'])
+  // 事件名不能叫 tap / longpress：那是 view 的原生事件，同名会与组件内原生监听互相触发
+  const emit = defineEmits(['select', 'hold', 'edit', 'delete'])
 
-	const type = computed((): string => {
-		const value = props.tx.type
-		return value != null ? value.toString() : ''
-	})
+  const icon = computed((): string => txIcon(props.tx))
+  const title = computed((): string => txTitle(props.tx))
+  const note = computed((): string => txNote(props.tx))
+  const accountText = computed((): string => txAccountText(props.tx))
+  const amountText = computed((): string => txAmountText(props.tx))
+  const amountTone = computed((): string => txAmountTone(props.tx))
+  const ledger = useLedgerStore()
+  const tone = computed((): string => txTone(props.tx, ledger.categories))
 
-	const icon = computed((): string => {
-		const icon = props.tx.category_icon
-		if (icon != null && icon.toString() !== '') return icon.toString()
-		return type.value == 'transfer' ? '🔁' : '🍡'
-	})
+  // 两枚按钮合计外露宽度（rpx）：右内边距 8 + 按钮 118 + 间距 8 + 按钮 118 = 252
+  const ACTION_W = 252
 
-	const title = computed((): string => {
-		if (type.value == 'transfer') return t('index.transfer')
-		const i18nKey = props.tx.category_i18n_key
-		if (i18nKey != null && i18nKey.toString() !== '') {
-			return t('category.' + i18nKey.toString())
-		}
-		const name = props.tx.category_name
-		return name != null && name.toString() !== '' ? name.toString() : t('index.uncategorized')
-	})
+  function rpx2px(rpx: number): number {
+    try {
+      const width = uni.getSystemInfoSync().windowWidth as number
+      return rpx * width / 750
+    } catch (e) {
+      return rpx / 2
+    }
+  }
 
-	const accountText = computed((): string => {
-		if (type.value == 'transfer') {
-			const from = props.tx.account_name != null ? props.tx.account_name.toString() : ''
-			return from + ' → ' + (props.tx.to_account_name != null ? props.tx.to_account_name.toString() : '')
-		}
-		const name = props.tx.account_name
-		return name != null && name.toString() !== '' ? name.toString() : t('list.unboundAccount')
-	})
+  const openOffset = 0 - rpx2px(ACTION_W)
+  const offsetX = ref(0)
+  const rowStyle = computed((): string => {
+    return 'transform: translateX(' + offsetX.value + 'px)'
+  })
 
-	const subtitle = computed((): string => {
-		const note = props.tx.note
-		if (note != null && note.toString() !== '') return note.toString()
-		if (type.value == 'transfer') return accountText.value
-		if (props.showAccount) return ''
-		const name = props.tx.account_name
-		return name != null && name.toString() !== '' ? name.toString() : t('list.unboundAccount')
-	})
+  let startX = 0
+  let startY = 0
+  let axis = 0 // 0 未判定 / 1 水平 / 2 垂直
+  const opened = ref(false)
+  let moved = false
 
-	const amountText = computed((): string => {
-		const cents = props.tx.amount != null ? (props.tx.amount as number) : 0
-		if (type.value == 'income') return '+' + formatCents(cents)
-		if (type.value == 'expense') return '-' + formatCents(cents)
-		return formatCents(cents)
-	})
+  function touchOf(e: any): any {
+    const list = e.touches
+    if (list != null && list.length > 0) return list[0]
+    const changed = e.changedTouches
+    if (changed != null && changed.length > 0) return changed[0]
+    return null
+  }
 
-	const amountTone = computed((): string => {
-		if (type.value == 'income') return 'income'
-		if (type.value == 'expense') return 'expense'
-		return 'muted'
-	})
+  function onTouchStart(e: any): void {
+    const point = touchOf(e)
+    if (point == null) return
+    startX = point.clientX as number
+    startY = point.clientY as number
+    axis = 0
+    moved = false
+  }
 
-	const tone = computed((): string => {
-		if (type.value == 'income') return 'tone-income'
-		if (type.value == 'transfer') return 'tone-transfer'
-		return 'tone-expense'
-	})
+  function onTouchMove(e: any): void {
+    const point = touchOf(e)
+    if (point == null) return
+    const dx = (point.clientX as number) - startX
+    const dy = (point.clientY as number) - startY
+    if (axis == 0) {
+      if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return
+      axis = Math.abs(dx) >= Math.abs(dy) ? 1 : 2
+    }
+    if (axis == 2) return
+    moved = true
+    let next = (opened.value ? openOffset : 0) + dx
+    if (next > 0) next = 0
+    if (next < openOffset) next = openOffset
+    offsetX.value = next
+  }
 
-	function onSelect(): void {
-		emit('select', props.tx)
-	}
+  function onTouchEnd(): void {
+    if (axis == 1) {
+      // 拉过三成就吸附展开，比原来一半的门槛更容易拉出按钮
+      const open = offsetX.value < openOffset * 0.3
+      opened.value = open
+      offsetX.value = open ? openOffset : 0
+    }
+    axis = 0
+    // 松手后浏览器/小程序还会补一次 click，先让 moved 吃掉它；稍后清掉，避免下一次点击落空
+    if (moved) {
+      setTimeout(() => {
+        moved = false
+      }, 260)
+    }
+  }
 
-	function onHold(): void {
-		emit('hold', props.tx)
-	}
+  function closeSwipe(): void {
+    opened.value = false
+    offsetX.value = 0
+  }
 
-	function onMore(): void {
-		emit('more', props.tx)
-	}
+  function onSelect(): void {
+    // 滑动松手后浏览器还会补一次 click，按位移吃掉，否则一划就跳页
+    if (moved) {
+      moved = false
+      return
+    }
+    if (opened.value) {
+      closeSwipe()
+      return
+    }
+    emit('select', props.tx)
+  }
+
+  function onChevron(): void {
+    // 滑完松手补发的 click 不要当成点箭头
+    if (moved) {
+      moved = false
+      return
+    }
+    if (opened.value) {
+      closeSwipe()
+      return
+    }
+    opened.value = true
+    offsetX.value = openOffset
+  }
+
+  function onHold(): void {
+    if (opened.value) {
+      closeSwipe()
+      return
+    }
+    emit('hold', props.tx)
+  }
+
+  function onEdit(): void {
+    closeSwipe()
+    emit('edit', props.tx)
+  }
+
+  function onDelete(): void {
+    closeSwipe()
+    emit('delete', props.tx)
+  }
 </script>
 
 <style>
-	/* 组件样式隔离：App.uvue 里的 .icon-circle / .icon-emoji 不会穿透到组件内部，
-	   小程序端图标因此塌成没有尺寸的灰块。这里补一份与全局同值的定义。 */
-	.icon-circle {
-		width: 88rpx;
-		height: 88rpx;
-		border-radius: 30rpx;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		background-color: var(--surface-2);
-	}
+  /* 组件样式隔离：App.uvue 里的 .icon-circle / .icon-emoji 不会穿透到组件内部，
+     小程序端图标因此塌成没有尺寸的灰块。这里补一份与全局同值的定义。 */
+  .icon-circle {
+    width: 88rpx;
+    height: 88rpx;
+    border-radius: 30rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--surface-2);
+  }
 
-	.icon-emoji {
-		font-size: 40rpx;
-	}
+  .icon-emoji {
+    font-size: 40rpx;
+  }
 
-	/* 同上：.tiny / .amount 也是 App.uvue 的全局类，组件内同样拿不到 */
-	.tiny {
-		color: var(--ink-3);
-		font-size: 22rpx;
-	}
+  /* 同上：.tiny / .amount 也是 App.uvue 的全局类，组件内同样拿不到 */
+  .tiny {
+    color: var(--ink-3);
+    font-size: 22rpx;
+  }
 
-	.amount {
-		font-size: 30rpx;
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-	}
+  .amount {
+    font-size: 30rpx;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
 
-	.tx-row {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		padding: 18rpx 0;
-		border-bottom-width: 1rpx;
-		border-bottom-style: solid;
-		border-bottom-color: var(--hairline);
-	}
+  /* .income / .expense 同样是 App.uvue 的全局类，组件内拿不到 —— 小程序端金额
+     因此一直是默认墨色，和 H5 的「支出红 / 收入绿」对不上。这里补一份。 */
+  .expense {
+    color: var(--expense);
+  }
 
-	.tx-main {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-		margin-left: 20rpx;
-	}
+  .income {
+    color: var(--brand-deep);
+  }
 
-	.tx-name {
-		font-size: 28rpx;
-		font-weight: 500;
-		color: var(--ink);
-	}
+  .transfer {
+    color: var(--ink-2);
+  }
 
-	.tx-right {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-end;
-	}
+  /* 左滑容器：裁掉平移出去的部分，行不透明底才能盖住右侧按钮 */
+  .tx-swipe {
+    position: relative;
+    overflow: hidden;
+  }
 
-	.tx-more {
-		width: 72rpx;
-		height: 88rpx;
-		margin-left: 4rpx;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
+  .tx-actions {
+    position: absolute;
+    top: 0;
+    right: 8rpx;
+    bottom: 0;
+    padding: 8rpx 0;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+  }
 
-	.tx-more-dot {
-		font-size: 36rpx;
-		color: var(--ink-3);
-		line-height: 1;
-	}
+  .tx-act {
+    width: 118rpx;
+    border-radius: 20rpx;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
 
-	.tone-expense {
-		background-color: var(--tone-red);
-	}
+  .tx-act-edit {
+    margin-right: 8rpx;
+    background-color: var(--brand-tint);
+  }
 
-	.tone-income {
-		background-color: var(--brand-tint);
-	}
+  .tx-act-del {
+    background-color: var(--expense-fill);
+  }
 
-	.tone-transfer {
-		background-color: var(--tone-blue);
-	}
+  .tx-act-icon {
+    font-size: 28rpx;
+    color: var(--brand-deep);
+    line-height: 1.1;
+  }
+
+  .tx-act-text {
+    margin-top: 2rpx;
+    font-size: 26rpx;
+    font-weight: 600;
+    color: var(--brand-deep);
+  }
+
+  /* App 蒸汽模式不支持后代选择器，白字必须挂在元素自身的类上 */
+  .tx-act-text-del {
+    color: #FFFFFF;
+  }
+
+  .tx-row {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 18rpx 0;
+    background-color: var(--surface);
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: var(--hairline);
+  }
+
+  .tx-main {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    margin-left: 20rpx;
+  }
+
+  .tx-name {
+    font-size: 28rpx;
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .tx-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  .tx-chevron {
+    font-size: 32rpx;
+    color: var(--ink-3);
+    line-height: 1;
+  }
+
+  /* 箭头本身只有 32rpx，套一层 56rpx 的热区，手指才好点中 */
+  .tx-chevron-hit {
+    width: 56rpx;
+    height: 64rpx;
+    margin-left: 2rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+
+  /* 六色分类底：组件样式隔离，App.uvue 的 tone-* 不穿透，必须就地复制同值 */
+  .tone-0 { background-color: var(--tone-red); }
+  .tone-1 { background-color: var(--tone-amber); }
+  .tone-2 { background-color: var(--brand-tint); }
+  .tone-3 { background-color: var(--tone-blue); }
+  .tone-4 { background-color: var(--tone-violet); }
+  .tone-5 { background-color: var(--tone-cream); }
+
+  .tone-expense {
+    background-color: var(--tone-red);
+  }
+
+  .tone-income {
+    background-color: var(--brand-tint);
+  }
+
+  .tone-transfer {
+    background-color: var(--tone-blue);
+  }
 </style>

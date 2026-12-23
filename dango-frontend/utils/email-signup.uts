@@ -1,0 +1,51 @@
+/**
+ * 邮箱注册的中间态：验证码已通过、账号还没建好。
+ * 只存一次性 email_token 与展示用信息，不存密码；10 分钟过期后自动作废。
+ */
+const KEY = 'dango.emailSignup'
+
+export function saveEmailSignup(data: any): void {
+	const expiresIn = data.expires_in != null ? Number(data.expires_in) : 600
+	const payload: any = {
+		token: data.email_token != null ? data.email_token.toString() : '',
+		email: data.email != null ? data.email.toString() : '',
+		email_masked: data.email_masked != null ? data.email_masked.toString() : '',
+		suggested_username: data.suggested_username != null ? data.suggested_username.toString() : '',
+		expires_at: Date.now() + expiresIn * 1000
+	}
+	try {
+		uni.setStorageSync(KEY, JSON.stringify(payload))
+	} catch (error) {
+		// 存储写失败不影响本次流程，页面内还有内存态兜底
+	}
+}
+
+/** 读中间态；没有、损坏或已过期都返回 null。 */
+export function loadEmailSignup(): any {
+	try {
+		const raw = uni.getStorageSync(KEY)
+		if (raw == null) return null
+		const text = raw.toString()
+		if (text == '') return null
+		const data = JSON.parse(text)
+		if (data == null || data.token == null) return null
+		const token = data.token.toString()
+		if (token == '') return null
+		const expiresAt = data.expires_at != null ? Number(data.expires_at) : 0
+		if (expiresAt <= Date.now()) {
+			clearEmailSignup()
+			return null
+		}
+		return data
+	} catch (error) {
+		return null
+	}
+}
+
+export function clearEmailSignup(): void {
+	try {
+		uni.removeStorageSync(KEY)
+	} catch (error) {
+		// 忽略：本来就没有
+	}
+}

@@ -45,7 +45,6 @@ def test_refresh_rejects_token_beyond_grace(tmp_path: Path) -> None:
     app = create_app(
         database_path=tmp_path / "grace.db",
         refresh_grace_minutes=1,
-        recurring_scheduler=False,
     )
     with TestClient(app) as client:
         settings = app.state.settings

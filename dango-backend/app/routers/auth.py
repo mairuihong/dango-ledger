@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hmac
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import jwt
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
 
 from ..auth import (
@@ -21,18 +22,46 @@ from ..auth import (
 from ..config import Settings
 from ..db import Database, ensure_default_ledger, now_iso
 from ..deps import bearer_scheme, get_current_user, get_db, get_settings, unauthorized
+from ..email_auth import (
+    create_email_token,
+    decode_email_token,
+    generate_email_code,
+    hash_email_code,
+    mask_email,
+    mask_username,
+    normalize_email,
+    parse_iso,
+    suggest_username,
+    to_iso,
+    utc_now,
+)
 from ..errors import AppError
-from ..hardening import auth_rate_limit
-from ..schemas import DevTokenRequest, LoginRequest, PasswordChange, RegisterRequest
+from ..hardening import auth_rate_limit, client_key
+from ..schemas import (
+    DevTokenRequest,
+    EmailBindRequest,
+    EmailCodeRequest,
+    EmailRegisterRequest,
+    EmailVerifyRequest,
+    LoginRequest,
+    PasswordChange,
+    RegisterRequest,
+)
 
 router = APIRouter(prefix="/auth", tags=["认证"])
 
 
 def _user_public(row: Any) -> dict[str, Any]:
+    # 老库/部分 SELECT 可能没带 email 列，缺列时按未绑定处理，不能让 /me 500。
+    try:
+        email = str(row["email"] or "")
+    except (KeyError, IndexError, TypeError):
+        email = ""
     return {
         "id": row["id"],
         "username": row["username"],
         "created_at": row["created_at"],
+        "email_masked": mask_email(email) if email else "",
     }
 
 
@@ -87,7 +116,7 @@ def register(
         raise AppError("auth.username_taken", status.HTTP_409_CONFLICT, "用户名已被注册") from exc
 
     row = db.fetchone(
-        "SELECT id, username, created_at FROM users WHERE id = ?",
+        "SELECT id, username, email, created_at FROM users WHERE id = ?",
         (user_id,),
     )
     assert row is not None
@@ -100,17 +129,21 @@ def login(
     db: Database = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    # 登录标识可以是用户名（原样精确匹配）或邮箱（归一化小写后匹配）；
+    # 非邮箱标识用一个不可能命中的哨兵占位，避免与 email 列误匹配。
+    raw_identifier = payload.identifier.strip()
+    email_candidate = raw_identifier.lower() if "@" in raw_identifier else "\u0000"
     row = db.fetchone(
         """
-        SELECT id, username, password_hash, created_at, token_version
+        SELECT id, username, password_hash, email, created_at, token_version
         FROM users
-        WHERE username = ? AND deleted_at IS NULL
+        WHERE deleted_at IS NULL AND (username = ? OR (email IS NOT NULL AND email = ?))
         """,
-        (payload.username,),
+        (raw_identifier, email_candidate),
     )
     if row is None or not verify_password(payload.password, row["password_hash"]):
         # 不区分用户不存在与密码错误，避免账号枚举
-        raise unauthorized("用户名或密码错误", "auth.invalid_credentials")
+        raise unauthorized("用户名或邮箱或密码错误", "auth.invalid_credentials")
 
     return _token_response(dict(row), settings)
 
@@ -137,7 +170,7 @@ def dev_token(
     username = payload.username if payload is not None else "dango"
     row = db.fetchone(
         """
-        SELECT id, username, created_at, token_version
+        SELECT id, username, email, created_at, token_version
         FROM users
         WHERE username = ? AND deleted_at IS NULL
         """,
@@ -170,7 +203,7 @@ def dev_token(
 
         row = db.fetchone(
             """
-            SELECT id, username, created_at, token_version
+            SELECT id, username, email, created_at, token_version
             FROM users
             WHERE username = ? AND deleted_at IS NULL
             """,
@@ -185,6 +218,325 @@ def dev_token(
     return _token_response(dict(row), settings)
 
 
+@router.post("/email/code", summary="发送邮箱验证码", dependencies=[Depends(auth_rate_limit)])
+def request_email_code(
+    payload: EmailCodeRequest,
+    request: Request,
+    db: Database = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """发送 6 位验证码。
+
+    先查邮箱是否已绑定：已绑定就直接引导登录，不浪费一条邮件。
+    冷却时间与每小时上限都在服务端算，客户端倒计时只是提示。
+    """
+
+    email = normalize_email(payload.email)
+    bound = db.fetchone(
+        "SELECT username FROM users WHERE email = ? AND deleted_at IS NULL",
+        (email,),
+    )
+    if bound is not None:
+        raise AppError(
+            "auth.email_already_bound",
+            status.HTTP_409_CONFLICT,
+            "该邮箱已绑定账号，请直接登录",
+            params={"username": mask_username(bound["username"])},
+        )
+
+    now = utc_now()
+    last = db.fetchone(
+        "SELECT created_at FROM email_verifications WHERE email = ? ORDER BY created_at DESC LIMIT 1",
+        (email,),
+    )
+    if last is not None:
+        elapsed = (now - parse_iso(str(last["created_at"]))).total_seconds()
+        if elapsed < settings.email_code_resend_seconds:
+            wait = int(settings.email_code_resend_seconds - elapsed) + 1
+            raise AppError(
+                "auth.email_code_cooldown",
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "验证码发送太频繁，请稍后再试",
+                params={"seconds": wait},
+                headers={"Retry-After": str(wait)},
+            )
+
+    hourly = int(
+        db.scalar(
+            "SELECT COUNT(*) FROM email_verifications WHERE email = ? AND created_at >= ?",
+            (email, to_iso(now - timedelta(hours=1))),
+        )
+        or 0
+    )
+    if hourly >= settings.email_code_hourly_limit:
+        raise AppError(
+            "auth.email_code_hourly_limit",
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "该邮箱一小时内验证码发送次数过多",
+            params={"limit": settings.email_code_hourly_limit},
+            headers={"Retry-After": "3600"},
+        )
+
+    code = generate_email_code()
+    record_id = str(uuid.uuid4())
+    timestamp = now_iso()
+    with db.transaction() as conn:
+        # 顺手清掉一天前的记录，避免验证码表无限增长
+        conn.execute(
+            "DELETE FROM email_verifications WHERE created_at < ?",
+            (to_iso(now - timedelta(days=1)),),
+        )
+        conn.execute(
+            """
+            INSERT INTO email_verifications (
+                id, email, code_hash, purpose, attempts, expires_at, consumed_at,
+                created_at, request_ip
+            ) VALUES (?, ?, ?, 'register', 0, ?, NULL, ?, ?)
+            """,
+            (
+                record_id,
+                email,
+                hash_email_code(email, code, settings.jwt_secret),
+                to_iso(now + timedelta(minutes=settings.email_code_expire_minutes)),
+                timestamp,
+                client_key(request),
+            ),
+        )
+
+    sender = request.app.state.email_sender
+    try:
+        sender.send(email, code, settings.email_code_expire_minutes)
+    except Exception as exc:  # noqa: BLE001 - 通道异常统一转 502，不把内部细节抛给客户端
+        db.execute(
+            "UPDATE email_verifications SET consumed_at = ? WHERE id = ?", (timestamp, record_id)
+        )
+        raise AppError(
+            "auth.email_send_failed",
+            status.HTTP_502_BAD_GATEWAY,
+            "邮件发送失败，请稍后再试",
+        ) from exc
+
+    response: dict[str, Any] = {
+        "ok": True,
+        "expires_in": settings.email_code_expire_minutes * 60,
+        "resend_after": settings.email_code_resend_seconds,
+    }
+    # 开发态回传验证码，方便没有邮件通道时联调；生产由 DANGO_邮件_DEV_CODE=0 关闭
+    if settings.email_dev_code:
+        response["dev_code"] = code
+    return response
+
+
+@router.post("/email/verify", summary="校验邮箱验证码", dependencies=[Depends(auth_rate_limit)])
+def verify_email_code(
+    payload: EmailVerifyRequest,
+    db: Database = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    email = normalize_email(payload.email)
+    row = db.fetchone(
+        """
+        SELECT id, email, code_hash, attempts, expires_at, consumed_at
+        FROM email_verifications
+        WHERE email = ? AND consumed_at IS NULL
+        ORDER BY created_at DESC
+        LIMIT 1
+        """,
+        (email,),
+    )
+    if row is None:
+        raise AppError("auth.email_code_expired", 400, "验证码已过期，请重新获取")
+
+    now = utc_now()
+    if parse_iso(str(row["expires_at"])) <= now:
+        raise AppError("auth.email_code_expired", 400, "验证码已过期，请重新获取")
+
+    attempts = int(row["attempts"] or 0)
+    if attempts >= settings.email_code_max_attempts:
+        raise AppError(
+            "auth.email_code_attempts",
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "验证码错误次数过多，请重新获取",
+            params={"limit": settings.email_code_max_attempts},
+        )
+
+    expected = hash_email_code(email, payload.code.strip(), settings.jwt_secret)
+    if not hmac.compare_digest(expected, str(row["code_hash"])):
+        next_attempts = attempts + 1
+        db.execute(
+            "UPDATE email_verifications SET attempts = ? WHERE id = ?",
+            (next_attempts, row["id"]),
+        )
+        remaining = max(0, settings.email_code_max_attempts - next_attempts)
+        raise AppError(
+            "auth.email_code_invalid",
+            400,
+            "验证码不正确",
+            params={"remaining": remaining},
+        )
+
+    with db.transaction() as conn:
+        cursor = conn.execute(
+            "UPDATE email_verifications SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL",
+            (now_iso(), row["id"]),
+        )
+    if (cursor.rowcount or 0) == 0:
+        # 并发下另一请求已经用掉这条验证码
+        raise AppError("auth.email_code_expired", 400, "验证码已过期，请重新获取")
+
+    bound = db.fetchone(
+        "SELECT username FROM users WHERE email = ? AND deleted_at IS NULL",
+        (email,),
+    )
+    if bound is not None:
+        raise AppError(
+            "auth.email_already_bound",
+            status.HTTP_409_CONFLICT,
+            "该邮箱已绑定账号，请直接登录",
+            params={"username": bound["username"]},
+        )
+
+    return {
+        "email_token": create_email_token(email, settings),
+        "expires_in": settings.email_token_expire_minutes * 60,
+        "email": email,
+        "email_masked": mask_email(email),
+        "suggested_username": suggest_username(db, email),
+    }
+
+
+@router.post(
+    "/email/register", summary="邮箱注册并设置用户名密码", dependencies=[Depends(auth_rate_limit)]
+)
+def register_with_email(
+    payload: EmailRegisterRequest,
+    db: Database = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    token_payload = decode_email_token(payload.email_token, settings)
+    email = str(token_payload["email"])
+
+    existing = db.fetchone("SELECT id FROM users WHERE username = ?", (payload.username,))
+    if existing is not None:
+        raise AppError(
+            "auth.username_taken",
+            status.HTTP_409_CONFLICT,
+            "用户名已被注册",
+            params={"username": payload.username},
+        )
+    if db.fetchone("SELECT id FROM users WHERE email = ? AND deleted_at IS NULL", (email,)):
+        raise AppError("auth.email_already_bound", status.HTTP_409_CONFLICT, "该邮箱已绑定账号")
+
+    user_id = str(uuid.uuid4())
+    timestamp = now_iso()
+    try:
+        with db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO users (
+                    id, username, password_hash, email, email_verified_at,
+                    created_at, updated_at, deleted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+                """,
+                (
+                    user_id,
+                    payload.username,
+                    hash_password(payload.password),
+                    email,
+                    timestamp,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+            ensure_default_ledger(conn, user_id, timestamp)
+    except sqlite3.IntegrityError as exc:
+        if "email" in str(exc):
+            raise AppError(
+                "auth.email_already_bound", status.HTTP_409_CONFLICT, "该邮箱已绑定账号"
+            ) from exc
+        raise AppError(
+            "auth.username_taken",
+            status.HTTP_409_CONFLICT,
+            "用户名已被注册",
+            params={"username": payload.username},
+        ) from exc
+
+    row = db.fetchone(
+        "SELECT id, username, email, created_at, token_version FROM users WHERE id = ?",
+        (user_id,),
+    )
+    assert row is not None
+    return _token_response(dict(row), settings)
+
+
+@router.post(
+    "/email/bind",
+    summary="把已验证邮箱绑定或换绑到已有账号",
+    dependencies=[Depends(auth_rate_limit)],
+)
+def bind_email(
+    payload: EmailBindRequest,
+    db: Database = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    token_payload = decode_email_token(payload.email_token, settings)
+    email = str(token_payload["email"])
+
+    row = db.fetchone(
+        """
+        SELECT id, username, password_hash, email, created_at, token_version
+        FROM users
+        WHERE username = ? AND deleted_at IS NULL
+        """,
+        (payload.username,),
+    )
+    if row is None or not verify_password(payload.password, row["password_hash"]):
+        # 与登录一致：不区分账号不存在与密码错误
+        raise unauthorized("用户名或密码错误", "auth.invalid_credentials")
+
+    # 邮箱注册后的“绑定已有账号”默认不改写旧邮箱：账号已经绑定其他邮箱时返回
+    # auth.email_bind_conflict，前端据此提示改用用户名登录，再进账号安全页换绑。
+    # 账号安全页显式传 replace_existing=true，才允许在验证码 + 密码证明归属后换绑。
+    current_email = str(row["email"] or "").strip().lower()
+    if current_email != "" and current_email != email and not payload.replace_existing:
+        raise AppError(
+            "auth.email_bind_conflict",
+            status.HTTP_409_CONFLICT,
+            "该账号已绑定其他邮箱，请用用户名登录后修改绑定邮箱",
+            params={"username": row["username"]},
+        )
+
+    other = db.fetchone(
+        "SELECT id FROM users WHERE email = ? AND id <> ?",
+        (email, row["id"]),
+    )
+    if other is not None:
+        raise AppError("auth.email_already_bound", status.HTTP_409_CONFLICT, "该邮箱已绑定其他账号")
+
+    timestamp = now_iso()
+    try:
+        with db.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE users
+                SET email = ?, email_verified_at = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (email, timestamp, timestamp, row["id"]),
+            )
+    except sqlite3.IntegrityError as exc:
+        raise AppError(
+            "auth.email_already_bound", status.HTTP_409_CONFLICT, "该邮箱已绑定其他账号"
+        ) from exc
+
+    fresh = db.fetchone(
+        "SELECT id, username, email, created_at, token_version FROM users WHERE id = ?",
+        (row["id"],),
+    )
+    assert fresh is not None
+    return _token_response(dict(fresh), settings)
+
+
 @router.post("/password", summary="修改密码（改完所有旧令牌立即失效）")
 def change_password(
     payload: PasswordChange,
@@ -194,7 +546,7 @@ def change_password(
 ) -> dict[str, Any]:
     row = db.fetchone(
         """
-        SELECT id, username, password_hash, created_at, token_version
+        SELECT id, username, password_hash, email, created_at, token_version
         FROM users
         WHERE id = ? AND deleted_at IS NULL
         """,
@@ -223,7 +575,7 @@ def change_password(
 
     fresh = db.fetchone(
         """
-        SELECT id, username, created_at, token_version
+        SELECT id, username, email, created_at, token_version
         FROM users
         WHERE id = ?
         """,
@@ -264,7 +616,7 @@ def refresh_token(
         raise unauthorized()
     row = db.fetchone(
         """
-        SELECT id, username, created_at, token_version
+        SELECT id, username, email, created_at, token_version
         FROM users
         WHERE id = ? AND deleted_at IS NULL
         """,
@@ -290,5 +642,40 @@ def logout_all(
             WHERE id = ?
             """,
             (now_iso(), str(user["id"])),
+        )
+    return {"ok": True}
+
+
+@router.post("/delete-account", summary="注销账号（软删除 + 所有令牌失效）")
+def delete_account(
+    payload: dict[str, Any] | None = None,
+    user: dict[str, Any] = Depends(get_current_user),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    """注销当前账号。
+
+    v2 简化后「账号安全」页并入「我的」，注销入口也收到这里：
+    先做定时器的墓碑标记，再把 token_version +1 让所有设备的令牌立刻失效。
+    数据行保留（deleted_at 非空），30 天内可用同一份备份恢复。
+    """
+
+    expected = "注销账号"
+    given = ""
+    if payload is not None:
+        given = str(payload.get("confirm") or "").strip()
+    if given != expected:
+        raise AppError(
+            "auth.delete_confirm_required",
+            status.HTTP_400_BAD_REQUEST,
+            "注销账号需要二次确认",
+            params={"confirm": expected},
+        )
+
+    timestamp = now_iso()
+    with db.transaction() as conn:
+        conn.execute(
+            "UPDATE users SET deleted_at = ?, updated_at = ?, token_version = token_version + 1 "
+            "WHERE id = ? AND deleted_at IS NULL",
+            (timestamp, timestamp, str(user["id"])),
         )
     return {"ok": True}

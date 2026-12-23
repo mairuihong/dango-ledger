@@ -11,6 +11,18 @@
 		</script>
 		<link rel="icon" type="image/png" href="/static/icon/icon-48.png" />
 		<title>团子账本</title>
+		<style>
+			/* H5: uni-app x 的原生 input 内层不带 scoped 属性，浏览器默认白底会穿透深色主题 */
+			[class~="uni-input-input"] {
+				background-color: transparent !important;
+				color: inherit !important;
+				border: none !important;
+				outline: none !important;
+			}
+			[class~="uni-input-input"]::placeholder {
+				color: var(--ink-3, #8a9a93) !important;
+			}
+		</style>
 		<!--preload-links-->
 		<!--app-context-->
 	</head>

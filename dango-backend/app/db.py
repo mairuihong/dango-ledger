@@ -24,10 +24,42 @@ CREATE TABLE IF NOT EXISTS users (
     id            TEXT PRIMARY KEY,
     username      TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
+    -- 旧版手机号登录字段：保留历史数据兼容，新注册/绑定不再写入
+    phone         TEXT,
+    phone_verified_at TEXT,
+    email         TEXT,
+    email_verified_at TEXT,
     token_version INTEGER NOT NULL DEFAULT 0,
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL,
     deleted_at    TEXT
+);
+
+-- 手机号验证码：只存哈希，不落明文；consumed_at 非空表示已用过，
+-- attempts 限制单条验证码的试错次数，避免 6 位数字被暴力枚举。
+CREATE TABLE IF NOT EXISTS phone_verifications (
+    id          TEXT PRIMARY KEY,
+    phone       TEXT NOT NULL,
+    code_hash   TEXT NOT NULL,
+    purpose     TEXT NOT NULL DEFAULT 'register',
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    expires_at  TEXT NOT NULL,
+    consumed_at TEXT,
+    created_at  TEXT NOT NULL,
+    request_ip  TEXT NOT NULL DEFAULT ''
+);
+
+-- 邮箱验证码：与 phone_verifications 同构，哈希绑定邮箱防止跨邮箱复用。
+CREATE TABLE IF NOT EXISTS email_verifications (
+    id          TEXT PRIMARY KEY,
+    email       TEXT NOT NULL,
+    code_hash   TEXT NOT NULL,
+    purpose     TEXT NOT NULL DEFAULT 'register',
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    expires_at  TEXT NOT NULL,
+    consumed_at TEXT,
+    created_at  TEXT NOT NULL,
+    request_ip  TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS accounts (
@@ -59,61 +91,6 @@ CREATE TABLE IF NOT EXISTS ledgers (
     FOREIGN KEY (owner_id) REFERENCES users (id)
 );
 
--- 成员关系：owner / admin / member。owner 行在创建账本时一起写入。
-CREATE TABLE IF NOT EXISTS ledger_members (
-    ledger_id  TEXT NOT NULL,
-    user_id    TEXT NOT NULL,
-    role       TEXT NOT NULL DEFAULT 'member',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    deleted_at TEXT,
-    PRIMARY KEY (ledger_id, user_id)
-);
-
--- 邀请码：一次一码，用过即作废；expires_at 为空表示永久有效。
-CREATE TABLE IF NOT EXISTS ledger_invites (
-    code       TEXT PRIMARY KEY,
-    ledger_id  TEXT NOT NULL,
-    inviter_id TEXT NOT NULL,
-    role       TEXT NOT NULL DEFAULT 'member',
-    expires_at TEXT,
-    used_at    TEXT,
-    used_by    TEXT,
-    created_at TEXT NOT NULL
-);
-
--- AA 分账：一笔流水按人头拆开，participant 可以是成员用户名或临时外部人。
--- amount 为这一份的金额（分），settled_at 非空表示已结清。
-CREATE TABLE IF NOT EXISTS transaction_splits (
-    id             TEXT PRIMARY KEY,
-    user_id        TEXT NOT NULL,
-    ledger_id      TEXT NOT NULL DEFAULT '',
-    transaction_id TEXT NOT NULL,
-    participant    TEXT NOT NULL,
-    member_id      TEXT,
-    amount         INTEGER NOT NULL DEFAULT 0,
-    settled_at     TEXT,
-    created_at     TEXT NOT NULL,
-    updated_at     TEXT NOT NULL,
-    deleted_at     TEXT,
-    FOREIGN KEY (transaction_id) REFERENCES transactions (id)
-);
-
--- 通知中心：预算超支 / 账单到期 / 成员加入 / 分账结清等事件落地成一条记录。
-CREATE TABLE IF NOT EXISTS notifications (
-    id         TEXT PRIMARY KEY,
-    user_id    TEXT NOT NULL,
-    ledger_id  TEXT NOT NULL DEFAULT '',
-    kind       TEXT NOT NULL,
-    title      TEXT NOT NULL DEFAULT '',
-    body       TEXT NOT NULL DEFAULT '',
-    payload    TEXT NOT NULL DEFAULT '',
-    read_at    TEXT,
-    created_at TEXT NOT NULL,
-    deleted_at TEXT,
-    FOREIGN KEY (user_id) REFERENCES users (id)
-);
-
 -- 系统分类的 user_id 是 '__system__'，不对应 users 表，因此这里不建外键。
 CREATE TABLE IF NOT EXISTS categories (
     id         TEXT PRIMARY KEY,
@@ -140,10 +117,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     type          TEXT NOT NULL,
     occurred_at   TEXT NOT NULL,
     note          TEXT NOT NULL DEFAULT '',
-    source        TEXT NOT NULL DEFAULT '',
-    fingerprint   TEXT,
     client_request_id TEXT,
-    receipt_path  TEXT,
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL,
     deleted_at    TEXT,
@@ -174,181 +148,12 @@ CREATE INDEX IF NOT EXISTS idx_transactions_pair
     ON transactions (user_id, type, account_id, to_account_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_budgets_user
     ON budgets (user_id);
-CREATE TABLE IF NOT EXISTS transaction_tags (
-    user_id        TEXT NOT NULL,
-    transaction_id TEXT NOT NULL,
-    tag            TEXT NOT NULL,
-    created_at     TEXT NOT NULL,
-    PRIMARY KEY (transaction_id, tag)
-);
 
--- 周期账单规则：只存规则本身，流水在「补齐」时按 month 幂等生成。
-CREATE TABLE IF NOT EXISTS recurring_rules (
-    id             TEXT PRIMARY KEY,
-    user_id        TEXT NOT NULL,
-    name           TEXT NOT NULL DEFAULT '',
-    type           TEXT NOT NULL,
-    amount         INTEGER NOT NULL,
-    account_id     TEXT,
-    to_account_id  TEXT,
-    category_id    TEXT,
-    note           TEXT NOT NULL DEFAULT '',
-    frequency      TEXT NOT NULL DEFAULT 'monthly',
-    day_of_month   INTEGER NOT NULL DEFAULT 1,
-    start_month    TEXT NOT NULL,
-    end_month      TEXT,
-    last_run_month TEXT,
-    created_at     TEXT NOT NULL,
-    updated_at     TEXT NOT NULL,
-    deleted_at     TEXT,
-    FOREIGN KEY (user_id) REFERENCES users (id)
-);
-
--- 常用备注：记账页把写过的高频备注记下来，一键填入；也可手动增删。
--- pinned=1 的备注固定排在最前（用户手动置顶）。
-CREATE TABLE IF NOT EXISTS quick_notes (
-    id         TEXT PRIMARY KEY,
-    user_id    TEXT NOT NULL,
-    text       TEXT NOT NULL,
-    use_count  INTEGER NOT NULL DEFAULT 0,
-    pinned     INTEGER NOT NULL DEFAULT 0,
-    sort       INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    deleted_at TEXT,
-    FOREIGN KEY (user_id) REFERENCES users (id)
-);
-
--- 用户标签库：预设标签首次使用时灌进来，之后可新增 / 改名 / 删除。
--- 删标签只从候选里移除，历史账单上的标签仍在 transaction_tags 里。
-CREATE TABLE IF NOT EXISTS user_tags (
-    id         TEXT PRIMARY KEY,
-    user_id    TEXT NOT NULL,
-    tag        TEXT NOT NULL,
-    i18n_key   TEXT NOT NULL DEFAULT '',
-    sort       INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    deleted_at TEXT,
-    FOREIGN KEY (user_id) REFERENCES users (id)
-);
-
--- 记账模板：常用的一笔收支存成模板，记账页一点就填好类型 / 金额 / 分类 / 账户。
--- tags 用逗号分隔存字符串，模板本身不参与统计。
-CREATE TABLE IF NOT EXISTS templates (
-    id             TEXT PRIMARY KEY,
-    user_id        TEXT NOT NULL,
-    name           TEXT NOT NULL,
-    type           TEXT NOT NULL DEFAULT 'expense',
-    amount         INTEGER NOT NULL DEFAULT 0,
-    account_id     TEXT,
-    to_account_id  TEXT,
-    category_id    TEXT,
-    note           TEXT NOT NULL DEFAULT '',
-    tags           TEXT NOT NULL DEFAULT '',
-    sort           INTEGER NOT NULL DEFAULT 0,
-    use_count      INTEGER NOT NULL DEFAULT 0,
-    created_at     TEXT NOT NULL,
-    updated_at     TEXT NOT NULL,
-    deleted_at     TEXT,
-    FOREIGN KEY (user_id) REFERENCES users (id)
-);
-
--- 借入借出（应收应付）：lending = 借出，别人欠我；borrowing = 借入，我欠别人。
--- settled_amount 是已经还掉的金额，remaining = principal - settled_amount。
-CREATE TABLE IF NOT EXISTS debts (
-    id             TEXT PRIMARY KEY,
-    user_id        TEXT NOT NULL,
-    direction      TEXT NOT NULL DEFAULT 'lending',
-    counterparty   TEXT NOT NULL,
-    principal      INTEGER NOT NULL,
-    settled_amount INTEGER NOT NULL DEFAULT 0,
-    account_id     TEXT,
-    occurred_at    TEXT NOT NULL,
-    due_date       TEXT,
-    note           TEXT NOT NULL DEFAULT '',
-    created_at     TEXT NOT NULL,
-    updated_at     TEXT NOT NULL,
-    deleted_at     TEXT,
-    FOREIGN KEY (user_id) REFERENCES users (id)
-);
-
--- 储蓄目标：target_amount 目标金额，saved_amount 已存金额。
-CREATE TABLE IF NOT EXISTS goals (
-    id            TEXT PRIMARY KEY,
-    user_id       TEXT NOT NULL,
-    name          TEXT NOT NULL,
-    target_amount INTEGER NOT NULL,
-    saved_amount  INTEGER NOT NULL DEFAULT 0,
-    account_id    TEXT,
-    due_date      TEXT,
-    note          TEXT NOT NULL DEFAULT '',
-    archived      INTEGER NOT NULL DEFAULT 0,
-    created_at    TEXT NOT NULL,
-    updated_at    TEXT NOT NULL,
-    deleted_at    TEXT,
-    FOREIGN KEY (user_id) REFERENCES users (id)
-);
-
--- 多张小票：一笔流水可以挂多张凭证；transactions.receipt_path 继续保留为「封面」，
--- 旧接口无痛兼容。path 存 data/receipts/<user_id>/ 下的文件名。
-CREATE TABLE IF NOT EXISTS receipts (
-    id             TEXT PRIMARY KEY,
-    user_id        TEXT NOT NULL,
-    transaction_id TEXT NOT NULL,
-    path           TEXT NOT NULL,
-    filename       TEXT NOT NULL DEFAULT '',
-    size           INTEGER NOT NULL DEFAULT 0,
-    content_type   TEXT NOT NULL DEFAULT '',
-    created_at     TEXT NOT NULL,
-    updated_at     TEXT NOT NULL,
-    deleted_at     TEXT,
-    FOREIGN KEY (user_id) REFERENCES users (id)
-);
-
--- 汇率：rate = 1 单位该币种折合多少人民币；CNY 固定为 1。
-CREATE TABLE IF NOT EXISTS fx_rates (
-    code       TEXT PRIMARY KEY,
-    rate       REAL NOT NULL,
-    updated_at TEXT NOT NULL
-);
 """
 
 # schema 版本表：迁移本身仍是「探测 + 幂等」风格（每条自己判断要不要动手），
 # 这张表只负责记录「已经走到哪一步」，排查线上库和写升级脚本时有个确定答案。
 _SCHEMA_VERSION_SQL = """
--- 操作审计：账本内的关键写操作留痕（谁在什么时候改了什么），owner/admin 可查。
-CREATE TABLE IF NOT EXISTS audit_logs (
-    id         TEXT PRIMARY KEY,
-    ledger_id  TEXT NOT NULL,
-    user_id    TEXT NOT NULL,
-    action     TEXT NOT NULL,
-    target     TEXT NOT NULL DEFAULT '',
-    detail     TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
-);
-
--- AI 记账：每用户一份模型配置。api_key 只在服务端使用，接口返回掩码。
-CREATE TABLE IF NOT EXISTS ai_settings (
-    user_id     TEXT PRIMARY KEY,
-    enabled     INTEGER NOT NULL DEFAULT 1,
-    base_url    TEXT NOT NULL DEFAULT '',
-    model       TEXT NOT NULL DEFAULT '',
-    api_key     TEXT NOT NULL DEFAULT '',
-    daily_quota INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users (id)
-);
-
--- AI 调用配额：每人每天累计次数，成功后 +1。
-CREATE TABLE IF NOT EXISTS ai_usage (
-    user_id TEXT NOT NULL,
-    day     TEXT NOT NULL,
-    count   INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (user_id, day),
-    FOREIGN KEY (user_id) REFERENCES users (id)
-);
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version    INTEGER PRIMARY KEY,
@@ -360,49 +165,16 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 # 迁移编号与说明。新增迁移往后追加，历史编号不要改。
 MIGRATIONS: tuple[tuple[int, str], ...] = (
     (1, "categories.i18n_key"),
-    (2, "transactions.source"),
-    (3, "transactions.fingerprint"),
     (4, "transactions.client_request_id"),
-    (5, "transactions.receipt_path"),
     (6, "users.token_version"),
     (7, "budgets.add_category_dimension"),
     (8, "transactions.account_id_nullable"),
-    (9, "transaction_tags"),
-    (10, "recurring_rules"),
-    # 二级分类：categories.parent_id 指向父分类；老库在表定义里没这一列
     (11, "categories.parent_id"),
-    # 常用备注：记账页 chips 与自动积累
-    (12, "quick_notes"),
-    # 常用备注置顶
-    (13, "quick_notes.pinned"),
-    # 标签库：用户可增删改的标签清单
-    (14, "user_tags"),
-    # P2：记账模板
-    (15, "templates"),
-    # P2：借入借出 / 应收应付
-    (16, "debts"),
-    # P2：储蓄目标
-    (17, "goals"),
-    # P2：预算结转开关
     (18, "budgets.rollover"),
-    # P2：一笔流水多张小票
-    (19, "receipts"),
-    # P2：信用卡账单日 / 还款日 / 额度
     (20, "accounts.credit_fields"),
-    # P2：多币种（账户币种 + 流水原币金额与汇率 + 汇率表）
-    (21, "currency_and_fx"),
-    # P3：多账本（账本表 + 成员表 + 邀请码 + 业务表 ledger_id）
     (22, "ledgers"),
-    # P3：家庭共享成员与邀请码
-    (23, "ledger_members"),
-    # P3：AA 分账
-    (24, "transaction_splits"),
-    # P3：通知中心
-    (25, "notifications"),
-    # P3：操作审计日志
-    (26, "audit_logs"),
-    # AI 记账：模型配置 + 每日配额
-    (27, "ai_assistant"),
+    (23, "phone_auth"),
+    (24, "email_auth"),
 )
 
 _MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -413,14 +185,6 @@ LEDGER_SCOPED_TABLES: tuple[str, ...] = (
     "categories",
     "transactions",
     "budgets",
-    "recurring_rules",
-    "quick_notes",
-    "templates",
-    "debts",
-    "goals",
-    "receipts",
-    "transaction_tags",
-    "user_tags",
 )
 
 
@@ -440,15 +204,6 @@ def ensure_default_ledger(conn: sqlite3.Connection, user_id: str, timestamp: str
             """,
             (user_id, user_id, "我的账本", "🏠", timestamp, timestamp),
         )
-    conn.execute(
-        """
-        INSERT INTO ledger_members (
-            ledger_id, user_id, role, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, 'owner', ?, ?, NULL)
-        ON CONFLICT (ledger_id, user_id) DO UPDATE SET deleted_at = NULL, role = 'owner'
-        """,
-        (user_id, user_id, timestamp, timestamp),
-    )
     return user_id
 
 
@@ -473,45 +228,33 @@ def backfill_ledgers(conn: sqlite3.Connection, timestamp: str) -> int:
 _COLUMN_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     # 系统分类的稳定翻译键，前端 t('category.' + i18n_key)；自定义分类为空串。
     ("categories", "i18n_key", "TEXT NOT NULL DEFAULT ''"),
-    # 导入来源与去重指纹（fingerprint 为 sha256 前 16 位或外部订单号）
-    ("transactions", "source", "TEXT NOT NULL DEFAULT ''"),
-    ("transactions", "fingerprint", "TEXT"),
+    # 二级分类：子分类挂到父分类下，统计按父分类汇总
+    ("categories", "parent_id", "TEXT"),
     # B1 幂等提交：同一 client_request_id 重放只落一条流水
     ("transactions", "client_request_id", "TEXT"),
-    # B4 小票图片：保存相对文件名，二进制放在 data/receipts 下
-    ("transactions", "receipt_path", "TEXT"),
     # 极老的库连墓碑列都没有，补上后 backfill 才能按「未删除用户」回填账本
     ("users", "deleted_at", "TEXT"),
     # B3 令牌代次：改密码 / 登出所有设备后 +1，旧 token 全部失效
     ("users", "token_version", "INTEGER NOT NULL DEFAULT 0"),
-    # 二级分类：子分类挂到父分类下，统计按父分类汇总
-    ("categories", "parent_id", "TEXT"),
-    # 常用备注置顶
-    ("quick_notes", "pinned", "INTEGER NOT NULL DEFAULT 0"),
+    # 手机号注册：phone 全局唯一（部分唯一索引，NULL 不参与），phone_verified_at 记录验证时间
+    ("users", "phone", "TEXT"),
+    ("users", "phone_verified_at", "TEXT"),
+    # 邮箱注册：email 全局唯一（部分唯一索引，NULL 不参与），email_verified_at 记录验证时间
+    ("users", "email", "TEXT"),
+    ("users", "email_verified_at", "TEXT"),
     # 预算结转：开启后上月未花完的额度滚到本月
     ("budgets", "rollover", "INTEGER NOT NULL DEFAULT 0"),
     # 信用卡：额度、账单日、还款日（普通账户保持 0）
     ("accounts", "credit_limit", "INTEGER NOT NULL DEFAULT 0"),
     ("accounts", "bill_day", "INTEGER NOT NULL DEFAULT 0"),
     ("accounts", "due_day", "INTEGER NOT NULL DEFAULT 0"),
-    # 多币种：账户币种；流水原币金额 + 汇率（amount 始终是折算后的人民币分）
+    # 账户币种：只决定记账页默认币种与展示角标，余额统一人民币分
     ("accounts", "currency", "TEXT NOT NULL DEFAULT 'CNY'"),
-    ("transactions", "currency", "TEXT NOT NULL DEFAULT 'CNY'"),
-    ("transactions", "original_amount", "INTEGER"),
-    ("transactions", "rate", "REAL NOT NULL DEFAULT 1.0"),
-    # P3 多账本：业务表统一带 ledger_id；系统分类固定空串（跨账本共用）
+    # 单账本：账本 id 恒等于 user_id，列保留用于历史数据兼容
     ("accounts", "ledger_id", "TEXT NOT NULL DEFAULT ''"),
     ("categories", "ledger_id", "TEXT NOT NULL DEFAULT ''"),
     ("transactions", "ledger_id", "TEXT NOT NULL DEFAULT ''"),
     ("budgets", "ledger_id", "TEXT NOT NULL DEFAULT ''"),
-    ("recurring_rules", "ledger_id", "TEXT NOT NULL DEFAULT ''"),
-    ("quick_notes", "ledger_id", "TEXT NOT NULL DEFAULT ''"),
-    ("templates", "ledger_id", "TEXT NOT NULL DEFAULT ''"),
-    ("debts", "ledger_id", "TEXT NOT NULL DEFAULT ''"),
-    ("goals", "ledger_id", "TEXT NOT NULL DEFAULT ''"),
-    ("receipts", "ledger_id", "TEXT NOT NULL DEFAULT ''"),
-    ("transaction_tags", "ledger_id", "TEXT NOT NULL DEFAULT ''"),
-    ("user_tags", "ledger_id", "TEXT NOT NULL DEFAULT ''"),
 )
 
 # 记账不绑定账户：SQLite 无法直接去掉 NOT NULL，只能重建表。
@@ -527,10 +270,7 @@ CREATE TABLE transactions_rebuild (
     type          TEXT NOT NULL,
     occurred_at   TEXT NOT NULL,
     note          TEXT NOT NULL DEFAULT '',
-    source        TEXT NOT NULL DEFAULT '',
-    fingerprint   TEXT,
     client_request_id TEXT,
-    receipt_path  TEXT,
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL,
     deleted_at    TEXT,
@@ -541,76 +281,33 @@ CREATE TABLE transactions_rebuild (
 );
 INSERT INTO transactions_rebuild (
     id, user_id, account_id, to_account_id, category_id,
-    amount, type, occurred_at, note, source, fingerprint,
-    client_request_id, receipt_path, created_at, updated_at, deleted_at
+    amount, type, occurred_at, note, client_request_id,
+    created_at, updated_at, deleted_at
 )
 SELECT
     id, user_id, account_id, to_account_id, category_id,
-    amount, type, occurred_at, note, source, fingerprint,
-    client_request_id, receipt_path, created_at, updated_at, deleted_at
+    amount, type, occurred_at, note, client_request_id,
+    created_at, updated_at, deleted_at
 FROM transactions;
 DROP TABLE transactions;
 ALTER TABLE transactions_rebuild RENAME TO transactions;
 """
 
-
 _POST_MIGRATE_SQL = """
 -- 预算：month 维度 + 可选分类维度；SQLite 部分唯一索引允许 category_id 为空的行。
--- 多账本后预算按账本唯一：同一用户不同账本可以有各自的总额预算
 DROP INDEX IF EXISTS uq_budgets_total;
 DROP INDEX IF EXISTS uq_budgets_category;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_budgets_total
     ON budgets (ledger_id, month) WHERE category_id IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_budgets_category
     ON budgets (ledger_id, month, category_id) WHERE category_id IS NOT NULL;
--- 导入去重：同一条外部账单只入一次；删除后允许重新导入，所以条件带 deleted_at IS NULL。
-CREATE UNIQUE INDEX IF NOT EXISTS uq_transactions_fingerprint
-    ON transactions (user_id, fingerprint)
-    WHERE fingerprint IS NOT NULL AND deleted_at IS NULL;
 -- 幂等提交：同一请求标识只允许一条有效流水（并发时由唯一索引兜底）
 CREATE UNIQUE INDEX IF NOT EXISTS uq_transactions_client_request
     ON transactions (user_id, client_request_id)
     WHERE client_request_id IS NOT NULL AND deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_transactions_user_source
-    ON transactions (user_id, source, deleted_at);
-CREATE INDEX IF NOT EXISTS idx_transaction_tags_user
-    ON transaction_tags (user_id, tag);
-CREATE INDEX IF NOT EXISTS idx_recurring_user
-    ON recurring_rules (user_id, deleted_at, start_month);
--- 常用备注：同一用户同一条备注只保留一条，删掉后允许重新积累
-CREATE UNIQUE INDEX IF NOT EXISTS uq_quick_notes_text
-    ON quick_notes (user_id, text) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_quick_notes_user
-    ON quick_notes (user_id, deleted_at, sort);
--- 标签库：同一用户同一个标签只留一条有效行
-CREATE UNIQUE INDEX IF NOT EXISTS uq_user_tags
-    ON user_tags (user_id, tag) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_user_tags_user
-    ON user_tags (user_id, deleted_at, sort);
--- 记账模板 / 借入借出 / 储蓄目标：都按用户 + 墓碑 + 排序取列表
-CREATE UNIQUE INDEX IF NOT EXISTS uq_templates_name
-    ON templates (user_id, name) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_templates_user
-    ON templates (user_id, deleted_at, sort);
-CREATE INDEX IF NOT EXISTS idx_debts_user
-    ON debts (user_id, deleted_at, direction);
-CREATE INDEX IF NOT EXISTS idx_goals_user
-    ON goals (user_id, deleted_at, archived);
--- 多张小票：按流水取列表
-CREATE INDEX IF NOT EXISTS idx_receipts_transaction
-    ON receipts (user_id, transaction_id, deleted_at);
--- AA 分账 / 通知：按流水取分账、按用户取未读
-CREATE INDEX IF NOT EXISTS idx_splits_transaction
-    ON transaction_splits (transaction_id, deleted_at);
-CREATE INDEX IF NOT EXISTS idx_splits_ledger
-    ON transaction_splits (ledger_id, participant);
-CREATE INDEX IF NOT EXISTS idx_notifications_user
-    ON notifications (user_id, read_at, created_at DESC);
--- 多账本：成员表按用户查「我参与的账本」，业务表按账本过滤
+-- 账本：默认账本的 owner 索引 + 业务表按账本过滤
 CREATE INDEX IF NOT EXISTS idx_ledgers_owner
     ON ledgers (owner_id, deleted_at);
-CREATE INDEX IF NOT EXISTS idx_ledger_members_user
-    ON ledger_members (user_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_accounts_ledger
     ON accounts (ledger_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_categories_ledger
@@ -624,27 +321,22 @@ CREATE INDEX IF NOT EXISTS idx_transactions_ledger_order
     WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_budgets_ledger
     ON budgets (ledger_id, month);
--- 其余账本隔离表的 ledger_id 索引：原来只有 user_id 索引，多账本切换后
--- 按账本过滤会退化成扫全表
-CREATE INDEX IF NOT EXISTS idx_recurring_ledger
-    ON recurring_rules (ledger_id, deleted_at, start_month);
-CREATE INDEX IF NOT EXISTS idx_quick_notes_ledger
-    ON quick_notes (ledger_id, deleted_at, sort);
-CREATE INDEX IF NOT EXISTS idx_templates_ledger
-    ON templates (ledger_id, deleted_at, sort);
-CREATE INDEX IF NOT EXISTS idx_debts_ledger
-    ON debts (ledger_id, deleted_at, direction);
-CREATE INDEX IF NOT EXISTS idx_goals_ledger
-    ON goals (ledger_id, deleted_at, archived);
-CREATE INDEX IF NOT EXISTS idx_receipts_ledger
-    ON receipts (ledger_id, transaction_id, deleted_at);
-CREATE INDEX IF NOT EXISTS idx_transaction_tags_ledger
-    ON transaction_tags (ledger_id, tag);
-CREATE INDEX IF NOT EXISTS idx_user_tags_ledger
-    ON user_tags (ledger_id, deleted_at, sort);
--- 审计日志：按账本倒序翻页
-CREATE INDEX IF NOT EXISTS idx_audit_logs_ledger
-    ON audit_logs (ledger_id, created_at DESC);
+-- 手机号：一个号码只能绑定一个未注销账号；NULL 不受唯一约束影响
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone
+    ON users (phone) WHERE phone IS NOT NULL;
+-- 验证码：按手机号取最新一条；按创建时间做每小时频控
+CREATE INDEX IF NOT EXISTS idx_phone_verifications_phone
+    ON phone_verifications (phone, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_phone_verifications_created
+    ON phone_verifications (created_at);
+-- 邮箱：一个邮箱只能绑定一个账号；NULL 不受唯一约束影响
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email
+    ON users (email) WHERE email IS NOT NULL;
+-- 邮箱验证码：按邮箱取最新一条；按创建时间做每小时频控
+CREATE INDEX IF NOT EXISTS idx_email_verifications_email
+    ON email_verifications (email, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_email_verifications_created
+    ON email_verifications (created_at);
 """
 
 _REBUILD_BUDGETS_SQL = """

@@ -48,10 +48,10 @@ foreach ($port in @($ApiPort, $WebPort)) {
         continue
     }
     if (-not $isAdmin) {
-        Write-Warning ('未以管理员运行，跳过防火墙放行；手机访问超时就在管理员 PowerShell 里执行： New-NetFirewallRule -DisplayName ''' + $name + ''' -Direction Inbound -Protocol TCP -LocalPort ' + $port + ' -Action Allow -Profile Private,Domain')
+        Write-Warning ('未以管理员运行，跳过防火墙放行；手机访问超时就在管理员 PowerShell 里执行： New-NetFirewallRule -DisplayName ''' + $name + ''' -Direction Inbound -Protocol TCP -LocalPort ' + $port + ' -Action Allow -Profile Any -RemoteAddress LocalSubnet')
         continue
     }
-    New-NetFirewallRule -DisplayName $name -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow -Profile Private,Domain | Out-Null
+    New-NetFirewallRule -DisplayName $name -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null
     Write-Host ('已放行入站端口：' + $port) -ForegroundColor Green
 }
 

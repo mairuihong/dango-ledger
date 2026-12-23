@@ -267,6 +267,41 @@ def test_transaction_pagination(client: TestClient) -> None:
     ]
 
 
+def test_list_summary_covers_whole_range_not_just_loaded_page(client: TestClient) -> None:
+    """分页列表的 summary 必须覆盖整个筛选范围，不能只算当前页，也不能把转账算成收支。"""
+    token, source, target, expense_category, income_category = _setup(client)
+    for amount in (100, 200, 300):
+        create_transaction(
+            client,
+            token,
+            tx_type="expense",
+            amount=amount,
+            account_id=source["id"],
+            category_id=expense_category["id"],
+        )
+    create_transaction(
+        client,
+        token,
+        tx_type="income",
+        amount=1000,
+        account_id=source["id"],
+        category_id=income_category["id"],
+    )
+    create_transaction(
+        client,
+        token,
+        tx_type="transfer",
+        amount=500,
+        account_id=source["id"],
+        to_account_id=target["id"],
+    )
+
+    listing = list_transactions(client, token, page=1, page_size=1)
+    assert listing["total"] == 5
+    assert len(listing["items"]) == 1
+    assert listing["summary"] == {"expense": 600, "income": 1000}
+
+
 def test_transfer_pair_hidden_from_list(client: TestClient) -> None:
     token, source, target, _, _ = _setup(client)
     create_transaction(

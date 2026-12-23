@@ -33,7 +33,7 @@ def login(
 ) -> dict[str, Any]:
     response = client.post(
         "/api/auth/login",
-        json={"username": username, "password": password},
+        json={"identifier": username, "password": password},
     )
     assert response.status_code == 200, response.text
     return response.json()

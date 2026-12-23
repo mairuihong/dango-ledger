@@ -10,6 +10,7 @@ import {
 	setCurrentLedgerId
 } from '@/services/api.uts'
 import { loadSession, saveSession, setSessionUser } from '@/utils/session.uts'
+import { useLedgerStore } from '@/stores/ledger.uts'
 
 export const useAuthStore = defineStore('auth', () => {
 	const token = ref('')
@@ -18,6 +19,8 @@ export const useAuthStore = defineStore('auth', () => {
 
 	/** 登录/注册成功后统一收口：写内存 + 写本地快照（含用户名，供冷启动展示）。 */
 	function accept(data: any): void {
+		// 新身份登录前先清空上一位用户的字典与流水缓存（登出后 30s/120s 内换号也不会串数据）
+		useLedgerStore().reset()
 		token.value = data.token.toString()
 		user.value = data.user
 		const name = nameOf(data.user)
@@ -30,13 +33,32 @@ export const useAuthStore = defineStore('auth', () => {
 		return row.username.toString()
 	}
 
-	async function login(username: string, password: string): Promise<void> {
-		const data = await api.auth.login(username, password)
+	/** identifier 可以是用户名或邮箱。 */
+	async function login(identifier: string, password: string): Promise<void> {
+		const data = await api.auth.login(identifier, password)
 		accept(data)
 	}
 
 	async function register(username: string, password: string): Promise<void> {
 		const data = await api.auth.register(username, password)
+		accept(data)
+	}
+
+	/** 邮箱注册：验证码已换到 email_token，这里只提交用户名与密码。 */
+	async function emailRegister(emailToken: string, username: string, password: string): Promise<void> {
+		const data = await api.auth.emailRegister(emailToken, username, password)
+		accept(data)
+	}
+
+	/** 把已验证邮箱绑到已有账号，成功即视为登录；replaceExisting 供账号安全页换绑。 */
+	async function emailBind(emailToken: string, username: string, password: string, replaceExisting: boolean = false): Promise<void> {
+		const data = await api.auth.emailBind(emailToken, username, password, replaceExisting)
+		accept(data)
+	}
+
+	/** 改密码：后端会作废旧令牌并下发新令牌，这里同步进内存和本地快照。 */
+	async function changePassword(oldPassword: string, newPassword: string): Promise<void> {
+		const data = await api.auth.password(oldPassword, newPassword)
 		accept(data)
 	}
 
@@ -51,6 +73,7 @@ export const useAuthStore = defineStore('auth', () => {
 		// 同时清掉 api 层缓存的令牌、账本选择与本地快照，避免登出后还带着旧身份发请求
 		setAuthToken('')
 		setCurrentLedgerId('')
+		useLedgerStore().reset()
 	}
 
 	/**
@@ -83,5 +106,5 @@ export const useAuthStore = defineStore('auth', () => {
 		}
 	}
 
-	return { token, user, loggedIn, login, register, devLogin, logout, restore }
+	return { token, user, loggedIn, login, register, emailRegister, emailBind, changePassword, devLogin, logout, restore }
 })

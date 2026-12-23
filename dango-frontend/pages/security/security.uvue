@@ -3,39 +3,66 @@
 		<view class="page-fill"></view>
 		<net-banner></net-banner>
 
-		<view class="card">
-			<text class="section-title">{{ t('security.title') }}</text>
-			<text class="tiny">{{ t('security.tip') }}</text>
-			<text class="sec-user">{{ auth.loggedIn ? t('security.currentUser', { name: currentName }) : t('security.notLoggedIn') }}</text>
+		<view class="card head-card">
+			<view class="head-icon"><text class="head-emoji">🔒</text></view>
+			<view class="head-main">
+				<text class="head-name">{{ username }}</text>
+				<text class="tiny head-tip">{{ t('security.tip') }}</text>
+			</view>
 		</view>
 
-		<view class="card">
-			<text class="section-title">{{ t('security.passwordTitle') }}</text>
+		<text class="group-title">{{ t('security.passwordTitle') }}</text>
+		<view class="card section-card">
 			<view class="field">
 				<text class="field-label">{{ t('security.oldPassword') }}</text>
-				<input class="field-input" v-model="oldPassword" password :placeholder="t('security.oldPassword')" />
+				<input class="input-box" v-model="oldPassword" password :placeholder="t('security.oldPassword')" />
 			</view>
 			<view class="field">
 				<text class="field-label">{{ t('security.newPassword') }}</text>
-				<input class="field-input" v-model="newPassword" password :placeholder="t('security.newPassword')" />
+				<input class="input-box" v-model="newPassword" password :placeholder="t('security.newPassword')" />
 			</view>
 			<view class="field">
 				<text class="field-label">{{ t('security.confirmPassword') }}</text>
-				<input class="field-input" v-model="confirmPassword" password :placeholder="t('security.confirmPassword')" />
+				<input class="input-box" v-model="confirmPassword" password :placeholder="t('security.confirmPassword')" />
 			</view>
-			<button class="btn-primary sec-btn" :disabled="busy" @click="savePassword">{{ busy ? t('security.busy') : t('security.savePassword') }}</button>
+			<button class="btn btn-primary action-btn" :disabled="pwdBusy" @click="savePassword">
+				{{ pwdBusy ? t('security.busy') : t('security.savePassword') }}
+			</button>
 		</view>
 
-		<view class="card">
-			<text class="section-title">{{ t('security.refreshTitle') }}</text>
-			<text class="tiny">{{ t('security.refreshTip') }}</text>
-			<button class="btn-soft sec-btn" :disabled="busy" @click="refreshToken">{{ t('security.refresh') }}</button>
-		</view>
+		<text class="group-title">{{ t('security.emailSection') }}</text>
+		<view class="card section-card">
+			<view class="row-between email-current">
+				<text class="row-label">{{ t('security.currentEmail') }}</text>
+				<text class="row-value">{{ emailMasked != '' ? emailMasked : t('security.emailUnbound') }}</text>
+			</view>
+			<text class="tiny email-tip">{{ t('security.emailTip') }}</text>
 
-		<view class="card">
-			<text class="section-title">{{ t('security.logoutAllTitle') }}</text>
-			<text class="tiny">{{ t('security.logoutAllTip') }}</text>
-			<button class="btn-soft sec-btn danger" :disabled="busy" @click="confirmLogoutAll">{{ t('security.logoutAll') }}</button>
+			<view class="field">
+				<text class="field-label">{{ t('security.newEmail') }}</text>
+				<input class="input-box" v-model="newEmail" type="text" maxlength="254" :placeholder="t('security.newEmailPlaceholder')" />
+			</view>
+
+			<view class="field">
+				<text class="field-label">{{ t('security.code') }}</text>
+				<view class="code-row">
+					<input class="code-input" v-model="code" type="number" maxlength="6" :placeholder="t('security.codePlaceholder')" />
+					<button class="btn code-btn" :disabled="sending || countdown > 0" @click="sendCode">{{ codeButtonText }}</button>
+				</view>
+			</view>
+
+			<view v-if="devCode != ''" class="dev-box">
+				<text class="tiny dev-text">{{ t('security.devCode', { code: devCode }) }}</text>
+			</view>
+
+			<view class="field">
+				<text class="field-label">{{ t('security.password') }}</text>
+				<input class="input-box" v-model="emailPassword" password :placeholder="t('security.passwordPlaceholder')" />
+			</view>
+
+			<button class="btn btn-primary action-btn" :disabled="emailBusy" @click="saveEmail">
+				{{ emailBusy ? t('security.emailBusy') : (emailMasked == '' ? t('security.bindEmail') : t('security.changeEmail')) }}
+			</button>
 		</view>
 	</view>
 </template>
@@ -43,117 +70,327 @@
 <script setup lang="uts">
 	import NetBanner from '@/components/NetBanner.uvue'
 	import { computed, ref } from 'vue'
+	import { api, errorCode, errorParams } from '@/services/api.uts'
 	import { useAuthStore } from '@/stores/auth.uts'
-	import { api } from '@/services/api.uts'
 	import { t } from '@/i18n/index'
 	import { themeClass } from '@/utils/theme'
 	import { useChrome } from '@/utils/chrome'
 	import { toast } from '@/utils/toast'
 
 	const auth = useAuthStore()
+	const emailMasked = ref('')
 	const oldPassword = ref('')
 	const newPassword = ref('')
 	const confirmPassword = ref('')
-	const busy = ref(false)
+	const pwdBusy = ref(false)
+	const newEmail = ref('')
+	const code = ref('')
+	const emailPassword = ref('')
+	const sending = ref(false)
+	const emailBusy = ref(false)
+	const countdown = ref(0)
+	const devCode = ref('')
+	let timer: number = -1
 
-	const currentName = computed((): string => {
-		if (auth.user == null) return ''
-		return auth.user.username
+	const username = computed((): string => {
+		const row: any = auth.user
+		return row != null && row.username != null ? row.username.toString() : ''
 	})
 
-	onPageShow(() => {
-		useChrome('nav.security')
+	const codeButtonText = computed((): string => {
+		if (countdown.value > 0) return t('security.resendIn', { seconds: countdown.value.toString() })
+		if (sending.value) return t('security.sending')
+		return t('security.sendCode')
 	})
 
-	function afterAuthChanged(token: string): void {
-		auth.token = token
+	function isEmail(value: string): boolean {
+		const text = value.trim()
+		const at = text.indexOf('@')
+		if (at <= 0 || at == text.length - 1) return false
+		if (text.indexOf('@', at + 1) != -1) return false
+		if (text.indexOf('.', at) <= at + 1) return false
+		if (text.indexOf(' ') != -1) return false
+		return true
 	}
 
-	async function savePassword(): Promise<void> {
-		if (busy.value) return
-		if (oldPassword.value.trim() === '') {
+	function startCountdown(seconds: number): void {
+		if (timer != -1) clearInterval(timer)
+		countdown.value = seconds
+		timer = setInterval(() => {
+			if (countdown.value <= 1) {
+				countdown.value = 0
+				clearInterval(timer)
+				timer = -1
+				return
+			}
+			countdown.value = countdown.value - 1
+		}, 1000)
+	}
+
+	function messageOf(error: any): string {
+		if (error != null && error.message != null) return error.message.toString()
+		return t('error.network')
+	}
+
+	function syncEmail(): void {
+		const row: any = auth.user
+		emailMasked.value = row != null && row.email_masked != null ? row.email_masked.toString() : ''
+	}
+
+	function loadMe(): void {
+		if (!auth.loggedIn) return
+		api.auth.me().then((me: any) => {
+			if (me != null) {
+				emailMasked.value = me.email_masked != null ? me.email_masked.toString() : ''
+			}
+		}).catch((_error: any) => {})
+	}
+
+	function savePassword(): void {
+		if (pwdBusy.value) return
+		if (oldPassword.value == '') {
 			toast(t('security.needOld'))
 			return
 		}
-		if (newPassword.value.trim().length < 6) {
+		if (newPassword.value.length < 6) {
 			toast(t('security.needNew'))
 			return
 		}
-		if (newPassword.value !== confirmPassword.value) {
+		if (newPassword.value != confirmPassword.value) {
 			toast(t('security.mismatch'))
 			return
 		}
-		busy.value = true
-		try {
-			const data = await api.auth.password(oldPassword.value.trim(), newPassword.value)
-			afterAuthChanged(data.token.toString())
+		pwdBusy.value = true
+		auth.changePassword(oldPassword.value, newPassword.value).then((_data: any) => {
+			pwdBusy.value = false
 			oldPassword.value = ''
 			newPassword.value = ''
 			confirmPassword.value = ''
-			toast(t('security.passwordChanged'), 'success')
-		} catch (error) {
-			toast((error as Error).message)
-		} finally {
-			busy.value = false
-		}
-	}
-
-	async function refreshToken(): Promise<void> {
-		if (busy.value) return
-		busy.value = true
-		try {
-			const data = await api.auth.refresh()
-			afterAuthChanged(data.token.toString())
-			toast(t('security.refreshed'), 'success')
-		} catch (error) {
-			toast((error as Error).message)
-		} finally {
-			busy.value = false
-		}
-	}
-
-	function confirmLogoutAll(): void {
-		if (busy.value) return
-		uni.showModal({
-			title: t('security.logoutAllTitle'),
-			content: t('security.logoutAllTip'),
-			cancelText: t('common.cancel'),
-			confirmText: t('security.logoutAll'),
-			success: (res: ShowModalSuccess) => {
-				if (res.confirm) {
-					runLogoutAll()
-				}
-			}
+			toast(t('security.passwordChanged'))
+		}).catch((error: any) => {
+			pwdBusy.value = false
+			toast(messageOf(error))
 		})
 	}
 
-	async function runLogoutAll(): Promise<void> {
-		busy.value = true
-		try {
-			await api.auth.logoutAll()
-			toast(t('security.logoutAllDone'), 'success')
-		} catch (error) {
-			toast((error as Error).message)
-		} finally {
-			auth.logout()
-			busy.value = false
-			uni.reLaunch({ url: '/pages/mine/mine' })
+	function sendCode(): void {
+		if (sending.value || countdown.value > 0) return
+		if (!isEmail(newEmail.value)) {
+			toast(t('security.invalidEmail'))
+			return
 		}
+		sending.value = true
+		api.auth.emailCode(newEmail.value).then((data: any) => {
+			sending.value = false
+			devCode.value = data != null && data.dev_code != null ? data.dev_code.toString() : ''
+			const seconds = data != null && data.resend_after != null ? Number(data.resend_after) : 60
+			startCountdown(seconds > 0 ? seconds : 60)
+			toast(t('security.codeSent'))
+		}).catch((error: any) => {
+			sending.value = false
+			if (errorCode(error) == 'auth.email_code_cooldown') {
+				const params = errorParams(error)
+				const wait = params != null && params.seconds != null ? Number(params.seconds) : 60
+				startCountdown(wait > 0 ? wait : 60)
+			}
+			toast(messageOf(error))
+		})
 	}
+
+	function saveEmail(): void {
+		if (emailBusy.value) return
+		if (!isEmail(newEmail.value)) {
+			toast(t('security.invalidEmail'))
+			return
+		}
+		if (code.value.length != 6) {
+			toast(t('security.needCode'))
+			return
+		}
+		if (emailPassword.value == '') {
+			toast(t('security.needPassword'))
+			return
+		}
+		if (username.value == '') {
+			toast(t('mine.needLogin'))
+			return
+		}
+		emailBusy.value = true
+		api.auth.emailVerify(newEmail.value, code.value).then((verified: any) => {
+			const token = verified != null && verified.email_token != null ? verified.email_token.toString() : ''
+			auth.emailBind(token, username.value, emailPassword.value, true).then((_data: any) => {
+				emailBusy.value = false
+				syncEmail()
+				newEmail.value = ''
+				code.value = ''
+				emailPassword.value = ''
+				devCode.value = ''
+				toast(t('security.emailChanged'))
+			}).catch((error: any) => {
+				emailBusy.value = false
+				toast(messageOf(error))
+			})
+		}).catch((error: any) => {
+			emailBusy.value = false
+			toast(messageOf(error))
+		})
+	}
+
+	onPageShow(() => {
+		useChrome('nav.security')
+		syncEmail()
+		loadMe()
+	})
+
+	onUnload(() => {
+		if (timer != -1) {
+			clearInterval(timer)
+			timer = -1
+		}
+	})
 </script>
 
 <style>
-	.sec-user {
+	.page {
+		background-color: var(--canvas);
+		padding: 40rpx 32rpx 80rpx;
+	}
+
+	.head-card {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.head-icon {
+		width: 80rpx;
+		height: 80rpx;
+		border-radius: 26rpx;
+		background-color: var(--brand-tint);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.head-emoji {
+		font-size: 36rpx;
+		line-height: 1;
+	}
+
+	.head-main {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		margin-left: 22rpx;
+	}
+
+	.head-name {
+		font-size: 32rpx;
+		font-weight: 600;
+		color: var(--ink);
+	}
+
+	.head-tip {
+		margin-top: 6rpx;
+	}
+
+	.group-title {
+		font-size: 24rpx;
+		font-weight: 600;
+		color: var(--ink-3);
+		margin: 8rpx 0 12rpx 8rpx;
+	}
+
+	.section-card {
+		padding-top: 28rpx;
+		padding-bottom: 28rpx;
+	}
+
+	.field {
+		margin-bottom: 20rpx;
+	}
+
+	.field-label {
+		font-size: 22rpx;
+		color: var(--ink-3);
+		margin-bottom: 8rpx;
+	}
+
+	.input-box {
+		height: 84rpx;
+		padding: 0 24rpx;
+		border-radius: 18rpx;
+		background-color: var(--surface-2);
 		font-size: 28rpx;
+		color: var(--ink);
+	}
+
+	.action-btn {
+		height: 88rpx;
+		line-height: 88rpx;
+		margin-top: 8rpx;
+		font-size: 28rpx;
+	}
+
+	.email-current {
+		margin-bottom: 6rpx;
+	}
+
+	.row-label {
+		font-size: 26rpx;
 		color: var(--ink-2);
-		margin-top: 12rpx;
 	}
 
-	.sec-btn {
-		margin-top: 20rpx;
+	.row-value {
+		font-size: 26rpx;
+		color: var(--ink);
 	}
 
-	.danger {
-		color: var(--expense);
+	.email-tip {
+		margin-bottom: 20rpx;
+	}
+
+	.code-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.code-input {
+		flex: 1;
+		height: 84rpx;
+		padding: 0 24rpx;
+		border-radius: 18rpx;
+		background-color: var(--surface-2);
+		font-size: 28rpx;
+		color: var(--ink);
+	}
+
+	.code-btn {
+		margin-left: 16rpx;
+		width: 210rpx;
+		height: 84rpx;
+		line-height: 84rpx;
+		padding: 0;
+		border-radius: 18rpx;
+		font-size: 26rpx;
+		background-color: var(--brand-tint);
+		color: var(--brand-deep);
+	}
+
+	.code-btn[disabled] {
+		opacity: 0.6;
+	}
+
+	.dev-box {
+		margin-bottom: 20rpx;
+		padding: 14rpx 18rpx;
+		border-radius: 16rpx;
+		background-color: var(--brand-tint);
+	}
+
+	.dev-text {
+		color: var(--brand-deep);
 	}
 </style>

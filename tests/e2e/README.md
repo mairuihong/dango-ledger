@@ -42,7 +42,7 @@ node tests/e2e/h5-offline.mjs --base http://127.0.0.1:4180 --port 9420 --user of
 | --- | --- | --- |
 | `--base` | `http://127.0.0.1:5173` | H5 地址，换成局域网 IP 即可测手机端 |
 | `--port` | 9400 / 9401 | CDP 调试端口，两个脚本同时跑时不要撞端口 |
-| `--user` / `--pass` | `demo87431` / `123456` | 登录账号，也可用 `E2E_USER` / `E2E_PASS` 环境变量 |
+| `--user` / `--pass` | `test` / `123456` | 登录账号，也可用 `E2E_USER` / `E2E_PASS` 环境变量 |
 | `--no-login` | 关 | 只测未登录态（h5-smoke） |
 | `--shots` | 空 | 截图目录 |
 | `--json` | 空 | 体检结果落盘路径（h5-layout） |
@@ -54,7 +54,7 @@ node tests/e2e/h5-offline.mjs --base http://127.0.0.1:4180 --port 9420 --user of
 
 - **必须关扩展**：不传 `--disable-extensions` 时 Edge 会加载 AdGuard 之类的扩展，`/json/list` 里会冒出扩展欢迎页，`attach` 连错 target，后续操作全打在别人的页面上。`lib/cdp.mjs` 里已默认关掉，并且只挑非 `chrome-extension://` 的 page。
 - **登录成功后页面会自己跳回首页**，而首页不显示账号名，所以判据要分两步：先等「密码框消失」（`input[type=password]` 数量为 0），再 goto 到 mine 确认正文里有账号名。只写「密码框消失 + 当前页有账号名」会在跳转后误判成未登录（`h5-layout.mjs` 曾因此整轮跑在未登录态）。
-- **填表单不要用坐标点击 + `Input.insertText`**：视口一变坐标就偏，而且 `insertText` 是追加、重复跑会得到 `demo87431demo87431`。用 `page.fillInputs([user, pass])`，它直接给 input 赋值并派发 `input`/`change` 事件，v-model 能收到。
+- **填表单不要用坐标点击 + `Input.insertText`**：视口一变坐标就偏，而且 `insertText` 是追加、重复跑会得到 `testtest`。用 `page.fillInputs([user, pass])`，它直接给 input 赋值并派发 `input`/`change` 事件，v-model 能收到。
 - **`Emulation.setDeviceMetricsOverride` 用 `mobile: false`**：`mobile: true` 在这个 Edge 版本下会让 `Page.captureScreenshot` 偶发挂住。
 - **每个 CDP 调用都带超时**（默认 30s），避免脚本无声卡死。
 - **离线脚本要准备有数据的账号**：新注册账号当月的金额是 `¥0.00`、流水 0 条，`首页离线仍有流水` 会假失败。用 `_tools/seed-offline-user.mjs` 那套（注册 → 建账户 → 插几条当月流水）造一个账号，再用 `--user/--pass` 跑。

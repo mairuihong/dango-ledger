@@ -12,7 +12,7 @@ import { attach, argValue, launchBrowser } from './lib/cdp.mjs'
 
 const BASE = argValue(process.argv, 'base', 'http://127.0.0.1:4180')
 const PORT = Number(argValue(process.argv, 'port', '9420'))
-const USER = argValue(process.argv, 'user', process.env.E2E_USER || 'demo87431')
+const USER = argValue(process.argv, 'user', process.env.E2E_USER || 'test')
 const PASS = argValue(process.argv, 'pass', process.env.E2E_PASS || '123456')
 
 const profile = join(process.env.TEMP || '.', 'dango-e2e-profile-offline-' + PORT)

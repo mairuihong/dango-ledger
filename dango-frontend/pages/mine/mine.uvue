@@ -2,6 +2,8 @@
 	<view class="page" :class="themeClass">
 		<view class="page-fill"></view>
 		<net-banner></net-banner>
+
+		<!-- 未登录：品牌 + 登录/注册 -->
 		<view v-if="!auth.loggedIn" class="login-wrap">
 			<view class="brand">
 				<image class="brand-mark" src="/static/icon/dango-mark.png" mode="aspectFit"></image>
@@ -16,19 +18,26 @@
 					<text class="field-label">{{ t('mine.username') }}</text>
 					<input class="field-input" v-model="username" :placeholder="t('mine.usernamePlaceholder')" />
 				</view>
+				<text class="tiny field-hint">{{ t('mine.usernameHint') }}</text>
 				<view class="field">
 					<text class="field-label">{{ t('mine.password') }}</text>
 					<input class="field-input" v-model="password" password :placeholder="t('mine.passwordPlaceholder')" />
 				</view>
-				<button class="btn-primary login-btn" :disabled="busy" @click="login">{{ busy ? t('mine.busy') : t('mine.login') }}</button>
-				<button class="btn-soft register-btn" :disabled="busy" @click="register">{{ t('mine.register') }}</button>
+				<button class="btn btn-primary login-btn" :disabled="busy" @click="login">{{ busy ? t('mine.busy') : t('mine.login') }}</button>
+				<button class="btn btn-soft register-btn" :disabled="busy" @click="register">{{ t('mine.register') }}</button>
+				<view class="or-line">
+					<view class="or-rule"></view>
+					<text class="or-text">{{ t('common.or') }}</text>
+					<view class="or-rule"></view>
+				</view>
+				<button class="btn btn-soft email-btn" @click="goEmail">{{ t('mine.emailRegister') }}</button>
 			</view>
 
 			<text class="tiny api-tip">{{ t('mine.apiBase', { url: apiBase }) }}</text>
 		</view>
 
 		<template v-else>
-			<view class="profile">
+			<view class="card profile-card">
 				<image class="profile-mark" src="/static/icon/dango-mark.png" mode="aspectFit"></image>
 				<view class="profile-main">
 					<text class="profile-name">{{ auth.user != null ? auth.user.username : t('mine.defaultUser') }}</text>
@@ -36,233 +45,104 @@
 				</view>
 			</view>
 
-			<view class="card stat-card">
-				<view class="stat-item">
-					<text class="tiny">{{ t('mine.monthExpense') }}</text>
-					<text class="stat-value expense">{{ formatCents(overview.expense) }}</text>
-				</view>
-				<view class="stat-item">
-					<text class="tiny">{{ t('mine.monthIncome') }}</text>
-					<text class="stat-value income">{{ formatCents(overview.income) }}</text>
-				</view>
-				<view class="stat-item">
-					<text class="tiny">{{ t('mine.monthCount') }}</text>
-					<text class="stat-value">{{ tn('mine.countValue', overview.transaction_count) }}</text>
-				</view>
-			</view>
-
+			<text class="group-title">{{ t('mine.groupLedger') }}</text>
 			<view class="card menu-card">
-				<view class="menu-row" @click="goLedgers">
-					<view class="icon-circle"><text class="icon-emoji">📚</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.ledgers') }}</text>
-						<text class="tiny">{{ t('mine.ledgersTip') }}</text>
-					</view>
-					<text class="menu-value">{{ currentBookName }}</text>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="goSplits">
-					<view class="icon-circle"><text class="icon-emoji">🧾</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.splits') }}</text>
-						<text class="tiny">{{ t('mine.splitsTip') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="goNotifications">
-					<view class="icon-circle"><text class="icon-emoji">🔔</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.notifications') }}</text>
-						<text class="tiny">{{ t('mine.notificationsTip') }}</text>
-					</view>
-					<view v-if="unreadNotify > 0" class="menu-badge">
-						<text class="menu-badge-text">{{ unreadNotify > 99 ? '99+' : unreadNotify.toString() }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="goAccounts">
+				<view class="menu-row" hover-class="row-hover" @click="go('/pages/accounts/accounts')">
 					<view class="icon-circle"><text class="icon-emoji">💰</text></view>
 					<view class="menu-main">
 						<text class="menu-title">{{ t('mine.accounts') }}</text>
-						<text class="tiny">{{ t('mine.accountsTip') }}</text>
+						<text class="tiny menu-tip" lines="1">{{ t('mine.accountsTip') }}</text>
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
-				<view class="menu-row" @click="goCategories">
+				<view class="menu-row" hover-class="row-hover" @click="go('/pages/categories/categories')">
 					<view class="icon-circle"><text class="icon-emoji">🍡</text></view>
 					<view class="menu-main">
 						<text class="menu-title">{{ t('mine.categories') }}</text>
-						<text class="tiny">{{ t('mine.categoriesTip') }}</text>
+						<text class="tiny menu-tip" lines="1">{{ t('mine.categoriesTip') }}</text>
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
-				<view class="menu-row" @click="goTags">
-					<view class="icon-circle"><text class="icon-emoji">🏷️</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.tags') }}</text>
-						<text class="tiny">{{ t('mine.tagsTip') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="goBudget">
+				<view class="menu-row" hover-class="row-hover" @click="go('/pages/budget/budget')">
 					<view class="icon-circle"><text class="icon-emoji">🎯</text></view>
 					<view class="menu-main">
 						<text class="menu-title">{{ t('mine.budget') }}</text>
-						<text class="tiny">{{ t('mine.budgetTip') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="goTemplates">
-					<view class="icon-circle"><text class="icon-emoji">📋</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.templates') }}</text>
-						<text class="tiny">{{ t('mine.templatesTip') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="goDebts">
-					<view class="icon-circle"><text class="icon-emoji">🤝</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.debts') }}</text>
-						<text class="tiny">{{ t('mine.debtsTip') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="goGoals">
-					<view class="icon-circle"><text class="icon-emoji">🏦</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.goals') }}</text>
-						<text class="tiny">{{ t('mine.goalsTip') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="goAi">
-					<view class="icon-circle"><text class="icon-emoji">🤖</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.ai') }}</text>
-						<text class="tiny">{{ t('mine.aiTip') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="goFx">
-					<view class="icon-circle"><text class="icon-emoji">💱</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.fx') }}</text>
-						<text class="tiny">{{ t('mine.fxTip') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="goCalendar">
-					<view class="icon-circle"><text class="icon-emoji">📅</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.calendar') }}</text>
-						<text class="tiny">{{ t('mine.calendarTip') }}</text>
+						<text class="tiny menu-tip" lines="1">{{ t('mine.budgetTip') }}</text>
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
 			</view>
 
+			<text class="group-title">{{ t('mine.groupPrefs') }}</text>
 			<view class="card menu-card">
-				<view class="menu-row" @click="goImport">
-					<view class="icon-circle"><text class="icon-emoji">📥</text></view>
+				<view class="menu-row" hover-class="row-hover" @click="pickLocale">
+					<view class="icon-circle"><text class="icon-emoji">🌏</text></view>
 					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.importBill') }}</text>
-						<text class="tiny">{{ t('mine.importBillTip') }}</text>
+						<text class="menu-title">{{ t('mine.language') }}</text>
+						<text class="tiny menu-tip" lines="1">{{ t('mine.languageTip') }}</text>
 					</view>
+					<text class="menu-value">{{ currentLocaleName }}</text>
 					<text class="menu-arrow">›</text>
 				</view>
-				<view class="menu-row" @click="goRecurring">
-					<view class="icon-circle"><text class="icon-emoji">🔁</text></view>
+				<view class="menu-row" hover-class="row-hover" @click="pickTheme">
+					<view class="icon-circle"><text class="icon-emoji">🌗</text></view>
 					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.recurring') }}</text>
-						<text class="tiny">{{ t('mine.recurringTip') }}</text>
+						<text class="menu-title">{{ t('mine.theme') }}</text>
+						<text class="tiny menu-tip" lines="1">{{ t('mine.themeTip') }}</text>
 					</view>
+					<text class="menu-value">{{ currentThemeName }}</text>
 					<text class="menu-arrow">›</text>
 				</view>
-				<view class="menu-row" @click="goAnnual">
-					<view class="icon-circle"><text class="icon-emoji">📊</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.annualReport') }}</text>
-						<text class="tiny">{{ t('mine.annualReportTip') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="goTrash">
-					<view class="icon-circle"><text class="icon-emoji">🗑️</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.trash') }}</text>
-						<text class="tiny">{{ t('mine.trashTip') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="goSecurity">
-					<view class="icon-circle"><text class="icon-emoji">🔐</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.security') }}</text>
-						<text class="tiny">{{ t('mine.securityTip') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-			</view>
-
-			<view class="card menu-card">
-				<view class="menu-row" @click="showAbout">
-					<view class="icon-circle"><text class="icon-emoji">🍡</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.about') }}</text>
-						<text class="tiny">{{ t('mine.aboutVersion') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="pickExport">
+				<view class="menu-row" hover-class="row-hover" @click="pickExport">
 					<view class="icon-circle"><text class="icon-emoji">📤</text></view>
 					<view class="menu-main">
 						<text class="menu-title">{{ t('mine.exportData') }}</text>
-						<text class="tiny">{{ t('mine.exportDataTip') }}</text>
+						<text class="tiny menu-tip" lines="1">{{ t('mine.exportDataTip') }}</text>
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
-				<view class="menu-row" @click="logout">
+				<view class="menu-row" hover-class="row-hover" @click="showAbout">
+					<view class="icon-circle"><text class="icon-emoji">🍡</text></view>
+					<view class="menu-main">
+						<text class="menu-title">{{ t('mine.about') }}</text>
+						<text class="tiny menu-tip" lines="1">{{ t('mine.aboutVersion') }}</text>
+					</view>
+					<text class="menu-arrow">›</text>
+				</view>
+			</view>
+
+			<text class="group-title">{{ t('mine.groupAccount') }}</text>
+			<view class="card menu-card">
+				<view class="menu-row" hover-class="row-hover" @click="go('/pages/security/security')">
+					<view class="icon-circle"><text class="icon-emoji">🔒</text></view>
+					<view class="menu-main">
+						<text class="menu-title">{{ t('security.title') }}</text>
+						<text class="tiny menu-tip" lines="1">{{ t('security.tip') }}</text>
+					</view>
+					<text class="menu-arrow">›</text>
+				</view>
+				<view class="menu-row" hover-class="row-hover" @click="confirmDeleteAccount">
+					<view class="icon-circle danger"><text class="icon-emoji">🗑</text></view>
+					<view class="menu-main">
+						<text class="menu-title danger-text">{{ t('mine.deleteAccount') }}</text>
+						<text class="tiny menu-tip" lines="1">{{ t('mine.deleteAccountTip') }}</text>
+					</view>
+					<text class="menu-arrow">›</text>
+				</view>
+				<view class="menu-row" hover-class="row-hover" @click="logout">
 					<view class="icon-circle"><text class="icon-emoji">🚪</text></view>
 					<view class="menu-main">
 						<text class="menu-title">{{ t('mine.logout') }}</text>
-						<text class="tiny">{{ t('mine.logoutTip') }}</text>
-					</view>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="confirmDeleteAccount">
-					<view class="icon-circle"><text class="icon-emoji">⚠️</text></view>
-					<view class="menu-main">
-						<text class="menu-title">{{ t('mine.deleteAccount') }}</text>
-						<text class="tiny">{{ t('mine.deleteAccountTip') }}</text>
+						<text class="tiny menu-tip" lines="1">{{ t('mine.logoutTip') }}</text>
 					</view>
 					<text class="menu-arrow">›</text>
 				</view>
 			</view>
 
-			<text class="tiny api-tip">{{ t('mine.apiBase', { url: apiBase }) }}</text>
+			<view class="footer-tip">
+				<text class="tiny">{{ t('mine.aboutVersion') }}</text>
+			</view>
 		</template>
-
-		<view class="card menu-card">
-			<view class="menu-row" @click="pickLocale">
-				<view class="icon-circle"><text class="icon-emoji">🌐</text></view>
-				<view class="menu-main">
-					<text class="menu-title">{{ t('mine.language') }}</text>
-					<text class="tiny">{{ t('mine.languageTip') }}</text>
-				</view>
-				<text class="menu-value">{{ currentLocaleName }}</text>
-				<text class="menu-arrow">›</text>
-			</view>
-			<view class="menu-row" @click="pickTheme">
-				<view class="icon-circle"><text class="icon-emoji">🌙</text></view>
-				<view class="menu-main">
-					<text class="menu-title">{{ t('mine.theme') }}</text>
-					<text class="tiny">{{ t('mine.themeTip') }}</text>
-				</view>
-				<text class="menu-value">{{ currentThemeName }}</text>
-				<text class="menu-arrow">›</text>
-			</view>
-		</view>
 
 		<dango-tab-bar active="mine"></dango-tab-bar>
 	</view>
@@ -270,43 +150,155 @@
 
 <script setup lang="uts">
 	import NetBanner from '@/components/NetBanner.uvue'
+	import DangoTabBar from '@/components/DangoTabBar.uvue'
 	import { computed, ref } from 'vue'
 	import { API_BASE } from '@/config.uts'
+	import { api, downloadExport, errorCode, exportUrl } from '@/services/api.uts'
 	import { useAuthStore } from '@/stores/auth.uts'
-	import { useStatsStore } from '@/stores/stats.uts'
-	import { useBooksStore } from '@/stores/books.uts'
-	import { formatCents } from '@/utils/money.uts'
-	import { api, downloadExport, exportUrl } from '@/services/api.uts'
 	import { localMonth } from '@/utils/date.uts'
-	import DangoTabBar from '@/components/DangoTabBar.uvue'
-	import { SUPPORTED_LOCALES, ensureLocale, getLocale, localeName, t, tn } from '@/i18n/index'
-	import { THEME_MODES, getMode, refreshTheme, setMode, syncChrome, themeClass } from '@/utils/theme'
+	import { SUPPORTED_LOCALES, ensureLocale, getLocale, localeName, t } from '@/i18n/index'
+	import { THEME_MODES, getMode, setMode, themeClass } from '@/utils/theme'
 	import { toast } from '@/utils/toast'
 	import { downloadWithAuth } from '@/utils/export-browser'
+	import { useChrome } from '@/utils/chrome'
 
 	const auth = useAuthStore()
-	const stats = useStatsStore()
-	const books = useBooksStore()
 	const username = ref('')
 	const password = ref('')
 	const busy = ref(false)
-	// 未读通知数：只在「我的」页做一个角标，不单独养全局轮询
-	const unreadNotify = ref(0)
 	const apiBase = API_BASE
 
-	// t() 内部读 localeRef，所以切换语言后这里会自动重算
 	const currentLocaleName = computed((): string => localeName(getLocale()))
-
-	// 当前账本名：books.items 变了（切换/改名/删除）就跟着变
-	const currentBookName = computed((): string => books.currentName())
-
-	// 同理：主题模式的名字也跟着语言变
 	const currentThemeName = computed((): string => themeName(getMode()))
 
 	function themeName(mode: string): string {
 		if (mode == 'light') return t('theme.light')
 		if (mode == 'dark') return t('theme.dark')
 		return t('theme.auto')
+	}
+
+	function go(url: string): void {
+		uni.navigateTo({ url: url })
+	}
+
+	function goEmail(): void {
+		uni.navigateTo({ url: '/pages/email/email' })
+	}
+
+	async function login(): Promise<void> {
+		if (busy.value) return
+		busy.value = true
+		try {
+			await auth.login(username.value, password.value)
+			toast(t('mine.toastLoggedIn'))
+		} catch (error) {
+			toast(error != null && error.message != null ? error.message.toString() : t('error.network'))
+		} finally {
+			busy.value = false
+		}
+	}
+
+	async function register(): Promise<void> {
+		if (busy.value) return
+		const name = username.value.trim()
+		if (name == '') {
+			toast(t('email.usernameRequired'))
+			return
+		}
+		if (name.length > 32) {
+			toast(t('email.usernameTooLong'))
+			return
+		}
+		if (name.indexOf('@') >= 0) {
+			toast(t('email.usernameAt'))
+			return
+		}
+		busy.value = true
+		try {
+			await auth.register(name, password.value)
+			toast(t('mine.toastRegistered'))
+			// 等注册成功 toast 收完再弹，避免两层提示叠在屏幕中央。
+			setTimeout(() => {
+				showBindEmailPrompt()
+			}, 2200)
+		} catch (error) {
+			if (errorCode(error) == 'auth.username_taken') {
+				toast(t('email.usernameTaken', { username: name }))
+				return
+			}
+			toast(error != null && error.message != null ? error.message.toString() : t('error.network'))
+		} finally {
+			busy.value = false
+		}
+	}
+
+	function showBindEmailPrompt(): void {
+		uni.showModal({
+			title: t('mine.bindEmailTitle'),
+			content: t('mine.bindEmailTip'),
+			confirmText: t('mine.bindEmailNow'),
+			cancelText: t('mine.bindEmailSkip'),
+			success: (res: any) => {
+				if (!res.confirm) return
+				uni.navigateTo({ url: '/pages/security/security' })
+			}
+		})
+	}
+
+	function logout(): void {
+		uni.showModal({
+			title: t('mine.logout'),
+			content: t('mine.logoutTip'),
+			confirmText: t('common.confirm'),
+			cancelText: t('common.cancel'),
+			success: (res: any) => {
+				if (!res.confirm) return
+				auth.logout()
+				toast(t('mine.toastLoggedOut'))
+			}
+		})
+	}
+
+	function confirmDeleteAccount(): void {
+		uni.showModal({
+			title: t('mine.deleteAccountTitle'),
+			content: t('mine.deleteAccountContent'),
+			confirmText: t('common.confirm'),
+			cancelText: t('common.cancel'),
+			success: (res: any) => {
+				if (!res.confirm) return
+				api.auth.deleteAccount().then((_data: any) => {
+					auth.logout()
+					toast(t('mine.deleteAccountDone'))
+				}).catch((error: any) => {
+					toast(error != null && error.message != null ? error.message.toString() : t('error.network'))
+				})
+			}
+		})
+	}
+
+	// ── 语言 / 主题 ──
+	function pickLocale(): void {
+		const items: string[] = []
+		for (let i = 0; i < SUPPORTED_LOCALES.length; i++) {
+			items.push(localeName(SUPPORTED_LOCALES[i]))
+		}
+		uni.showActionSheet({
+			itemList: items,
+			cancelText: t('common.cancel'),
+			success: (res: ShowActionSheetSuccess) => {
+				const index = res.tapIndex
+				if (index >= 0 && index < SUPPORTED_LOCALES.length) {
+					ensureLocale(SUPPORTED_LOCALES[index]).then((ok: boolean) => {
+						if (ok) {
+							uni.setNavigationBarTitle({ title: t('nav.mine') })
+						} else {
+							toast(t('error.network'))
+						}
+					}).catch((_error: any) => {})
+				}
+			}
+		})
 	}
 
 	function pickTheme(): void {
@@ -326,404 +318,229 @@
 		})
 	}
 
-	function pickLocale(): void {
-		const items: string[] = []
-		for (let i = 0; i < SUPPORTED_LOCALES.length; i++) {
-			items.push(localeName(SUPPORTED_LOCALES[i]))
-		}
-		uni.showActionSheet({
-			itemList: items,
-			cancelText: t('common.cancel'),
-			success: (res: ShowActionSheetSuccess) => {
-				const index = res.tapIndex
-				if (index >= 0 && index < SUPPORTED_LOCALES.length) {
-					ensureLocale(SUPPORTED_LOCALES[index]).then((ok: boolean) => {
-						if (ok) {
-							uni.setNavigationBarTitle({ title: t('nav.mine') })
-						} else {
-							// 语言包没拉到（离线或产物缺 chunk）：保持原语言并提示，别让用户点了没反应
-							toast(t('error.network'))
-						}
-					}).catch((_error: any) => {})
-				}
-			}
-		})
-	}
-
-	const overview = computed((): any => {
-		if (stats.overview == null) {
-			return { income: 0, expense: 0, transaction_count: 0 }
-		}
-		return stats.overview
-	})
-
-	onPageShow(() => {
-		syncChrome()
-		uni.setNavigationBarTitle({ title: t('nav.mine') })
-		if (auth.loggedIn) {
-			loadStats()
-			loadBooks()
-			loadUnreadNotify()
-		}
-	})
-
-	onPullDownRefresh(async () => {
-		if (auth.loggedIn) {
-			await loadStats()
-			await loadBooks()
-			await loadUnreadNotify()
-		}
-		uni.stopPullDownRefresh()
-	})
-
-	async function loadBooks(): Promise<void> {
-		try {
-			await books.load()
-		} catch (error) {
-			// 「我的」页的账本名只是辅助信息，拉失败不打断页面
-		}
-	}
-
-	async function loadStats(): Promise<void> {
-		try {
-			await stats.loadOverview(localMonth())
-		} catch (error) {
-			toast((error as Error).message)
-		}
-	}
-
-	async function login(): Promise<void> {
-		if (busy.value) return
-		busy.value = true
-		try {
-			await auth.login(username.value.trim(), password.value)
-			toast(t('mine.toastLoggedIn'), 'success')
-			await loadStats()
-			uni.reLaunch({ url: '/pages/index/index' })
-		} catch (error) {
-			toast((error as Error).message)
-		} finally {
-			busy.value = false
-		}
-	}
-
-	async function register(): Promise<void> {
-		if (busy.value) return
-		busy.value = true
-		try {
-			await auth.register(username.value.trim(), password.value)
-			toast(t('mine.toastRegistered'), 'success')
-			await loadStats()
-			uni.reLaunch({ url: '/pages/index/index' })
-		} catch (error) {
-			toast((error as Error).message)
-		} finally {
-			busy.value = false
-		}
-	}
-
-	function logout(): void {
-		auth.logout()
-		toast(t('mine.toastLoggedOut'))
-	}
-
-	function goLedgers(): void {
-		uni.navigateTo({ url: '/pages/ledgers/ledgers' })
-	}
-
-	function goSplits(): void {
-		uni.navigateTo({ url: '/pages/splits/splits' })
-	}
-
-	function goNotifications(): void {
-		uni.navigateTo({ url: '/pages/notifications/notifications' })
-	}
-
-	async function loadUnreadNotify(): Promise<void> {
-		try {
-			const data = await api.notifications.unread()
-			unreadNotify.value = data.unread as number
-		} catch (error) {
-			// 角标是辅助信息，拉失败就当没有未读，不打断页面
-			unreadNotify.value = 0
-		}
-	}
-
-	function goAccounts(): void {
-		uni.navigateTo({ url: '/pages/accounts/accounts' })
-	}
-
-	function goCategories(): void {
-		uni.navigateTo({ url: '/pages/categories/categories' })
-	}
-
-	function goTags(): void {
-		uni.navigateTo({ url: '/pages/tags/tags' })
-	}
-
-	function goBudget(): void {
-		uni.navigateTo({ url: '/pages/budget/budget' })
-	}
-
-	function goTemplates(): void {
-		uni.navigateTo({ url: '/pages/templates/templates' })
-	}
-
-	function goDebts(): void {
-		uni.navigateTo({ url: '/pages/debts/debts' })
-	}
-
-	function goGoals(): void {
-		uni.navigateTo({ url: '/pages/goals/goals' })
-	}
-
-	function goAi(): void {
-		uni.navigateTo({ url: '/pages/ai/ai' })
-	}
-
-	function goFx(): void {
-		uni.navigateTo({ url: '/pages/fx/fx' })
-	}
-
-	function goImport(): void {
-		uni.navigateTo({ url: '/pages/import/import' })
-	}
-
-	function goRecurring(): void {
-		uni.navigateTo({ url: '/pages/recurring/recurring' })
-	}
-
-	function goAnnual(): void {
-		uni.navigateTo({ url: '/pages/annual/annual' })
-	}
-
-	function goTrash(): void {
-		uni.navigateTo({ url: '/pages/trash/trash' })
-	}
-
-	function goSecurity(): void {
-		uni.navigateTo({ url: '/pages/security/security' })
-	}
-
+	// ── 导出 / 关于 ──
 	function pickExport(): void {
 		uni.showActionSheet({
 			itemList: [t('mine.exportCsv'), t('mine.exportJson'), t('mine.exportXlsx')],
 			cancelText: t('common.cancel'),
 			success: (res: ShowActionSheetSuccess) => {
-				if (res.tapIndex === 0) runExport('csv')
-				if (res.tapIndex === 1) runExport('json')
-				if (res.tapIndex === 2) runExport('xlsx')
+				const formats: string[] = ['csv', 'json', 'xlsx'] as string[]
+				const index = res.tapIndex
+				if (index < 0 || index >= formats.length) return
+				const format = formats[index]
+				const month = localMonth()
+				const url = exportUrl(format, month)
+				// #ifdef H5
+				downloadExport(format, month).then((path: string) => {
+					toast(t('mine.exportStarted'))
+				}).catch((_error: any) => {
+					toast(t('error.network'))
+				})
+				// #endif
+				// #ifndef H5
+				downloadWithAuth(url, 'dango-' + month + '.' + format).then((saved: boolean) => {
+					toast(saved ? t('mine.exportSaved') : t('error.network'))
+				}).catch((_error: any) => {
+					toast(t('error.network'))
+				})
+				// #endif
 			}
 		})
-	}
-
-	async function runExport(format: string): Promise<void> {
-		// #ifdef H5
-		// 浏览器里没有 openDocument：拿临时路径用户什么也看不到，改成带鉴权头直接下载
-		try {
-			const name = 'dango-ledger-' + localMonth() + '.' + format
-			const token = auth.token == null ? '' : auth.token
-			await downloadWithAuth(exportUrl(format, localMonth()), token, name)
-			toast(t('mine.exportStarted', { name: name }), 'success')
-		} catch (error) {
-			toast((error as Error).message)
-		}
-		// #endif
-		// #ifndef H5
-		try {
-			const filePath = await downloadExport(format, localMonth())
-			openFile(filePath, format)
-		} catch (error) {
-			toast((error as Error).message)
-		}
-		// #endif
-	}
-
-	function openFile(filePath: string, format: string): void {
-		uni.openDocument({
-			filePath: filePath,
-			fileType: format,
-			showMenu: true,
-			fail: () => {
-				toast(t('mine.exportSaved', { path: filePath }))
-			}
-		})
-	}
-
-	function confirmDeleteAccount(): void {
-		uni.showModal({
-			title: t('mine.deleteAccountTitle'),
-			content: t('mine.deleteAccountContent'),
-			confirmText: t('mine.deleteAccountConfirm'),
-			success: (result: any) => {
-				if (result.confirm) removeAccount()
-			}
-		})
-	}
-
-	async function removeAccount(): Promise<void> {
-		try {
-			await api.privacy.deleteAccount()
-			auth.logout()
-			toast(t('mine.deleteAccountDone'))
-		} catch (error) {
-			toast((error as Error).message)
-		}
-	}
-
-	function goCalendar(): void {
-		uni.navigateTo({ url: '/pages/calendar/calendar' })
 	}
 
 	function showAbout(): void {
 		uni.showModal({
 			title: t('mine.aboutTitle'),
 			content: t('mine.aboutContent'),
-			showCancel: false
+			showCancel: false,
+			confirmText: t('common.confirm')
 		})
 	}
+
+	// 邮箱绑定冲突时从邮箱设置页带用户名回到登录卡，直接填好用户名。
+	onLoad((options: any) => {
+		if (options == null) return
+		const identifier = options.identifier
+		if (identifier == null || (identifier as string) == '') return
+		const raw = identifier as string
+		try {
+			username.value = decodeURIComponent(raw)
+		} catch (_error) {
+			username.value = raw
+		}
+	})
+
+	onPageShow(() => {
+		useChrome('nav.mine')
+	})
 </script>
 
 <style>
-	/* ---------- 登录 ---------- */
+	/* App 端 min-height/height 不接受 vh：底色由 App.uvue 的 .page-fill 铺满，这里只留呼吸位 */
+	.page {
+		background-color: var(--canvas);
+		padding-bottom: 240rpx;
+	}
+
+	/* 未登录 */
 	.login-wrap {
-		padding-top: 16rpx;
+		padding: 96rpx 0 40rpx 0;
+		display: flex;
+		flex-direction: column;
 	}
 
 	.brand {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		margin-bottom: 28rpx;
+		margin-bottom: 56rpx;
 	}
 
 	.brand-mark {
-		width: 200rpx;
-		height: 200rpx;
+		width: 132rpx;
+		height: 132rpx;
+		margin-bottom: 20rpx;
 	}
 
 	.brand-title {
 		font-size: 44rpx;
 		font-weight: 700;
 		color: var(--ink);
-		margin-top: 6rpx;
 	}
 
 	.brand-sub {
 		font-size: 24rpx;
 		color: var(--ink-3);
-		margin-top: 8rpx;
-	}
-
-	.login-card {
-		padding: 38rpx;
-		box-shadow: 0 8rpx 24rpx var(--shadow-2), 0 28rpx 70rpx var(--shadow-5);
-	}
-
-	.login-tip {
 		margin-top: 10rpx;
 	}
 
+	.section-title {
+		font-size: 30rpx;
+		font-weight: 600;
+		color: var(--ink);
+	}
+
+	.login-tip {
+		margin-top: 8rpx;
+		margin-bottom: 8rpx;
+	}
+
 	.field {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		min-height: 96rpx;
-		border-bottom-width: 1rpx;
-		border-bottom-style: solid;
-		border-bottom-color: var(--hairline);
+		margin-top: 20rpx;
 	}
 
 	.field-label {
-		width: 140rpx;
-		color: var(--ink-2);
-		font-size: 26rpx;
+		font-size: 22rpx;
+		color: var(--ink-3);
+		margin-bottom: 8rpx;
 	}
 
 	.field-input {
-		flex: 1;
-		font-size: 26rpx;
+		height: 88rpx;
+		padding: 0 24rpx;
+		border-radius: 20rpx;
+		background-color: var(--surface-2);
+		font-size: 28rpx;
+		color: var(--ink);
 	}
 
-	.login-btn {
-		margin-top: 30rpx;
+	.field-hint {
+		margin-top: 8rpx;
+		color: var(--ink-3);
+		line-height: 1.5;
+	}
+
+	.btn-primary {
+		margin-top: 32rpx;
 		height: 92rpx;
 		line-height: 92rpx;
+		border-radius: 999rpx;
+		background-color: var(--brand);
+		color: #FFFFFF;
+		font-size: 30rpx;
+		font-weight: 600;
 	}
 
-	.register-btn {
-		margin-top: 16rpx;
-		height: 88rpx;
-		line-height: 88rpx;
+	.btn-soft {
+		margin-top: 20rpx;
+		height: 92rpx;
+		line-height: 92rpx;
+		border-radius: 999rpx;
+		background-color: var(--surface-2);
+		color: var(--ink-2);
+		font-size: 28rpx;
+	}
+
+	/* 分组分隔线：两侧等长细线 + 居中「或」，不要只留一个裸字 */
+	.or-line {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-top: 26rpx;
+		padding-left: 6rpx;
+		padding-right: 6rpx;
+	}
+
+	.or-rule {
+		flex: 1;
+		height: 1rpx;
+		background-color: var(--hairline);
+	}
+
+	.or-text {
+		margin-left: 18rpx;
+		margin-right: 18rpx;
+		font-size: 22rpx;
+		line-height: 30rpx;
+		color: var(--ink-3);
 	}
 
 	.api-tip {
 		text-align: center;
-		margin-top: 22rpx;
+		margin-top: 24rpx;
 	}
 
-	/* ---------- 用户 hero ---------- */
-	.profile {
-		position: relative;
+	/* 已登录 */
+	.profile-card {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		background-color: var(--hero-1);
-		background-image: linear-gradient(120deg, var(--hero-1), var(--hero-2), var(--hero-3));
-		border-radius: 48rpx;
-		padding: 40rpx 38rpx;
-		margin-bottom: 24rpx;
-		overflow: hidden;
-		box-shadow: 0 10rpx 30rpx var(--shadow-2), 0 32rpx 80rpx var(--shadow-5);
+		padding: 26rpx 30rpx;
 	}
 
 	.profile-mark {
-		width: 128rpx;
-		height: 128rpx;
-		margin-right: 24rpx;
+		width: 96rpx;
+		height: 96rpx;
+		border-radius: 24rpx;
+		background-color: var(--brand-tint);
 	}
 
 	.profile-main {
 		display: flex;
 		flex-direction: column;
-		flex: 1;
+		margin-left: 24rpx;
 	}
 
 	.profile-name {
-		font-size: 40rpx;
+		font-size: 32rpx;
 		font-weight: 700;
 		color: var(--ink);
-		letter-spacing: 0.5rpx;
 	}
 
 	.profile-sub {
 		font-size: 22rpx;
-		color: var(--ink-2);
-		margin-top: 8rpx;
+		color: var(--ink-3);
+		margin-top: 6rpx;
 	}
 
-	/* ---------- 三格统计 ---------- */
-	.stat-card {
-		display: flex;
-		flex-direction: row;
-		padding: 30rpx 10rpx;
+
+	.group-title {
+		font-size: 24rpx;
+		font-weight: 600;
+		color: var(--ink-3);
+		margin: 8rpx 0 12rpx 8rpx;
 	}
 
-	.stat-item {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-		padding-left: 24rpx;
-	}
-
-	.stat-value {
-		font-size: 30rpx;
-		font-weight: 700;
-		margin-top: 10rpx;
-		font-variant-numeric: tabular-nums;
-	}
-
-	/* ---------- 菜单 ---------- */
 	.menu-card {
 		padding-top: 8rpx;
 		padding-bottom: 8rpx;
@@ -734,17 +551,49 @@
 		flex-direction: row;
 		align-items: center;
 		min-height: 108rpx;
-		padding: 12rpx 0;
-		border-bottom-width: 1rpx;
-		border-bottom-style: solid;
-		border-bottom-color: var(--hairline);
+		padding: 12rpx 8rpx;
+	}
+
+	.row-hover {
+		background-color: var(--surface-2);
+		border-radius: 20rpx;
+	}
+
+	.icon-circle {
+		width: 64rpx;
+		height: 64rpx;
+		border-radius: 22rpx;
+		background-color: var(--brand-tint);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.icon-circle.danger {
+		background-color: var(--brand-tint);
+	}
+
+	.icon-emoji {
+		font-size: 30rpx;
+		line-height: 1;
+		text-align: center;
 	}
 
 	.menu-main {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
 		display: flex;
 		flex-direction: column;
-		flex: 1;
-		margin-left: 22rpx;
+		margin-left: 20rpx;
+	}
+
+	.menu-tip {
+		margin-top: 4rpx;
+		width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.menu-title {
@@ -753,34 +602,25 @@
 		color: var(--ink);
 	}
 
+	.menu-title.danger-text {
+		color: var(--expense);
+	}
+
 	.menu-value {
-		color: var(--brand-deep);
 		font-size: 24rpx;
-		font-weight: 600;
-		margin-right: 6rpx;
-	}
-
-	.menu-arrow {
-		color: var(--arrow);
-		font-size: 32rpx;
-	}
-
-	.menu-badge {
-		min-width: 40rpx;
-		height: 40rpx;
-		padding-left: 10rpx;
-		padding-right: 10rpx;
-		border-radius: 20rpx;
-		background-color: var(--expense);
-		display: flex;
-		align-items: center;
-		justify-content: center;
+		color: var(--ink-3);
 		margin-right: 8rpx;
 	}
 
-	.menu-badge-text {
-		font-size: 20rpx;
-		color: var(--on-brand);
-		font-weight: 600;
+	.menu-arrow {
+		font-size: 32rpx;
+		color: var(--ink-3);
+	}
+
+	.footer-tip {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin-top: 24rpx;
 	}
 </style>

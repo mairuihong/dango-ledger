@@ -1,14 +1,14 @@
-"""后台维护：每日备份去重 + 回收站过期清理（含转账配对与引用保护）+ 还款提醒。"""
+"""后台维护：每日备份去重 + 回收站过期清理（含转账配对与引用保护）。"""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
 
-from app.maintenance import _next_due, backup_if_due, notify_credit_due, purge_expired_trash
+from app.maintenance import backup_if_due, purge_expired_trash
 from tests.helpers import auth_headers, register
 
 OLD = "2020-01-01T00:00:00Z"
@@ -136,85 +136,3 @@ def test_backup_if_due_writes_once_per_day(tmp_path: Path, client: TestClient, d
     second = backup_if_due(source, out_dir, keep=1, now=later)
     assert second is not None
     assert len(list(out_dir.glob("*.db"))) == 1
-
-
-def _credit_card(client: TestClient, token: str, due_day: int, owed: int = 50000) -> dict[str, Any]:
-    """建一张欠款信用卡：先记一笔支出把余额打成负数，再把账单日/还款日设好。"""
-
-    card = client.post(
-        "/api/accounts",
-        headers=auth_headers(token),
-        json={"name": "招行卡", "type": "credit", "initial_balance": 0, "credit_limit": 200000},
-    )
-    assert card.status_code == 200, card.text
-    body = card.json()
-    patch = client.put(
-        f"/api/accounts/{body['id']}",
-        headers=auth_headers(token),
-        json={"bill_day": 5, "due_day": due_day},
-    )
-    assert patch.status_code == 200, patch.text
-    _expense(client, token, body["id"], owed)
-    return body
-
-
-def _notices(db) -> list[dict[str, Any]]:
-    rows = db.fetchall(
-        "SELECT kind, payload FROM notifications WHERE kind = 'credit.due' AND deleted_at IS NULL"
-    )
-    return [{"kind": row["kind"], "payload": row["payload"]} for row in rows]
-
-
-def test_next_due_moves_to_next_month_after_the_day(client: TestClient) -> None:
-    from datetime import date
-
-    today = date(2026, 12, 2)
-    assert _next_due(today, 5) == date(2026, 12, 5)
-    assert _next_due(today, 2) == date(2026, 12, 2)  # 今天就是还款日，仍算本月
-    assert _next_due(today, 1) == date(2027, 1, 1)  # 本月已过，顺延到下月
-    assert _next_due(date(2026, 12, 20), 5) == date(2027, 1, 5)
-    assert _next_due(today, 31) == date(2026, 12, 28)  # 一律按 28 号封顶
-
-
-def test_credit_due_notifies_within_window(client: TestClient, db) -> None:
-    token = _token(client)
-    now = datetime(2026, 12, 2, 9, 0, tzinfo=timezone.utc)
-    _credit_card(client, token, due_day=4)
-
-    written = notify_credit_due(db, within_days=3, now=now)
-    assert written == 1
-    notices = _notices(db)
-    assert len(notices) == 1
-    payload = notices[0]["payload"]
-    assert '"days_left": 2' in payload.replace("'", '"')
-    assert "2026-12-04" in payload
-
-
-def test_credit_due_dedupes_same_card_and_date(client: TestClient, db) -> None:
-    token = _token(client)
-    now = datetime(2026, 12, 2, 9, 0, tzinfo=timezone.utc)
-    _credit_card(client, token, due_day=4)
-
-    assert notify_credit_due(db, within_days=3, now=now) == 1
-    # 同一天再跑：同一个 dedupe_key 不再堆积
-    assert notify_credit_due(db, within_days=3, now=now) == 0
-    # 换到还款日当天：days_left 变了，允许再提醒一次
-    later = now + timedelta(days=2)
-    assert notify_credit_due(db, within_days=3, now=later) == 1
-
-
-def test_credit_due_skips_clean_card_and_far_due(client: TestClient, db) -> None:
-    token = _token(client)
-    now = datetime(2026, 12, 2, 9, 0, tzinfo=timezone.utc)
-    # 还款日在窗口外
-    _credit_card(client, token, due_day=20)
-    assert notify_credit_due(db, within_days=3, now=now) == 0
-
-    # 没有欠款的卡不提醒
-    clean = client.post(
-        "/api/accounts",
-        headers=auth_headers(token),
-        json={"name": "全币卡", "type": "credit", "initial_balance": 0, "due_day": 3},
-    )
-    assert clean.status_code == 200, clean.text
-    assert notify_credit_due(db, within_days=3, now=now) == 0

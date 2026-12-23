@@ -54,6 +54,7 @@
 		--hairline: rgba(12, 60, 46, 0.07);
 		--hairline-soft: rgba(12, 60, 46, 0.06);
 		--hairline-weak: rgba(12, 60, 46, 0.05);
+		--line-strong: rgba(12, 60, 46, 0.16);
 		--shadow-1: rgba(11, 120, 86, 0.05);
 		--shadow-2: rgba(11, 120, 86, 0.06);
 		--shadow-3: rgba(11, 120, 86, 0.07);
@@ -111,6 +112,7 @@
 		--hairline: rgba(12, 60, 46, 0.07);
 		--hairline-soft: rgba(12, 60, 46, 0.06);
 		--hairline-weak: rgba(12, 60, 46, 0.05);
+		--line-strong: rgba(12, 60, 46, 0.16);
 		--shadow-1: rgba(11, 120, 86, 0.05);
 		--shadow-2: rgba(11, 120, 86, 0.06);
 		--shadow-3: rgba(11, 120, 86, 0.07);
@@ -163,6 +165,7 @@
 		--hairline: rgba(214, 240, 229, 0.12);
 		--hairline-soft: rgba(214, 240, 229, 0.10);
 		--hairline-weak: rgba(214, 240, 229, 0.08);
+		--line-strong: rgba(214, 240, 229, 0.20);
 		--shadow-1: rgba(0, 0, 0, 0.35);
 		--shadow-2: rgba(0, 0, 0, 0.40);
 		--shadow-3: rgba(0, 0, 0, 0.45);
@@ -215,7 +218,7 @@
 		border-width: 1rpx;
 		border-style: solid;
 		border-color: var(--hairline);
-		box-shadow: 0 6rpx 20rpx var(--shadow-1), 0 24rpx 64rpx var(--shadow-4);
+		box-shadow: 0 3rpx 12rpx var(--shadow-2);
 	}
 
 	.card-flat {
@@ -240,14 +243,14 @@
 		padding: 44rpx 38rpx;
 		margin-bottom: 26rpx;
 		background-image: linear-gradient(120deg, var(--hero-1), var(--hero-2), var(--hero-3));
-		box-shadow: 0 10rpx 30rpx var(--shadow-2), 0 32rpx 80rpx var(--shadow-5);
+		box-shadow: 0 4rpx 16rpx var(--shadow-3);
 	}
 
 	/* 抬升 sheet：列表页顶部内容底板 */
 	.sheet {
 		background-color: var(--surface);
 		border-radius: 40rpx;
-		box-shadow: 0 -1rpx 0 var(--hairline-weak), 0 18rpx 48rpx var(--shadow-2);
+		box-shadow: 0 -1rpx 0 var(--hairline-weak), 0 6rpx 18rpx var(--shadow-2);
 	}
 
 	/* ---------- 布局 ---------- */
@@ -272,6 +275,66 @@
 	.flex1 {
 		flex: 1;
 	}
+
+	/* ---------- 月份切换：四个页面共用同一套尺寸，条高锁 88rpx ---------- */
+	.month-bar {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		min-height: 88rpx;
+	}
+	/* 热区 88rpx 达标，视觉圆钮仍 60rpx */
+	.hit-area {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 88rpx;
+		height: 88rpx;
+	}
+	.month-arrow {
+		width: 60rpx;
+		height: 60rpx;
+		border-radius: 30rpx;
+		background-color: var(--surface-2);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+	/* 箭头用两条边旋转画出来，不用字符 ‹ ›：字符的字形在字框里偏下偏左，
+	   无论 text-align 还是 line-height 都居中不了，三端还会因字体不同而漂移 */
+	.chev {
+		width: 14rpx;
+		height: 14rpx;
+		border-top-width: 3rpx;
+		border-top-style: solid;
+		border-top-color: var(--ink-2);
+		border-right-width: 3rpx;
+		border-right-style: solid;
+		border-right-color: var(--ink-2);
+	}
+	.chev-left {
+		transform: rotate(-135deg);
+	}
+	.chev-right {
+		transform: rotate(45deg);
+	}
+	.month-center {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+	}
+	.month-title {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: var(--ink);
+		min-width: 240rpx;
+		text-align: center;
+	}
+	.month-gap {
+		margin-bottom: 18rpx;
+	}
+
 
 	/* ---------- 排版 ---------- */
 	.page-title {
@@ -384,6 +447,21 @@
 	}
 
 	/* ---------- 按钮 ---------- */
+	/* 平台默认差异（小程序 button 自带 padding:0 14px + justify-content:flex-start，
+	   自绘按钮不带）会让同一份样式在不同端偏左或偏右。所有按钮统一挂 .btn：
+	   用 flex 居中内容并清掉左右内边距，颜色/尺寸由 .btn-primary/.btn-soft 等继续覆盖。 */
+	.btn {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		padding-left: 0;
+		padding-right: 0;
+		margin-left: 0;
+		margin-right: 0;
+		box-sizing: border-box;
+	}
 	.btn-primary {
 		background-color: var(--brand-deep);
 		background-image: linear-gradient(135deg, var(--cta-1), var(--cta-2));
@@ -466,10 +544,13 @@
 	}
 
 	/* ---------- 通用表单/行内入口（原本 4–8 个页面各抄一份） ---------- */
+	/* 原生 input 在深色下默认白底，必须显式给底色与文字色 */
 	.field-input {
 		flex: 1;
 		text-align: right;
 		font-size: 26rpx;
+		color: var(--ink);
+		background-color: transparent;
 	}
 
 	.form-btn {

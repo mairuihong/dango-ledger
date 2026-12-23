@@ -28,14 +28,12 @@ _CSV_HEADER = [
     "账户",
     "转入账户",
     "备注",
-    "标签",
-    "来源",
     "创建时间",
 ]
 
 _TX_SQL = """
 SELECT
-    t.id, t.type, t.amount, t.occurred_at, t.note, t.source, t.created_at,
+    t.id, t.type, t.amount, t.occurred_at, t.note, t.created_at,
     a.name AS account_name,
     ta.name AS to_account_name,
     c.name AS category_name,
@@ -50,22 +48,6 @@ WHERE t.ledger_id = ? AND t.deleted_at IS NULL AND t.type <> 'transfer_in'
 """
 
 
-def _tag_map(db: Database, user_id: str) -> dict[str, list[str]]:
-    rows = db.fetchall(
-        """
-        SELECT transaction_id, tag
-        FROM transaction_tags
-        WHERE ledger_id = ?
-        ORDER BY tag ASC
-        """,
-        (user_id,),
-    )
-    mapping: dict[str, list[str]] = {}
-    for row in rows:
-        mapping.setdefault(str(row["transaction_id"]), []).append(str(row["tag"]))
-    return mapping
-
-
 def _yuan(cents: int) -> str:
     sign = "-" if cents < 0 else ""
     value = abs(int(cents))
@@ -78,7 +60,7 @@ def _category_label(row: Any) -> str:
     return name or key or ""
 
 
-def _export_xlsx(rows: list[Any], tags: dict[str, list[str]], month: str | None) -> Response:
+def _export_xlsx(rows: list[Any], month: str | None) -> Response:
     """生成两页工作簿：明细 + 月度汇总（按月、收入、支出、结余）。"""
 
     from openpyxl import Workbook
@@ -109,8 +91,6 @@ def _export_xlsx(rows: list[Any], tags: dict[str, list[str]], month: str | None)
                 row["account_name"] or "",
                 row["to_account_name"] or "",
                 row["note"],
-                " ".join(tags.get(str(row["id"]), [])),
-                row["source"] or "manual",
                 row["created_at"],
             ]
         )
@@ -119,7 +99,7 @@ def _export_xlsx(rows: list[Any], tags: dict[str, list[str]], month: str | None)
     for row_index in range(2, sheet.max_row + 1):
         cell = sheet.cell(row=row_index, column=3)
         cell.number_format = "0.00"
-    widths = [19, 10, 12, 14, 14, 14, 28, 20, 12, 19]
+    widths = [19, 10, 12, 14, 14, 14, 28, 19]
     for index, width in enumerate(widths, start=1):
         sheet.column_dimensions[get_column_letter(index)].width = width
 
@@ -182,10 +162,8 @@ def export_data(
         where = " AND t.occurred_at >= ? AND t.occurred_at < ?"
         params.extend([start, end])
     rows = db.fetchall(_TX_SQL + where + " ORDER BY t.occurred_at ASC, t.created_at ASC", params)
-    tags = _tag_map(db, user_id)
-
     if format == "xlsx":
-        return _export_xlsx(rows, tags, month)
+        return _export_xlsx(rows, month)
 
     if format == "json":
         accounts = db.fetchall(
@@ -197,17 +175,11 @@ def export_data(
             "SELECT month, category_id, amount FROM budgets WHERE ledger_id = ? ORDER BY month ASC",
             (user_id,),
         )
-        rules = db.fetchall(
-            "SELECT id, name, type, amount, day_of_month, start_month, end_month, last_run_month "
-            "FROM recurring_rules WHERE ledger_id = ? AND deleted_at IS NULL",
-            (user_id,),
-        )
         payload = {
             "exported_at": datetime.now().isoformat(timespec="seconds"),
             "month": month or "",
             "accounts": [dict(row) for row in accounts],
             "budgets": [dict(row) for row in budgets],
-            "recurring": [dict(row) for row in rules],
             "transactions": [
                 {
                     "id": row["id"],
@@ -218,8 +190,6 @@ def export_data(
                     "account": row["account_name"] or "",
                     "to_account": row["to_account_name"] or "",
                     "category": _category_label(row),
-                    "source": row["source"],
-                    "tags": tags.get(str(row["id"]), []),
                 }
                 for row in rows
             ],
@@ -247,8 +217,6 @@ def export_data(
                 row["account_name"] or "",
                 row["to_account_name"] or "",
                 row["note"],
-                " ".join(tags.get(str(row["id"]), [])),
-                row["source"] or "manual",
                 row["created_at"],
             ]
         )

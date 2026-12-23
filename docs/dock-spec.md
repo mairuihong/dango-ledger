@@ -16,6 +16,8 @@
 
 关键约束：**host 与 wrap 都必须 `overflow: visible`**，「＋」向上冒出 28rpx，任何一层裁剪都会把它削平（历史 bug）。
 
+四 tab 版实机效果（微信开发者工具，分类页）：账单 / 分类 / ＋ / 报表 / 我的 五格等分，「＋」落在 40%–60% 留白上，不压任何文字 —— 见 `ui/preview/dock/dock-4tab-categories.png`。
+
 ## 2. 尺寸与间距
 
 | 项 | 值 | 说明 |
@@ -25,7 +27,7 @@
 | 底板内边距 | `0 24rpx max(env(safe-area-inset-bottom) - 11px, 10px)` | 底部安全区吃进来，非安全区机型兜底 10px |
 | 胶囊高度 | min-height 116rpx / 实测 71px | 字体放大时允许多行撑高 |
 | tab 项命中区 | min-height 96rpx，实测 45 × 57px | ≥ 44px 触控下限 |
-| 「＋」直径 | 120rpx | 白色实心 + 8rpx 画布色描边，浮在磨砂层之上 |
+| 「＋」直径 | 128rpx | `--surface-glass` 圆盘 + blur，浮在磨砂层之上 |
 | 横屏 | 胶囊 `max-width: 680rpx` 居中 | 平板/横放手机不拉满 |
 
 实测距离（竖屏 393 × 754）：胶囊底边距屏幕底 23px（= 34pt 安全区 − 11px），手机 Home 指示条不再压住胶囊。
@@ -79,6 +81,7 @@
 - **RTL**：`isRtl(locale)` 为真时给 `tabbar-inner` 打 `flex-direction: row-reverse`，标签基线不动。
 - **横竖屏切换**：`refreshLayout()` 用 `uni.getSystemInfoSync().windowWidth > windowHeight` 判定，`uni.onWindowResize` 兜底重算。
 - **按压反馈**：每个 tab 都有 `hover-class="tab-item-hover"`，`hover-stay-time 70`。
+- **四格等分**：`.tab-item` 各 `flex: 1` + `.tab-plus-slot { width: 20% }` → 4 个 tab 各占 20%，留白正好落在 40%–60%，`left: 50%` 的「＋」压在留白上。**tab 数必须为偶数**：3 个 tab 时留白只能落在 26.7%–46.7%，加号无论放哪都会盖住中间那格（历史 bug，2026-12-11 修）。
 - **小程序降级**：`#ifdef MP-WEIXIN` 关掉 `backdrop-filter`，底板与胶囊换实色（见 §3「小程序降级」）。
 - **页面切换**：tab 用 `uni.redirectTo`（保留返回栈语义），不用 `reLaunch`（会销毁全部页面栈）。
 - **底部占位**：`.tabbar-host` 的 `padding-top: 40rpx` 是给「＋」让位的，页面容器必须留 `padding-bottom`（`.page` 为 260rpx），否则最后一条流水会被底栏压住。

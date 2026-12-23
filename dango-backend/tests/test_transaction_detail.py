@@ -11,7 +11,7 @@ def _detail(client: TestClient, token: str, tx_id: str) -> object:
     return client.get(f"/api/transactions/detail/{tx_id}", headers=auth_headers(token))
 
 
-def test_detail_returns_single_transaction_with_tags(client: TestClient) -> None:
+def test_detail_returns_single_transaction(client: TestClient) -> None:
     token = register(client)["token"]
     account = create_account(client, token)
     tx = create_transaction(
@@ -20,7 +20,6 @@ def test_detail_returns_single_transaction_with_tags(client: TestClient) -> None
         account_id=account["id"],
         amount=4321,
         note="编辑页回填",
-        tags=["同事", "聚餐"],
     )
 
     response = _detail(client, token, tx["id"])
@@ -29,7 +28,7 @@ def test_detail_returns_single_transaction_with_tags(client: TestClient) -> None
     assert body["id"] == tx["id"]
     assert body["amount"] == 4321
     assert body["note"] == "编辑页回填"
-    assert sorted(body["tags"]) == ["同事", "聚餐"]
+    assert body["type"] == "expense"
 
 
 def test_detail_unknown_id_returns_404(client: TestClient) -> None:

@@ -1,0 +1,288 @@
+<template>
+	<view class="page" :class="themeClass">
+		<view class="page-fill"></view>
+		<net-banner></net-banner>
+
+		<view class="email-wrap">
+			<view class="brand">
+				<image class="brand-mark" src="/static/icon/dango-mark.png" mode="aspectFit"></image>
+				<text class="brand-title">{{ t('email.title') }}</text>
+				<text class="brand-sub">{{ t('email.subtitle') }}</text>
+			</view>
+
+			<view class="card">
+				<view class="field">
+					<text class="field-label">{{ t('email.email') }}</text>
+					<input class="email-input" v-model="email" type="text" maxlength="254" :placeholder="t('email.emailPlaceholder')" />
+				</view>
+
+				<view class="field">
+					<text class="field-label">{{ t('email.code') }}</text>
+					<view class="code-row">
+						<input class="code-input" v-model="code" type="number" maxlength="6" :placeholder="t('email.codePlaceholder')" />
+						<button class="btn code-btn" :disabled="sending || countdown > 0" @click="sendCode">{{ codeButtonText }}</button>
+					</view>
+				</view>
+
+				<view v-if="devCode != ''" class="dev-box">
+					<text class="tiny dev-text">{{ t('email.devCode', { code: devCode }) }}</text>
+				</view>
+
+				<text v-if="errorText != ''" class="form-error">{{ errorText }}</text>
+
+				<button class="btn btn-primary next-btn" :disabled="busy" @click="next">{{ busy ? t('email.busy') : t('email.next') }}</button>
+				<button class="btn btn-soft back-btn" @click="backToLogin">{{ t('email.backToLogin') }}</button>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import NetBanner from '@/components/NetBanner.uvue'
+	import { computed, ref } from 'vue'
+	import { api, errorCode, errorParams } from '@/services/api.uts'
+	import { t } from '@/i18n/index'
+	import { themeClass } from '@/utils/theme'
+	import { useChrome } from '@/utils/chrome'
+	import { toast } from '@/utils/toast'
+	import { saveEmailSignup } from '@/utils/email-signup.uts'
+
+	const email = ref('')
+	const code = ref('')
+	const busy = ref(false)
+	const sending = ref(false)
+	const countdown = ref(0)
+	const devCode = ref('')
+	const errorText = ref('')
+	let timer: number = -1
+
+	const codeButtonText = computed((): string => {
+		if (countdown.value > 0) return t('email.resendIn', { seconds: countdown.value.toString() })
+		if (sending.value) return t('email.sending')
+		return t('email.sendCode')
+	})
+
+	function isEmail(value: string): boolean {
+		const text = value.trim()
+		const at = text.indexOf('@')
+		if (at <= 0 || at == text.length - 1) return false
+		if (text.indexOf('@', at + 1) != -1) return false
+		if (text.indexOf('.', at) <= at + 1) return false
+		if (text.indexOf(' ') != -1) return false
+		return true
+	}
+
+	function startCountdown(seconds: number): void {
+		if (timer != -1) clearInterval(timer)
+		countdown.value = seconds
+		timer = setInterval(() => {
+			if (countdown.value <= 1) {
+				countdown.value = 0
+				clearInterval(timer)
+				timer = -1
+				return
+			}
+			countdown.value = countdown.value - 1
+		}, 1000)
+	}
+
+	function sendCode(): void {
+		if (sending.value || countdown.value > 0) return
+		errorText.value = ''
+		if (!isEmail(email.value)) {
+			errorText.value = t('email.invalidEmail')
+			return
+		}
+		sending.value = true
+		api.auth.emailCode(email.value).then((data: any) => {
+			sending.value = false
+			devCode.value = data != null && data.dev_code != null ? data.dev_code.toString() : ''
+			const seconds = data != null && data.resend_after != null ? Number(data.resend_after) : 60
+			startCountdown(seconds > 0 ? seconds : 60)
+			toast(t('email.codeSent'))
+		}).catch((error: any) => {
+			sending.value = false
+			const errCode = errorCode(error)
+			if (errCode == 'auth.email_code_cooldown') {
+				const params = errorParams(error)
+				const wait = params != null && params.seconds != null ? Number(params.seconds) : 60
+				startCountdown(wait)
+				errorText.value = error.message != null ? error.message.toString() : t('email.tooMany')
+				return
+			}
+			if (errCode == 'auth.email_already_bound') {
+				showBound(error)
+				return
+			}
+			errorText.value = error.message != null ? error.message.toString() : t('error.network')
+		})
+	}
+
+	function showBound(error: any): void {
+		const params = errorParams(error)
+		const name = params != null && params.username != null ? params.username.toString() : ''
+		uni.showModal({
+			title: t('email.alreadyBoundTitle'),
+			content: t('email.alreadyBoundTip', { username: name }),
+			showCancel: false,
+			confirmText: t('common.confirm'),
+			success: (_res: any) => backToLogin()
+		})
+	}
+
+	function next(): void {
+		if (busy.value) return
+		errorText.value = ''
+		if (!isEmail(email.value)) {
+			errorText.value = t('email.invalidEmail')
+			return
+		}
+		if (code.value.length != 6) {
+			errorText.value = t('email.codeInvalid')
+			return
+		}
+		busy.value = true
+		api.auth.emailVerify(email.value, code.value).then((data: any) => {
+			busy.value = false
+			saveEmailSignup(data)
+			uni.redirectTo({ url: '/pages/email-setup/email-setup' })
+		}).catch((error: any) => {
+			busy.value = false
+			const errCode = errorCode(error)
+			if (errCode == 'auth.email_already_bound') {
+				showBound(error)
+				return
+			}
+			errorText.value = error.message != null ? error.message.toString() : t('error.network')
+		})
+	}
+
+	function backToLogin(): void {
+		uni.reLaunch({ url: '/pages/mine/mine' })
+	}
+
+	onPageShow(() => {
+		useChrome('email.title')
+	})
+
+	onUnload(() => {
+		if (timer != -1) {
+			clearInterval(timer)
+			timer = -1
+		}
+	})
+</script>
+
+<style>
+	.page {
+		background-color: var(--canvas);
+		padding-bottom: 80rpx;
+	}
+
+	.email-wrap {
+		padding: 72rpx 0 40rpx 0;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.brand {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		margin-bottom: 48rpx;
+	}
+
+	.brand-mark {
+		width: 132rpx;
+		height: 132rpx;
+		margin-bottom: 20rpx;
+	}
+
+	.brand-title {
+		font-size: 44rpx;
+		font-weight: 700;
+		color: var(--ink);
+	}
+
+	.brand-sub {
+		font-size: 24rpx;
+		color: var(--ink-3);
+		margin-top: 10rpx;
+		text-align: center;
+		padding: 0 40rpx;
+	}
+
+	.email-input {
+		margin-top: 12rpx;
+		height: 88rpx;
+		padding: 0 24rpx;
+		border-radius: 20rpx;
+		background-color: var(--surface-2);
+		font-size: 28rpx;
+		color: var(--ink);
+	}
+
+	.code-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-top: 12rpx;
+	}
+
+	.code-input {
+		flex: 1;
+		height: 88rpx;
+		padding: 0 24rpx;
+		border-radius: 20rpx;
+		background-color: var(--surface-2);
+		font-size: 28rpx;
+		color: var(--ink);
+	}
+
+	.code-btn {
+		margin-left: 16rpx;
+		width: 210rpx;
+		height: 88rpx;
+		line-height: 88rpx;
+		padding: 0;
+		border-radius: 20rpx;
+		font-size: 26rpx;
+		background-color: var(--brand-tint);
+		color: var(--brand-deep);
+	}
+
+	.code-btn[disabled] {
+		opacity: 0.6;
+	}
+
+	.dev-box {
+		margin-top: 20rpx;
+		padding: 16rpx 20rpx;
+		border-radius: 16rpx;
+		background-color: var(--surface-2);
+	}
+
+	.dev-text {
+		color: var(--ink-3);
+	}
+
+	.form-error {
+		margin-top: 20rpx;
+		font-size: 24rpx;
+		color: var(--expense);
+	}
+
+	.next-btn {
+		margin-top: 32rpx;
+		height: 92rpx;
+		border-radius: 999rpx;
+		font-size: 30rpx;
+	}
+
+	.back-btn {
+		margin-top: 20rpx;
+		height: 88rpx;
+		border-radius: 999rpx;
+		font-size: 28rpx;
+	}
+</style>

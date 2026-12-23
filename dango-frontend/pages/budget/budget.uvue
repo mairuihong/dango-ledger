@@ -3,10 +3,14 @@
 		<view class="page-fill"></view>
 		<net-banner></net-banner>
 
-		<view class="month-bar">
-			<view class="month-arrow" @click="shift(-1)">‹</view>
+		<view class="month-bar month-gap">
+			<view class="hit-area" @click="shift(-1)">
+				<view class="month-arrow"><view class="chev chev-left"></view></view>
+			</view>
 			<text class="month-title">{{ monthTitle(month) }}</text>
-			<view class="month-arrow" @click="shift(1)">›</view>
+			<view class="hit-area" @click="shift(1)">
+				<view class="month-arrow"><view class="chev chev-right"></view></view>
+			</view>
 		</view>
 
 		<view class="card">
@@ -18,8 +22,8 @@
 				<view class="budget-fill" :style="'width:' + totalPercent + '%'"></view>
 			</view>
 			<view class="row-between budget-meta">
-				<text class="tiny">{{ total > 0 ? t('budget.setTip', { amount: formatCents(total) }) : t('budget.unset') }}</text>
-				<text class="tiny" :class="overspent ? 'danger' : ''">{{ total > 0 ? t('budget.leftTip', { amount: formatCents(total - spent) }) : '' }}</text>
+				<text class="tiny">{{ limit > 0 ? t('budget.setTip', { amount: formatCents(total) }) : t('budget.unset') }}</text>
+				<text class="tiny" :class="overspent ? 'danger' : ''">{{ limit > 0 ? t('budget.leftTip', { amount: formatCents(remain) }) : '' }}</text>
 			</view>
 			<view v-if="carryIn > 0 || available > 0" class="budget-meta">
 				<text class="tiny">{{ t('budget.carryIn', { amount: formatCents(carryIn) }) }}</text>
@@ -37,7 +41,7 @@
 			</view>
 			<view class="budget-edit">
 				<input class="budget-input" v-model="totalInput" type="digit" :placeholder="t('budget.placeholder')" />
-				<button class="btn-primary budget-save" :disabled="busy" @click="saveTotal">{{ t('common.save') }}</button>
+				<button class="btn btn-primary budget-save" :disabled="busy" @click="saveTotal">{{ t('common.save') }}</button>
 			</view>
 		</view>
 
@@ -55,7 +59,7 @@
 					<text class="tiny">{{ item.amount > 0 ? t('budget.rowSet', { amount: formatCents(item.amount) }) : t('budget.rowUnset') }}</text>
 				</view>
 				<input class="cat-input" v-model="editValues[item.category_id]" type="digit" :placeholder="t('budget.rowPlaceholder')" />
-				<button class="btn-soft cat-save" :disabled="busy" @click="saveCategory(item)">{{ t('common.save') }}</button>
+				<button class="btn btn-soft cat-save" :disabled="busy" @click="saveCategory(item)">{{ t('common.save') }}</button>
 			</view>
 			<empty-state v-if="rows.length === 0" :title="t('budget.noCategories')"></empty-state>
 		</view>
@@ -89,9 +93,14 @@
 	const totalInput = ref('')
 	const rows = ref<any[]>([])
 	const editValues = reactive<Record<string, string>>({})
+	/** 上一次从服务端拿到的分类预算输入值：用来判断某个输入框是否被用户改过（dirty） */
+	const loadedValues: Record<string, string> = {}
 
+	/** 本月可用额度 = 本月预算 + 上月结转；进度、剩余和超支都以它为准 */
+	const limit = computed((): number => total.value + carryIn.value)
+	const remain = computed((): number => limit.value - spent.value)
 	const totalPercent = computed((): number => {
-		const base = available.value > 0 ? available.value : total.value
+		const base = limit.value
 		if (base <= 0) return 0
 		const percent = Math.round((spent.value * 100) / base)
 		return percent > 100 ? 100 : percent
@@ -107,7 +116,7 @@
 		load()
 	}
 
-	async function load(): Promise<void> {
+	async function load(preserveEdits: boolean = false): Promise<void> {
 		if (!auth.loggedIn) {
 			toast(t('mine.needLogin'))
 			return
@@ -119,6 +128,7 @@
 			rollover.value = (data.rollover as boolean) === true
 			carryIn.value = (data.carry_in as number) == null ? 0 : (data.carry_in as number)
 			available.value = (data.available as number) == null ? data.amount : (data.available as number)
+			overspent.value = (data.over_budget as boolean) === true
 			const saved = data.categories as any[]
 			const savedAmounts: Record<string, number> = {}
 			for (let index = 0; index < saved.length; index++) {
@@ -142,12 +152,19 @@
 			rows.value = merged
 			const overview = await api.stats.overview(month.value)
 			spent.value = overview.expense
-			overspent.value = data.amount > 0 && overview.expense > data.amount
 			const alertValue = (data.alert as string) == null ? '' : (data.alert as string)
 			alert.value = alertValue === '' ? 'none' : alertValue
 			for (let index = 0; index < rows.value.length; index++) {
 				const item = rows.value[index]
-				editValues[item.category_id] = item.amount > 0 ? (item.amount / 100).toFixed(2) : ''
+				const key = item.category_id as string
+				const serverText = item.amount > 0 ? (item.amount / 100).toFixed(2) : ''
+				const previous = loadedValues[key]
+				const current = editValues[key]
+				// 保存总预算/结转时只回填没动过的输入框，其它分类里尚未保存的草稿继续保留
+				if (!(preserveEdits && previous != null && current != null && current != previous)) {
+					editValues[key] = serverText
+				}
+				loadedValues[key] = serverText
 			}
 		} catch (error) {
 			toast((error as Error).message)
@@ -166,7 +183,7 @@
 		try {
 			const data = await api.budgets.set(month.value, centsOf(totalInput.value), '', rollover.value)
 			total.value = data.amount
-			await load()
+			await load(true)
 			toast(t('budget.saved'), 'success')
 		} catch (error) {
 			toast((error as Error).message)
@@ -180,7 +197,7 @@
 		try {
 			await api.budgets.set(month.value, total.value, '', next)
 			rollover.value = next
-			await load()
+			await load(true)
 		} catch (error) {
 			toast((error as Error).message)
 		}
@@ -191,8 +208,12 @@
 		busy.value = true
 		try {
 			const text = editValues[item.category_id]
-			await api.budgets.set(month.value, centsOf(text == null ? '' : text), item.category_id)
-			await load()
+			const cents = centsOf(text == null ? '' : text)
+			await api.budgets.set(month.value, cents, item.category_id)
+			// 只回填刚保存的这一个分类，不重拉整页，保证其它行的未保存输入不被覆盖
+			item.amount = cents
+			editValues[item.category_id] = cents > 0 ? (cents / 100).toFixed(2) : ''
+			loadedValues[item.category_id] = editValues[item.category_id]
 			toast(t('budget.saved'), 'success')
 		} catch (error) {
 			toast((error as Error).message)
@@ -203,32 +224,6 @@
 </script>
 
 <style>
-	.month-bar {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		justify-content: center;
-		margin-bottom: 18rpx;
-	}
-
-	.month-arrow {
-		width: 72rpx;
-		height: 72rpx;
-		line-height: 68rpx;
-		text-align: center;
-		border-radius: 24rpx;
-		background-color: var(--surface-2);
-		color: var(--ink-2);
-		font-size: 32rpx;
-	}
-
-	.month-title {
-		font-size: 32rpx;
-		font-weight: 600;
-		color: var(--ink);
-		margin: 0 28rpx;
-	}
-
 	.budget-track {
 		height: 16rpx;
 		border-radius: 10rpx;

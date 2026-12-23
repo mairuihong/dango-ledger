@@ -1,4 +1,4 @@
-// H5 布局体检：多视口 × 全部 21 个页面，采集横向溢出、文字裁剪、坏图、console 错误、
+// H5 布局体检：多视口 × 全部 8 个页面，采集横向溢出、文字裁剪、坏图、console 错误、
 // 底栏几何与页面 padding-bottom，可选拍浅/深色对照图。
 //
 // 用法：node tests/e2e/h5-layout.mjs [--base=...] [--port=9401] [--user=...] [--pass=...]
@@ -10,7 +10,7 @@ import { attach, argValue, launchBrowser } from './lib/cdp.mjs'
 
 const BASE = argValue(process.argv, 'base', 'http://127.0.0.1:5173')
 const PORT = Number(argValue(process.argv, 'port', '9401'))
-const USER = argValue(process.argv, 'user', process.env.E2E_USER || 'demo87431')
+const USER = argValue(process.argv, 'user', process.env.E2E_USER || 'test')
 const PASS = argValue(process.argv, 'pass', process.env.E2E_PASS || '123456')
 const SHOTS = argValue(process.argv, 'shots', '')
 const JSON_OUT = argValue(process.argv, 'json', '')
@@ -19,11 +19,7 @@ const SIZES = argValue(process.argv, 'sizes', '390x844,360x740,820x1180')
   .split(',')
   .map((s) => s.split('x').map(Number))
 
-const PAGES = [
-  'index', 'list', 'stats', 'edit', 'accounts', 'categories', 'calendar', 'budget',
-  'import', 'recurring', 'annual', 'trash', 'security', 'mine',
-  'ledgers', 'splits', 'tags', 'notifications', 'templates', 'debts', 'goals', 'fx', 'audit', 'ai',
-]
+const PAGES = ['index', 'list', 'stats', 'bills', 'edit', 'accounts', 'categories', 'budget', 'mine', 'security', 'email', 'email-setup']
 
 const DIAG = String.raw`(() => {
   const vw = innerWidth, vh = innerHeight;

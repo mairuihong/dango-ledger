@@ -214,11 +214,11 @@ check('monthTitle 用语言包模板', monthTitle('2026-11'), '2026年11月')
 // ---- 复数消息：en 必须是 zero|one|many 三段，中文不需要 ----
 const enMsgs = JSON.parse(fs.readFileSync(path.join(root, 'dango-frontend/i18n/messages/en.json'), 'utf8'))
 const zhMsgs = JSON.parse(fs.readFileSync(path.join(root, 'dango-frontend/i18n/messages/zh-Hans.json'), 'utf8'))
-const enCount = enMsgs.stats.countEntries
+const enCount = enMsgs.accounts.accountCount
 check('en 复数三段', enCount.split('|').length, 3)
 check('en 复数带 {n}', enCount.includes('{n}'), true)
-check('en 单数段', enCount.split('|')[1].trim(), '{n} entry')
-check('zh 无复数管道', zhMsgs.stats.countEntries.includes('|'), false)
+check('en 单数段', enCount.split('|')[1].trim(), '{n} account')
+check('zh 无复数管道', zhMsgs.accounts.accountCount.includes('|'), false)
 // ---- 离线页面快照：写读一致、账本隔离、坏数据兜底 ----
 const offline = await loadUts('dango-frontend/utils/offline.uts')
 globalThis.__dangoLedger = 'L1'
